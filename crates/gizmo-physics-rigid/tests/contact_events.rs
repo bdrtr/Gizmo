@@ -193,3 +193,136 @@ fn interleaved_islands_fill_their_own_events_in_pair_order() {
         }
     }
 }
+
+fn add_touching_box(world: &mut PhysicsWorld, id: u32, x: f32) {
+    let collider = Collider::box_collider(Vec3::splat(0.25));
+    let mut body = RigidBody::new(1.0, true);
+    body.update_inertia_from_collider(&collider);
+    world.add_body(
+        BodyHandle::from_id(id),
+        body,
+        Transform::new(Vec3::new(x, 0.245, 0.0)),
+        Velocity::default(),
+        collider,
+    );
+}
+
+#[test]
+fn a_new_start_keeps_its_points_beside_an_unreported_contact() {
+    let run = |persisting| {
+        let mut world = box_over_ground(persisting);
+        world.transforms[1].position.y = 0.245;
+        let dt = world.substep_dt();
+        world.step(dt).unwrap();
+        add_touching_box(&mut world, 3, 2.0);
+        world.step(4.0 * dt).unwrap();
+        world
+    };
+    let starts = run(false);
+    let all = run(true);
+    let [start] = starts.collision_events() else {
+        panic!("only the second box should start touching");
+    };
+    assert_eq!(start.event_type, CollisionEventType::Started);
+    assert_eq!(start.entity_b.id(), 3);
+    let last = all.collision_events().last().unwrap();
+    assert_eq!(last.entity_b, start.entity_b);
+    assert!(!start.contact_points.is_empty());
+    assert!(start.contact_points.iter().eq(last.contact_points.iter()));
+}
+
+#[test]
+fn event_order_can_differ_from_cache_slot_order() {
+    let mut world = box_over_ground(true);
+    world.transforms[1].position.y = 3.0;
+    add_touching_box(&mut world, 3, 2.0);
+    // Pair (1,3) owns the first slot before (1,2) starts touching.
+    let dt = world.substep_dt();
+    world.step(dt).unwrap();
+    assert_eq!(world.collision_events().len(), 1);
+    assert_eq!(world.collision_events()[0].entity_b.id(), 3);
+    world.transforms[1].position.y = 0.245;
+    world.step(2.0 * dt).unwrap();
+    assert_eq!(world.collision_events().len(), 4);
+    for batch in world.collision_events().chunks_exact(2) {
+        for (event, (id, x)) in batch.iter().zip([(2, 0.0), (3, 2.0)]) {
+            assert_eq!(event.entity_b.id(), id);
+            assert!(!event.contact_points.is_empty());
+            assert!(event
+                .contact_points
+                .iter()
+                .all(|p| (p.point.x - x).abs() < 0.3));
+        }
+    }
+}
+
+#[test]
+fn sparse_cache_slots_keep_solved_points_off_ended_events() {
+    let mut world = box_over_ground(true);
+    world.transforms[1].position.y = 0.245;
+    add_touching_box(&mut world, 3, 2.0);
+    add_touching_box(&mut world, 4, -2.0);
+    let dt = world.substep_dt();
+    world.step(dt).unwrap();
+    assert_eq!(world.collision_events().len(), 3);
+
+    // Only slot 2 remains active. The two ended pairs still have events.
+    world.transforms[1].position.y = 3.0;
+    world.transforms[2].position.y = 3.0;
+    world.step(dt).unwrap();
+    let events = world.collision_events();
+    assert_eq!(events.len(), 3);
+    assert_eq!(events[0].entity_b.id(), 4);
+    assert_eq!(events[0].event_type, CollisionEventType::Persisting);
+    assert!(!events[0].contact_points.is_empty());
+    for event in &events[1..] {
+        assert_eq!(event.event_type, CollisionEventType::Ended);
+        assert!(event.contact_points.is_empty());
+    }
+}
+
+#[test]
+fn fracture_thresholds_follow_contacts_through_support_ordering() {
+    // Row order is floor, top, middle. Pair order puts the top contact
+    // first, while support ordering solves the floor contact first.
+    // Expected entries are (fractured body ID, collision event index).
+    for (floor, top, middle, expected) in [
+        (None, None, None, vec![]),
+        (Some(0.0), None, Some(f32::MAX), vec![(3, 1)]),
+        (None, Some(0.0), None, vec![(1, 0)]),
+        (None, Some(0.0), Some(0.0), vec![(2, 1), (1, 0), (2, 0)]),
+    ] {
+        let mut world = PhysicsWorld::new();
+        for (id, y, threshold) in [(3, -0.25, floor), (1, 0.745, top), (2, 0.245, middle)] {
+            let collider = Collider::box_collider(Vec3::splat(0.25));
+            let mut body = if id == 3 {
+                RigidBody::new_static()
+            } else {
+                RigidBody::new(1.0, true)
+            };
+            body.update_inertia_from_collider(&collider);
+            body.fracture_threshold = threshold;
+            world.add_body(
+                BodyHandle::from_id(id),
+                body,
+                Transform::new(Vec3::Y * y),
+                Velocity::default(),
+                collider,
+            );
+        }
+        world.step(world.substep_dt()).unwrap();
+        let events = world.collision_events();
+        assert_eq!(events.len(), 2);
+        assert_eq!(world.fracture_events.len(), expected.len());
+        for (fracture, (id, index)) in world.fracture_events.iter().zip(expected) {
+            assert_eq!(fracture.entity.id(), id);
+            let strongest = events[index]
+                .contact_points
+                .iter()
+                .max_by(|a, b| a.normal_impulse.total_cmp(&b.normal_impulse))
+                .unwrap();
+            assert_eq!(fracture.impact_point, strongest.point);
+            assert_eq!(fracture.impact_force, strongest.normal_impulse);
+        }
+    }
+}

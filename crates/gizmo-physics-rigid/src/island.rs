@@ -282,6 +282,10 @@ impl IslandManager {
         let IslandPartition { island_of, counts } = partition;
         debug_assert_eq!(island_of.len(), manifolds.len());
         debug_assert_eq!(island_of.len(), ends.len());
+        // A single island already owns both inputs in solver order.
+        if counts.len() == 1 {
+            return vec![(manifolds, ends)];
+        }
         let mut groups: Vec<_> = counts
             .into_iter()
             .map(|count| (Vec::with_capacity(count), Vec::with_capacity(count)))
@@ -578,6 +582,26 @@ mod tests {
         let islands = IslandManager::build_islands(&manifolds, &is_dyn);
         assert_eq!(islands.len(), 1, "A-B and B-C should form one island");
         assert_eq!(islands[0].manifold_indices.len(), 2);
+    }
+
+    #[test]
+    fn one_island_reuses_both_input_buffers_after_a_joint_merge() {
+        let ends = vec![[0, 2], [0, 1]];
+        let manifolds = vec![make_manifold(0, 2), make_manifold(0, 1)];
+        let (partition, _) = IslandManager::build_islands_by_index(
+            ends.iter().copied(),
+            &[Some((1, 2))],
+            |i| i != 0,
+            3,
+        );
+        let buffers = (manifolds.as_ptr(), ends.as_ptr());
+        let groups = IslandManager::split_by_island(manifolds, ends, partition);
+        assert_eq!(groups.len(), 1);
+        let (contacts, rows) = &groups[0];
+        assert_eq!((contacts.as_ptr(), rows.as_ptr()), buffers);
+        assert_eq!(rows, &[[0, 2], [0, 1]]);
+        assert_eq!(contacts[0].entity_b.id(), 2);
+        assert_eq!(contacts[1].entity_b.id(), 1);
     }
 
     #[test]

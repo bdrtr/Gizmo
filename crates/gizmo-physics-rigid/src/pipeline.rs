@@ -29,11 +29,40 @@ use rustc_hash::{FxHashMap, FxHashSet};
 /// event per ordered pair, including starts emitted by the previous solve.
 #[derive(Default)]
 pub(crate) struct FrameEventIndex {
+    // Nonempty only when every solid pair reserved an event this substep.
+    by_slot: Vec<usize>,
     indexed: usize,
     latest: FxHashMap<(BodyHandle, BodyHandle), usize>,
 }
 
 impl FrameEventIndex {
+    // Only events already present at the start of write-back are targets.
+    // Speculative contacts can append starts during this pass.
+    fn write_points(
+        &self,
+        events: &mut [CollisionEvent],
+        manifolds: &[ContactManifold],
+        ends: &[ManifoldEnds],
+    ) {
+        if !self.by_slot.is_empty() {
+            for (manifold, end) in manifolds.iter().zip(ends) {
+                let idx = self.by_slot[end.cache as usize];
+                events[idx].contact_points = manifold.contacts.iter().copied().collect();
+            }
+        } else if !self.latest.is_empty() {
+            for manifold in manifolds {
+                let (a, b) = (manifold.entity_a, manifold.entity_b);
+                if let Some(&idx) = self
+                    .latest
+                    .get(&(a, b))
+                    .or_else(|| self.latest.get(&(b, a)))
+                {
+                    events[idx].contact_points = manifold.contacts.iter().copied().collect();
+                }
+            }
+        }
+    }
+
     fn update(&mut self, events: &[CollisionEvent]) {
         let new = &events[self.indexed..];
         if self.indexed == 0 {
@@ -561,6 +590,7 @@ impl PhysicsWorld {
     pub(crate) fn narrowphase_and_collision_step(
         &mut self,
         dt: f32,
+        event_index: &mut FrameEventIndex,
     ) -> (
         Vec<ContactManifold>,
         Vec<ManifoldEnds>,
@@ -648,6 +678,7 @@ impl PhysicsWorld {
         // The pairs of `Met::Impact`, for the hold.
         let mut impacts: Vec<[u32; 2]> = Vec::new();
         let _mani = crate::profile::Scope::new(&crate::profile::PHASES.manifold);
+        let first_event = self.collision_events.len();
         for found in narrowphase_results {
             if found.is_trigger_a || found.is_trigger_b {
                 pending_triggers.extend(self.record_trigger(&found));
@@ -662,6 +693,20 @@ impl PhysicsWorld {
             }
         }
 
+        // Triggers have a separate stream. Each solid pair reserves at most
+        // one event, in manifold order, before ended pairs are appended.
+        // Reuse a dense slot table only when every manifold got an event.
+        event_index.by_slot.clear();
+        if self.collision_events.len() - first_event == ends.len() && !ends.is_empty() {
+            let slots = ends.iter().map(|e| e.cache as usize).max().unwrap() + 1;
+            // A mostly dormant scene can have very sparse active slot IDs.
+            if slots <= 2 * ends.len() {
+                event_index.by_slot.resize(slots, 0);
+                for (index, end) in ends.iter().enumerate() {
+                    event_index.by_slot[end.cache as usize] = first_event + index;
+                }
+            }
+        }
         self.keep_dormant_cache(&dormant_pairs);
 
         // ── Ended collisions ──────────────────────────────────────────────
@@ -1530,7 +1575,9 @@ impl PhysicsWorld {
 
         let solved = Instant::now();
         // Write-back: velocities, wake-ups, fractures, warm-start data.
-        event_index.update(&self.collision_events);
+        if event_index.by_slot.is_empty() {
+            event_index.update(&self.collision_events);
+        }
 
         let mut total_wakes = 0usize;
         let mut total_fractures = 0usize;
@@ -1538,7 +1585,7 @@ impl PhysicsWorld {
         for result in results {
             let (wakes, fractures) = self.write_back_island(
                 result,
-                &event_index.latest,
+                event_index,
                 in_island,
                 bounces,
                 island_sleep,
@@ -1890,7 +1937,7 @@ impl PhysicsWorld {
     fn write_back_island(
         &mut self,
         result: IslandResult,
-        event_index: &FxHashMap<(BodyHandle, BodyHandle), usize>,
+        event_index: &FrameEventIndex,
         in_island: &mut [bool],
         bounces: &mut Vec<(usize, Vec3, Vec3)>,
         island_sleep: &mut Vec<(bool, Vec<usize>)>,
@@ -1985,27 +2032,14 @@ impl PhysicsWorld {
         }
         self.fracture_events.extend(local_fractures);
 
+        event_index.write_points(&mut self.collision_events, &island_manifolds, &ends);
+
         // The solved manifolds go into the contact cache, where the next substep's narrow phase
         // warm starts from them (`record_solid_contact` left the entries for this). What each
         // replaces — the pair's manifold of the substep before — goes back to the caller, which
         // frees the island's buffers off this thread: freeing them here, each allocated on another
         // thread, cost 0.9–1.8 ms of a 4000-sphere pile's 60 Hz step, on its critical path.
         for (manifold, end) in island_manifolds.into_iter().zip(ends) {
-            // The solved contact points on the matching collision event, if there is one.
-            if !event_index.is_empty() {
-                let (key_ab, key_ba) = (
-                    (manifold.entity_a, manifold.entity_b),
-                    (manifold.entity_b, manifold.entity_a),
-                );
-                if let Some(&idx) = event_index
-                    .get(&key_ab)
-                    .or_else(|| event_index.get(&key_ba))
-                {
-                    self.collision_events[idx].contact_points =
-                        manifold.contacts.iter().copied().collect();
-                }
-            }
-
             // Straight to the pair's slot, which `record_solid_contact` handed over. A pair found by
             // speculative contacts only has touched if the solve leant on one: it brought the two to
             // meet by the substep's end (`CachedPair::touched`).
@@ -2021,12 +2055,9 @@ impl PhysicsWorld {
                     contact_points,
                 });
             }
-            retired.extend(
-                self.contact_cache
-                    .at_mut(end.cache)
-                    .manifold
-                    .replace(manifold),
-            );
+            if let Some(previous) = entry.manifold.replace(manifold) {
+                retired.push(previous);
+            }
         }
         counts
     }

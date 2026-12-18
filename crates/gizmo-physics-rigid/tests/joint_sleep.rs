@@ -157,3 +157,34 @@ fn an_undisturbed_chain_stays_asleep() {
         awake_count(&w)
     );
 }
+
+#[test]
+fn an_unrelated_contact_island_leaves_the_chain_solve_unchanged() {
+    let mut chain = sleeping_chain();
+    let mut mixed = sleeping_chain();
+    for (id, y, body) in [
+        (LINKS + 1, 0.0, RigidBody::new_static()),
+        (LINKS + 2, 0.99, RigidBody::new(1.0, true)),
+    ] {
+        mixed.add_body(
+            BodyHandle::from_id(id),
+            body,
+            Transform::new(Vec3::Y * y),
+            Velocity::default(),
+            Collider::sphere(0.5),
+        );
+    }
+    let last = LINKS as usize;
+    for world in [&mut chain, &mut mixed] {
+        world.rigid_bodies[last].wake_up();
+        world.velocities[last].linear = -Vec3::Y * 4.0;
+        world.step(1.0 / 60.0).unwrap();
+    }
+    assert_eq!(chain.metrics.island_count, 0);
+    assert!(mixed.metrics.island_count > 0);
+    assert_eq!(awake_count(&mixed), last);
+    assert_eq!(mixed.velocities[..=last], chain.velocities[..]);
+    for i in 1..=last {
+        assert_eq!(mixed.transforms[i].position, chain.transforms[i].position);
+    }
+}

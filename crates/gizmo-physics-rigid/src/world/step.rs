@@ -337,7 +337,7 @@ impl PhysicsWorld {
         let (manifolds, ends, pending_triggers, impacts) = if dormant {
             Default::default()
         } else {
-            self.narrowphase_and_collision_step(dt)
+            self.narrowphase_and_collision_step(dt, event_index)
         };
         self.metrics.narrowphase_ms += ms(t2);
         self.metrics.contact_count += manifolds.iter().map(|m| m.contacts.len()).sum::<usize>();
