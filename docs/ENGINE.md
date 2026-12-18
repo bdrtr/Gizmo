@@ -2947,9 +2947,14 @@ To compare a change, save the previous release executable before rebuilding, the
 `python3 scripts/compare_physics_workers.py --baseline /tmp/previous-profile --rounds 6 --workers 8`.
 Both executables must report collision event counts and print the worker count
 only for explicit pools. The script rejects missing or mismatched pool reports.
-Within each pool the script
-alternates which executable runs first. An even round count gives each build the
-same number of first runs. Use `--workers` with no numbers for the default pool alone.
+Within each pool the script alternates which executable runs first. An even
+round count gives each build the same number of first runs. Use `--workers`
+with no numbers for the default pool alone.
+For each pool, the paired report subtracts the baseline median step time from
+the current median in each round. Negative values count as faster rounds. Ties
+stay in the total. The summary takes the median of those differences, so a slow
+round affecting both builds has less influence on the comparison.
+
 The solver column measures elapsed time per step. The order column sums ordering
 time over islands per step, including work that runs concurrently.
 
@@ -2958,6 +2963,14 @@ for the slowest 5% of steps (rounded up) with the remaining steps. It ranks step
 elapsed time and keeps each step's stage timings together. The “Diğer” column covers
 time outside the four measured stages. Durations summed over parallel islands can
 exceed elapsed time, so the comparison excludes those counters.
+
+Add `--slow-steps` to the comparison script to see these two groups for each
+worker pool. For example, run
+`python3 scripts/compare_physics_workers.py --slow-steps --baseline /tmp/previous-profile --rounds 6 --workers 8`.
+Each build selects its own slowest steps. The script reports the median of the
+per-run means for each stage. With a baseline, each delta is the median of the
+within-round differences (current minus baseline). Columns are aggregated
+independently, so the stage deltas may not add up to the total delta.
 
 **NON-GOAL: narrowphase batch-SIMD.** Investigated, REJECTED (2026-07-14). Measurement
 (wide_scene, 2000 boxes, ~30ms frame): box-box SAT compute is only **~3.3%**; narrowphase
