@@ -126,6 +126,9 @@ impl PhysicsWorld {
         self.metrics.broadphase_ms = 0.0;
         self.metrics.narrowphase_ms = 0.0;
         self.metrics.solver_ms = 0.0;
+        self.metrics.island_build_ms = 0.0;
+        self.metrics.island_solve_ms = 0.0;
+        self.metrics.island_writeback_ms = 0.0;
         self.metrics.integration_ms = 0.0;
         self.metrics.contact_count = 0;
         self.metrics.island_count = 0;

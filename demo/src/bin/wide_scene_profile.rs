@@ -29,6 +29,9 @@ struct StepTiming {
     narrow: f32,
     solver: f32,
     integration: f32,
+    island_build: f32,
+    island_solve: f32,
+    island_writeback: f32,
 }
 
 fn report_slow_steps(sorted: &[StepTiming]) {
@@ -40,17 +43,27 @@ fn report_slow_steps(sorted: &[StepTiming]) {
     println!(
         "Grup           Adım    Toplam   Broadphase   Narrowphase   Çözücü   Entegrasyon   Diğer"
     );
-    for (label, steps) in [("En yavaş", slow), ("Kalan", rest)] {
-        let mean = |field: fn(&StepTiming) -> f32| {
-            steps.iter().map(field).sum::<f32>() / steps.len() as f32
-        };
-        let total = mean(|s| s.elapsed);
-        let broad = mean(|s| s.broad);
-        let narrow = mean(|s| s.narrow);
-        let solver = mean(|s| s.solver);
-        let integration = mean(|s| s.integration);
+    let mean = |steps: &[StepTiming], field: fn(&StepTiming) -> f32| {
+        steps.iter().map(field).sum::<f32>() / steps.len() as f32
+    };
+    let groups = [("En yavaş", slow), ("Kalan", rest)];
+    for (label, steps) in groups {
+        let total = mean(steps, |s| s.elapsed);
+        let broad = mean(steps, |s| s.broad);
+        let narrow = mean(steps, |s| s.narrow);
+        let solver = mean(steps, |s| s.solver);
+        let integration = mean(steps, |s| s.integration);
         let other = total - broad - narrow - solver - integration;
         println!("{label:<12} {:>6} {total:9.3} {broad:12.3} {narrow:13.3} {solver:8.3} {integration:13.3} {other:7.3}", steps.len());
+    }
+    println!("\n--- Çözücü duvar süresi (ms/adım) ---");
+    println!("Grup                 Adalar   Ada çözümü   Geri yazım   Diğer");
+    for (label, steps) in groups {
+        let build = mean(steps, |s| s.island_build);
+        let solve = mean(steps, |s| s.island_solve);
+        let writeback = mean(steps, |s| s.island_writeback);
+        let other = mean(steps, |s| s.solver) - build - solve - writeback;
+        println!("Ada {label:<12} {build:10.3} {solve:12.3} {writeback:12.3} {other:7.3}");
     }
 }
 
@@ -188,6 +201,9 @@ fn main() {
             narrow: m.narrowphase_ms,
             solver: m.solver_ms,
             integration: m.integration_ms,
+            island_build: m.island_build_ms,
+            island_solve: m.island_solve_ms,
+            island_writeback: m.island_writeback_ms,
         });
         t_broad += m.broadphase_ms;
         t_narrow += m.narrowphase_ms;

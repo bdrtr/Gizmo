@@ -9,6 +9,35 @@ fn test_physics_world_creation() {
 }
 
 #[test]
+fn island_wall_times_belong_to_one_step() {
+    let mut world = PhysicsWorld::new();
+    for i in 0..2 {
+        world.add_body(
+            BodyHandle::from_id(i),
+            RigidBody::new(1.0, true),
+            Transform::new(Vec3::X * (i as f32 * 1.99)),
+            Velocity::default(),
+            Collider::sphere(1.0),
+        );
+    }
+    world.step(world.substep_dt() * 2.0).unwrap();
+    let m = &world.metrics;
+    assert!(m.island_count > 0);
+    let elapsed = m.island_build_ms + m.island_solve_ms + m.island_writeback_ms;
+    assert!(elapsed <= m.solver_ms + 0.0001);
+
+    // Seed the counters so this also checks reset on coarse clocks.
+    world.metrics.island_build_ms = 1.0;
+    world.metrics.island_solve_ms = 1.0;
+    world.metrics.island_writeback_ms = 1.0;
+    world.step(world.substep_dt() * 0.5).unwrap();
+    let m = &world.metrics;
+    assert_eq!(m.island_build_ms, 0.0);
+    assert_eq!(m.island_solve_ms, 0.0);
+    assert_eq!(m.island_writeback_ms, 0.0);
+}
+
+#[test]
 fn test_physics_step() {
     let mut world = PhysicsWorld::new();
 

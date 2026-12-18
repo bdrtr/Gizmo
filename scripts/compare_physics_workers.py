@@ -16,6 +16,20 @@ class Sample(NamedTuple):
     digest: str
     events: int
     stages: Tuple[Tuple[float, ...], ...]
+    islands: Tuple[Tuple[float, ...], ...]
+
+
+def parse_islands(output):
+    # Older builds only print the overall stage table.
+    if not re.search(r"^Ada (?:En yavaş|Kalan) ", output, re.MULTILINE):
+        return ()
+    rows = []
+    for label in ("En yavaş", "Kalan"):
+        matches = re.findall(rf"^Ada {label} +(.+)$", output, re.MULTILINE)
+        if len(matches) != 1 or len(matches[0].split()) != 4:
+            raise ValueError(f"Expected one {label!r} island row with four timings")
+        rows.append(tuple(map(float, matches[0].split())))
+    return tuple(rows)
 
 
 def parse_stages(output, frames):
@@ -36,21 +50,35 @@ def report_stages(samples, pools, paired):
     print("Stage times (ms), median of round means for the slowest 5% and remaining steps")
     if paired:
         print("Delta = median of paired differences (current minus baseline)")
-    print("Workers     Build    Group     Total  Broadphase  Narrowphase    Solver  Integration     Other")
+    report_table(samples, pools, "stages",
+                 ("Total", "Broadphase", "Narrowphase", "Solver", "Integration", "Other"))
+    if any(run.islands for runs in samples.values() for run in runs):
+        print("Solver wall time (ms) for builds with island timings")
+        report_table(samples, pools, "islands", ("Build islands", "Solve", "Write-back", "Other"))
+
+
+def report_table(samples, pools, field, columns):
+    print("Workers     Build    Group" + "".join(f"{name:>14}" for name in columns))
 
     def row(pool, label, group, values):
         metrics = map(median, zip(*values))
         print(f"{pool or 'default'!s:>7}  {label:>8}  {group:>7}  "
-              + "{:8.4f}  {:10.4f}  {:11.4f}  {:8.4f}  {:11.4f}  {:8.4f}".format(*metrics))
+              + "  ".join(f"{value:12.4f}" for value in metrics))
 
     for pool in pools:
         for index, group in enumerate(("slowest", "rest")):
-            current = [run.stages[index] for run in samples[pool, "current"]]
-            if paired:
-                baseline = [run.stages[index] for run in samples[pool, "baseline"]]
-                row(pool, "baseline", group, baseline)
-            row(pool, "current", group, current)
-            if paired:
+            builds = {}
+            for label in ("baseline", "current"):
+                runs = samples.get((pool, label), [])
+                groups = [getattr(run, field) for run in runs]
+                if not any(groups):
+                    continue
+                if not all(groups):
+                    raise ValueError(f"Inconsistent {field} reporting from {label}")
+                builds[label] = [values[index] for values in groups]
+                row(pool, label, group, builds[label])
+            if len(builds) == 2:
+                current, baseline = builds["current"], builds["baseline"]
                 changes = [tuple(round(c - b, 3) for c, b in zip(new, old))
                            for new, old in zip(current, baseline)]
                 row(pool, "delta", group, changes)
@@ -89,6 +117,7 @@ def measure(binary, side, frames, workers, persisting, slow_steps=False):
         field(r"^Son durum hash: ([0-9a-f]{16})$"),
         int(field(r"toplam çarpışma olayı: (\d+)$")),
         parse_stages(output, frames) if slow_steps else (),
+        parse_islands(output) if slow_steps else (),
     )
 
 

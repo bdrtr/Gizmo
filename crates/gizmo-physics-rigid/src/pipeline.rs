@@ -1463,6 +1463,9 @@ impl PhysicsWorld {
         island_sleep: &mut Vec<(bool, Vec<usize>)>,
         with_joints: bool,
     ) -> Vec<bool> {
+        use crate::profile::Instant;
+
+        let start = Instant::now();
         let entity_map = &self.entity_index_map;
 
         // Joints are island edges: a body a joint holds and a contact touches is solved against
@@ -1501,6 +1504,7 @@ impl PhysicsWorld {
             }
         }
 
+        let built = Instant::now();
         let solve_island =
             |((island_manifolds, island_ends), island_joints): (
                 (Vec<ContactManifold>, Vec<ManifoldEnds>),
@@ -1524,6 +1528,7 @@ impl PhysicsWorld {
         };
         self.joints = joints;
 
+        let solved = Instant::now();
         // Write-back: velocities, wake-ups, fractures, warm-start data.
         event_index.update(&self.collision_events);
 
@@ -1550,6 +1555,11 @@ impl PhysicsWorld {
                 .with_min_len(RETIRED_PER_BATCH)
                 .for_each(drop);
         }
+
+        let finished = Instant::now();
+        self.metrics.island_build_ms += (built - start).as_secs_f32() * 1000.0;
+        self.metrics.island_solve_ms += (solved - built).as_secs_f32() * 1000.0;
+        self.metrics.island_writeback_ms += (finished - solved).as_secs_f32() * 1000.0;
 
         // AGGREGATE: island solve outcome for this substep. island_count feeds the
         // per-frame metrics; bodies_woken / fractures surface the two behaviours that

@@ -2972,6 +2972,16 @@ per-run means for each stage. With a baseline, each delta is the median of the
 within-round differences (current minus baseline). Columns are aggregated
 independently, so the stage deltas may not add up to the total delta.
 
+The solver wall-time table uses the same two groups. `island_build_ms` covers
+partitioning contacts and assigning joints. `island_solve_ms` measures the
+elapsed time from dispatch through completion of all island jobs, including
+worker waits. `island_writeback_ms` covers event indexing, committing results
+and retiring manifolds. The remaining solver time includes sleep decisions
+and work on joints outside contact islands. These per-world timers accumulate
+over substeps. When comparing against an older executable without this table,
+only the instrumented build has rows here. The overall stage comparison still
+includes both builds.
+
 **NON-GOAL: narrowphase batch-SIMD.** Investigated, REJECTED (2026-07-14). Measurement
 (wide_scene, 2000 boxes, ~30ms frame): box-box SAT compute is only **~3.3%**; narrowphase
 post-processing cannot be batched; both per-pair SIMD attempts regressed (the scalar code is

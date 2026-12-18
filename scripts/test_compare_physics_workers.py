@@ -21,6 +21,11 @@ Kalan            19   5.000   0.500   1.000   3.000   0.400   0.100
 """
 
 
+ISLANDS = """Ada En yavaş     0.500  4.000  1.000  0.500
+Ada Kalan        0.200  2.000  0.500  0.300
+"""
+
+
 class ComparisonTests(unittest.TestCase):
     def compare(self, outputs, *args):
         argv = ["compare", "--baseline", "old", "--binary", "new", "--persisting", *args]
@@ -63,6 +68,27 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual([row[2] for row in rows], ["slowest", "rest"])
         self.assertEqual([row[6] for row in rows], ["-1.0000", "0.0000"])
         self.assertIn("-0.0010", table)
+
+    def test_island_report_accepts_older_baseline_without_inventing_deltas(self):
+        old = OUTPUT + STAGES
+        _, table = self.compare([old, old + ISLANDS], "--frames", "21", "--slow-steps",
+                                "--rounds", "1", "--workers")
+        islands = table.split("Solver wall time")[1]
+        self.assertIn("current", islands)
+        self.assertNotIn("baseline", islands)
+        self.assertNotIn("delta", islands)
+
+    def test_island_report_compares_matching_groups(self):
+        old = OUTPUT + STAGES + ISLANDS
+        _, table = self.compare([old, old.replace("4.000", "3.750")], "--frames", "21",
+                                "--slow-steps", "--rounds", "1", "--workers")
+        islands = table.split("Solver wall time")[1]
+        rows = [line.split() for line in islands.splitlines() if "delta" in line]
+        self.assertEqual([row[4] for row in rows], ["-0.2500", "0.0000"])
+
+    def test_incomplete_island_table_is_rejected(self):
+        with self.assertRaises(ValueError):
+            profile.parse_islands(ISLANDS.splitlines()[0])
 
     def test_slow_steps_rejects_missing_duplicate_or_malformed_groups(self):
         for output in ("", STAGES * 2, STAGES.replace("19", "20"), STAGES.replace("-0.001", "")):

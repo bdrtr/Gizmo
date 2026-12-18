@@ -26,9 +26,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 // `std::time::Instant::now()` panics on wasm; `web_time` bridges to the browser clock.
 // Same split, and same reason, as `world::step`.
 #[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
+pub(crate) use std::time::Instant;
 #[cfg(target_arch = "wasm32")]
-use web_time::Instant;
+pub(crate) use web_time::Instant;
 
 /// One accumulator per sub-phase, in nanoseconds, summed across islands and substeps.
 pub(crate) struct Phases {

@@ -340,11 +340,16 @@ pub struct PhysicsMetrics {
     /// Wall-clock milliseconds spent in the constraint solve — contacts *and* joints are
     /// one stage here, so a heavy ragdoll shows up in this number and not elsewhere.
     pub solver_ms: f32,
-    /// Of [`solver_ms`](Self::solver_ms): support-ordering the island and finding its depth.
+    /// Wall time partitioning contacts and assigning joints to islands.
+    pub island_build_ms: f32,
+    /// Wall time running all island jobs, including scheduling and waiting for workers.
+    pub island_solve_ms: f32,
+    /// Wall time committing island results and releasing retired manifolds.
+    pub island_writeback_ms: f32,
+    /// Support ordering and depth calculation, summed across islands.
     ///
-    /// These four break the solver quarter down at function granularity. They are a strict
-    /// subset of `solver_ms` and need not sum to it — what is left over is the work between
-    /// them (island assembly, the position-correction write-back).
+    /// Unlike the three wall timers above, the order, prepare, sweep and relax
+    /// counters overlap across parallel islands and can exceed `solver_ms`.
     pub solver_order_ms: f32,
     /// Of [`solver_ms`](Self::solver_ms): building the per-contact constraint rows.
     pub solver_prepare_ms: f32,
