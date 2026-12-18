@@ -31,6 +31,14 @@ def measure(binary, side, frames, workers, persisting):
             raise ValueError(f"Missing profile field {pattern!r} in\n{output}")
         return match[1]
 
+    pools = re.findall(r"^Fizik havuzu: (.*)$", output, re.MULTILINE)
+    expected = [] if workers is None else [f"{workers} iş parçacığı"]
+    if pools != expected:
+        raise ValueError(
+            f"Unexpected worker pool from {binary}: expected {workers or 'default'}, "
+            f"got {pools or 'default'}"
+        )
+
     mode = field(r"^Sürekli temas bildirimi: (true|false) ")
     if (mode == "true") != persisting:
         raise ValueError(f"Unexpected contact reporting mode from {binary}: {mode}")

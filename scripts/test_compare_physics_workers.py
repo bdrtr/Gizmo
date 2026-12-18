@@ -25,7 +25,9 @@ class ComparisonTests(unittest.TestCase):
                 return [list(map(str, call.args[0])) for call in run.call_args_list], out.getvalue()
 
     def test_rotates_pools_and_alternates_builds(self):
-        calls, table = self.compare([OUTPUT] * 8, "--rounds", "2", "--workers", "8")
+        eight = "Fizik havuzu: 8 iş parçacığı\n" + OUTPUT
+        outputs = [OUTPUT, OUTPUT, eight, eight, eight, eight, OUTPUT, OUTPUT]
+        calls, table = self.compare(outputs, "--rounds", "2", "--workers", "8")
         self.assertEqual([c[0] for c in calls], ["old", "new", "old", "new", "new", "old", "new", "old"])
         self.assertEqual([i for i, c in enumerate(calls) if "--workers" in c], [2, 3, 4, 5])
         self.assertTrue(all("--persisting" in c for c in calls))
@@ -40,3 +42,11 @@ class ComparisonTests(unittest.TestCase):
     def test_wrong_event_mode_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "reporting mode"):
             self.compare([OUTPUT.replace("true", "false")], "--workers")
+
+    def test_unexpected_worker_pool_is_rejected(self):
+        four = "Fizik havuzu: 4 iş parçacığı\n" + OUTPUT
+        for requested, output in [(8, OUTPUT), (8, four), (None, four)]:
+            with self.subTest(requested=requested, output=output):
+                with patch.object(profile.subprocess, "check_output", return_value=output):
+                    with self.assertRaisesRegex(ValueError, "worker pool"):
+                        profile.measure("new", 20, 180, requested, True)

@@ -2945,7 +2945,9 @@ to report ongoing contacts every substep. Counts exclude the warmup.
 
 To compare a change, save the previous release executable before rebuilding, then run
 `python3 scripts/compare_physics_workers.py --baseline /tmp/previous-profile --rounds 6 --workers 8`.
-Both executables must report collision event counts. Within each pool the script
+Both executables must report collision event counts and print the worker count
+only for explicit pools. The script rejects missing or mismatched pool reports.
+Within each pool the script
 alternates which executable runs first. An even round count gives each build the
 same number of first runs. Use `--workers` with no numbers for the default pool alone.
 The solver column measures elapsed time per step. The order column sums ordering
