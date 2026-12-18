@@ -2938,11 +2938,18 @@ of waking the boxes are excluded. Compare median and p95 step times and check th
 final hashes agree. After building the release binary, run
 `python3 scripts/compare_physics_workers.py` from the repository root to automate this
 comparison. It rotates the starting pool over three rounds of 180 measured steps,
-checks every final hash against the first run, and reports the median of each run-level
-metric. Use `--workers 2 4 8 --rounds 4` to include two workers and balance run order.
-Add `--persisting` to the `wide_scene_profile` command to measure the cost of reporting
-ongoing contacts every substep. The event count excludes warmup steps. Compare runs
-with the same flags and check both the count and the final state hash.
+checks the final hash and collision event count against the first run, and reports
+the median of each run-level metric. Use `--workers 2 4 8 --rounds 4` to include two
+workers and balance run order. Add `--persisting` to the profiler or comparison script
+to report ongoing contacts every substep. Counts exclude the warmup.
+
+To compare a change, save the previous release executable before rebuilding, then run
+`python3 scripts/compare_physics_workers.py --baseline /tmp/previous-profile --rounds 6 --workers 8`.
+Both executables must report collision event counts. Within each pool the script
+alternates which executable runs first. An even round count gives each build the
+same number of first runs. Use `--workers` with no numbers for the default pool alone.
+The solver column measures elapsed time per step. The order column sums ordering
+time over islands per step, including work that runs concurrently.
 
 For runs of at least 20 measured steps, the profiler also compares mean stage times
 for the slowest 5% of steps (rounded up) with the remaining steps. It ranks steps by

@@ -1,16 +1,28 @@
-"""Compare active stack timings across worker pools using a release build."""
+"""Compare active stack timings across worker pools and optional release builds."""
 
 import argparse
 from pathlib import Path
 import re
 from statistics import median
 import subprocess
+from typing import NamedTuple
 
 
-def measure(binary, side, frames, workers):
+class Sample(NamedTuple):
+    mid: float
+    p95: float
+    solver: float
+    order: float
+    digest: str
+    events: int
+
+
+def measure(binary, side, frames, workers, persisting):
     command = [binary, str(side), str(frames), "--active"]
     if workers is not None:
         command.extend(["--workers", str(workers)])
+    if persisting:
+        command.append("--persisting")
     output = subprocess.check_output(command, encoding="utf-8")
 
     def field(pattern):
@@ -19,20 +31,29 @@ def measure(binary, side, frames, workers):
             raise ValueError(f"Missing profile field {pattern!r} in\n{output}")
         return match[1]
 
-    return (
+    mode = field(r"^Sürekli temas bildirimi: (true|false) ")
+    if (mode == "true") != persisting:
+        raise ValueError(f"Unexpected contact reporting mode from {binary}: {mode}")
+    return Sample(
         float(field(r"^Medyan fizik adımı: ([\d.]+) ms")),
         float(field(r"^Fizik adımı: p95 ([\d.]+) ms")),
+        float(field(r"^Çözücü ([\d.]+) ms")),
+        float(field(r"^Ada süreleri toplamı: sıralama ([\d.]+) ms")),
         field(r"^Son durum hash: ([0-9a-f]{16})$"),
+        int(field(r"toplam çarpışma olayı: (\d+)$")),
     )
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, default=Path("target/release/wide_scene_profile"))
+    parser.add_argument("--baseline", type=Path, help="Alternate this build with --binary")
+    parser.add_argument("--persisting", action="store_true", help="Report ongoing contacts")
     parser.add_argument("--side", type=int, default=20)
     parser.add_argument("--frames", type=int, default=180)
     parser.add_argument("--rounds", type=int, default=3)
-    parser.add_argument("--workers", type=int, nargs="+", default=[4, 8])
+    parser.add_argument("--workers", type=int, nargs="*", default=[4, 8],
+                        help="Additional pools after default. Leave empty for default only.")
     args = parser.parse_args()
     if min(args.side, args.frames, args.rounds, *args.workers) < 1:
         parser.error("All counts must be positive")
@@ -40,26 +61,35 @@ def main():
         parser.error("Worker counts must be distinct")
 
     pools = [None, *args.workers]
-    samples = {pool: [] for pool in pools}
+    builds = [("current", args.binary)]
+    if args.baseline:
+        builds.insert(0, ("baseline", args.baseline))
+    samples = {(pool, label): [] for pool in pools for label, _ in builds}
     expected = None
     for index in range(args.rounds):
         start = index % len(pools)
         for pool in pools[start:] + pools[:start]:
-            mid, p95, digest = measure(args.binary, args.side, args.frames, pool)
-            if expected is None:
-                expected = digest
-            elif digest != expected:
-                raise SystemExit(
-                    f"Round {index + 1}, workers={pool or 'default'}: "
-                    f"expected hash {expected}, got {digest}"
-                )
-            samples[pool].append((mid, p95))
+            for label, binary in builds:
+                run = measure(binary, args.side, args.frames, pool, args.persisting)
+                result = (run.digest, run.events)
+                if expected is None:
+                    expected = result
+                elif result != expected:
+                    raise SystemExit(
+                        f"Round {index + 1}, {label}, workers={pool or 'default'}: "
+                        f"expected hash and event count {expected}, got {result}"
+                    )
+                samples[pool, label].append(run)
+        builds.reverse()
 
-    print(f"Common hash {expected} | {args.rounds} rounds | {args.frames} steps per run")
-    print("Workers    Median (ms)    P95 (ms)")
-    for pool, runs in samples.items():
-        mids, tails = zip(*runs)
-        print(f"{pool or 'default'!s:>7}    {median(mids):11.3f}    {median(tails):8.3f}")
+    digest, events = expected
+    print(f"Common hash {digest} | {events} events | {args.rounds} rounds | {args.frames} steps per run")
+    print("Workers     Build   Median (ms)   P95 (ms)   Solver (ms)   Island order sum (ms)")
+    for (pool, label), runs in samples.items():
+        metrics = [median(getattr(run, key) for run in runs)
+                   for key in ("mid", "p95", "solver", "order")]
+        print(f"{pool or 'default'!s:>7}  {label:>8}  "
+              + "{:11.3f}  {:9.3f}  {:12.3f}  {:21.3f}".format(*metrics))
 
 
 if __name__ == "__main__":
