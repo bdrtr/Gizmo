@@ -315,6 +315,11 @@ fn support_order_manifolds(
         let keys = &mut sc.keys;
         keys.clear();
         keys.extend((0..n).map(key_of));
+        // Ground-up stacks often arrive in support order already. In that
+        // case both the sort and the permutation would leave every row in place.
+        if keys.is_sorted() {
+            return max_depth;
+        }
         let order = &mut sc.order;
         order.clear();
         order.extend(0..n);
@@ -1954,6 +1959,23 @@ mod support_order_tests {
             outer_alone,
             "the scratch put back after the nested call is unusable"
         );
+    }
+
+    #[test]
+    fn ordered_stack_keeps_depth_without_sorting() {
+        let mut ms = [manifold(0, 1), manifold(1, 2), manifold(2, 3)];
+        let mut ends = [0, 1, 2].map(|i| ManifoldEnds {
+            bodies: [i, i + 1],
+            cache: i,
+        });
+        let mut bodies = [RigidBody::new(1.0, true); 4];
+        bodies[0] = RigidBody::new_static();
+        WHILE_SORTING.with(|hook| hook.set(Some(|| panic!("already in support order"))));
+        let depth = support_order_manifolds(&mut ms, &mut ends, &bodies, true);
+        WHILE_SORTING.with(|hook| hook.set(None));
+        assert_eq!(depth, 3);
+        assert_eq!(ends.map(|e| e.cache), [0, 1, 2]);
+        assert_eq!(id_pairs(&ms), [(0, 1), (1, 2), (2, 3)]);
     }
 
     #[test]
