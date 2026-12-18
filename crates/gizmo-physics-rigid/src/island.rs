@@ -102,6 +102,7 @@ impl IslandManager {
             manifolds.iter().map(|m| [m.entity_a, m.entity_b]),
             manifolds.len(),
             joints,
+            0,
             node_of,
         );
         (partition.islands(), joint_island)
@@ -117,6 +118,17 @@ impl IslandManager {
         is_dynamic: impl Fn(usize) -> bool,
         bodies: usize,
     ) -> (IslandPartition, Vec<Option<usize>>) {
+        let count = ends.len();
+        // When there are at least as many contact ends as rows, use rows
+        // as union-find nodes. Sparse scenes keep compact nodes so a handful
+        // of awake bodies does not require three full-world arrays.
+        if bodies <= count.saturating_mul(2) {
+            return Self::build(ends, count, joints, bodies, |body, _, _| {
+                let row = body as usize;
+                is_dynamic(row).then_some(row)
+            });
+        }
+
         let mut node = vec![u32::MAX; bodies];
         let node_of = |body: u32, parent: &mut Vec<usize>, rank: &mut Vec<u8>| -> Option<usize> {
             if !is_dynamic(body as usize) {
@@ -130,17 +142,17 @@ impl IslandManager {
             }
             Some(*slot as usize)
         };
-        let count = ends.len();
-        Self::build(ends, count, joints, node_of)
+        Self::build(ends, count, joints, 0, node_of)
     }
 
     /// The union-find both builders share. `node_of` names a body's node, making it on first
-    /// sight. How the nodes are numbered changes nothing: an island is a connected set of
+    /// sight unless the caller preallocated body rows. An island is a connected set of
     /// manifolds, and the islands come in the order of their first manifolds.
     fn build<E: Copy>(
         ends: impl Iterator<Item = [E; 2]>,
         manifold_count: usize,
         joints: &[Option<(E, E)>],
+        initial_nodes: usize,
         mut node_of: impl FnMut(E, &mut Vec<usize>, &mut Vec<u8>) -> Option<usize>,
     ) -> (IslandPartition, Vec<Option<usize>>) {
         if manifold_count == 0 {
@@ -150,8 +162,14 @@ impl IslandManager {
         // ── Union-find over the dynamic bodies ────────────────────────────────
         // A static or kinematic body joins nothing: it can be touched by any number of islands,
         // which never exchange an impulse through it.
-        let mut parent: Vec<usize> = Vec::new();
-        let mut rank: Vec<u8> = Vec::new();
+        let mut parent: Vec<usize> = (0..initial_nodes).collect();
+        let mut rank = vec![0u8; initial_nodes];
+        if initial_nodes == 0 {
+            // Compact nodes are appended on first use. A stack typically
+            // introduces one dynamic body per contact pair.
+            parent.reserve(manifold_count);
+            rank.reserve(manifold_count);
+        }
 
         fn find(parent: &mut [usize], mut i: usize) -> usize {
             while parent[i] != i {
@@ -470,6 +488,25 @@ mod tests {
             sliding: false,
         });
         m
+    }
+
+    #[test]
+    fn unused_body_rows_do_not_change_contact_or_joint_assignments() {
+        // Eight rows select direct indexing. Adding one unrelated row
+        // switches to compact nodes for the same four contacts.
+        let ends = [[0, 5], [1, 0], [0, 3], [1, 2]];
+        let joints = [Some((3, 4)), Some((4, 5)), Some((6, 7)), None];
+        for bodies in [8, 9] {
+            let (partition, joint_islands) = IslandManager::build_islands_by_index(
+                ends.into_iter(),
+                &joints,
+                |i| i >= 2,
+                bodies,
+            );
+            assert_eq!(partition.island_of, [0, 1, 0, 2]);
+            assert_eq!(partition.counts, [2, 1, 1]);
+            assert_eq!(joint_islands, [Some(0), Some(0), None, None]);
+        }
     }
 
     #[test]

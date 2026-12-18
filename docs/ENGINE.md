@@ -2973,8 +2973,11 @@ within-round differences (current minus baseline). Columns are aggregated
 independently, so the stage deltas may not add up to the total delta.
 
 The solver wall-time table uses the same two groups. `island_build_ms` covers
-partitioning contacts and assigning joints. A single island reuses the input
-manifold and body-index buffers. `island_solve_ms` measures the
+partitioning contacts and assigning joints. When there are at least as many
+contact endpoints as body rows, union-find uses the row indices directly.
+Otherwise it assigns compact indices to the dynamic bodies reached by contacts
+or joints. Both paths preserve the order of first contact. A single island
+reuses the input manifold and body-index buffers. `island_solve_ms` measures the
 elapsed time from dispatch through completion of all island jobs, including
 worker waits. `island_writeback_ms` covers event indexing, committing results
 and retiring manifolds. The remaining solver time includes sleep decisions
