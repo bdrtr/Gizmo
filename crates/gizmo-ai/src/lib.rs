@@ -36,6 +36,8 @@ pub mod behavior_tree;
 pub mod components;
 pub mod flow;
 pub mod goap;
+// Floors over floors, slopes, stairs: see its module docs.
+pub mod navmesh;
 pub mod pathfinding;
 pub mod steering;
 pub mod system;
@@ -45,6 +47,7 @@ pub use behavior_tree::{behavior_tree_system, BehaviorTree, BtLibrary, BtNode, B
 pub use components::{NavAgent, NavAgentState};
 pub use flow::{FlowField, FlowFields};
 pub use goap::{GoapAction, GoapGoal, GoapPlanner, GoapState};
+pub use navmesh::{NavMesh, NavMeshError, NavMeshSettings};
 pub use pathfinding::{Mover, NavGrid, Surface, Travel}; // NavGrid::new() ile constructor açık, low-level fns (GridPos, find_path) encapsulate edildi.
 pub use steering::{
     alignment, arrive, avoid_obstacles, cohesion, combined_steering, seek, separate,

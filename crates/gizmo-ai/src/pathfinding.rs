@@ -11,9 +11,9 @@
 //! It is the engine's one navigation structure. A polygon `navmesh` module sat beside it until
 //! 2026-11-22, built from the same flat rasterisation and used by nothing: one Y per polygon,
 //! `agent_height` and `max_slope` carried but never enforced, and paths through shared-edge
-//! midpoints with no smoothing, where this grid's are smoothed with clearance. A real navigation
-//! mesh — floors over floors, slopes, a funnel — is a separate piece of work for the game that
-//! needs it.
+//! midpoints with no smoothing, where this grid's are smoothed with clearance. The real
+//! navigation mesh — floors over floors, slopes, stairs, a funnel — is [`crate::navmesh`]
+//! (2026-12-19, for Fenerci's multi-floor level); this grid stays the one the agent systems drive.
 
 use gizmo_math::Vec3;
 use std::cmp::Ordering;

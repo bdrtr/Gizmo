@@ -48,6 +48,21 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **`gizmo_ai::navmesh` — a navigation mesh in three dimensions.** `NavMesh::build(triangles,
+  settings)` / `NavMesh::from_physics(world, settings)`: triangles voxelised into columns, a floor
+  where a surface is no steeper than `max_slope` with `agent_height` free above it (a column holds
+  several: the ground under a bridge, and the bridge), neighbours linked within `max_climb` (a stair
+  step links, a wall top does not), the area eroded by `agent_radius`, cells merged into convex
+  rectangles. `find_path` is A* over them, the funnel, then a walk along the cells' links that drops
+  every corner the agent can go straight past; waypoints carry the floor's height.
+  `nearest_point`, `is_walkable`, `polygon_outlines` (to draw it). `static_triangles` reads every
+  shape (spheres, capsules, cylinders and cones as twelve-sided prisms; a plane is cut to `bounds`).
+  The `NavGrid` is untouched and still what `NavAgent` drives. Fenerci's level (40 m square, ramp,
+  stairs, a bridge over a walkway) builds in 16 ms into 193 polygons, and its character controller
+  walks the path to all three floors.
+
 ### Fixed
 
 - **`FixedPhysics` steps characters with `physics` alone.** Its controller step (characters, vehicles,
