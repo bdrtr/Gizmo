@@ -1154,8 +1154,9 @@ impl Default for FixedPhysics {
 /// run as many times as the frame's time owes and their per-frame systems once, before the hook —
 /// the windowed loop's order. After the hook it advances the clocks the draw path would (tweens,
 /// typewriters, camera shakes, the screen fade) and ends the frame's debug lines, as
-/// [`prepare_frame`](crate::systems::render::prepare_frame) does. What it does **not** do: fire the event double-buffer swap,
-/// load assets or draw.
+/// [`prepare_frame`](crate::systems::render::prepare_frame) does. The event queues turn over at the
+/// frame's start, as in the windowed loop (`run_fixed_and_update`): what a frame sends, the next
+/// reads. What it does **not** do: load assets or draw.
 #[non_exhaustive]
 pub struct HeadlessFrames {
     /// The game's world. Read its resources between frames to see how the game is going.

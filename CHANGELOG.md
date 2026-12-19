@@ -72,6 +72,14 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A hitbox with no fighter reports its hits.** `hit_detection_system` skipped every `Hitbox` not
+  under a `FighterController`, though its docs said a trap or a projectile drove its own flag: a
+  thrown stone, a spike trap, a swing an action game times by its animation never reported a
+  `HitEvent` (Fenerci). Such a box is now live while its `active` is on and reports with its own
+  `damage` and `move_name`, each victim once until it is switched off (the new `Hitbox::struck`,
+  not saved), and never strikes a hurtbox under the same top of its `Parent` chain. Tests:
+  `a_box_with_no_fighter_reports_each_victim_once_while_it_is_on`,
+  `a_box_with_no_fighter_spares_its_own_body`, both failing before the change.
 - **A skeletal state machine with no skeleton runs.** The only thing that moved an
   `AnimationStateMachine` was the driver that poses a `Skeleton`, so one without — every one in a
   headless run, `HeadlessFrames` — stood still: its playhead never moved and its triggers were never

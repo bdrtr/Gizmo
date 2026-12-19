@@ -38,7 +38,8 @@ pub struct Hitbox {
     /// [`FighterController::health`](crate::components::fighter::FighterController::health) —
     /// `10.0` by default, against a default 100-point bar.
     ///
-    /// Nothing subtracts it, because no engine system resolves these hits. When the box
+    /// Nothing subtracts it: the engine reports hits and the game takes the health off. It is
+    /// what a box with no fighter above it reports ([`HitEvent::damage`]). When the box
     /// belongs to a move it duplicates
     /// [`FrameData::damage`](crate::components::fighter::FrameData::damage), and keeping the
     /// two in step is the game's problem.
@@ -50,7 +51,8 @@ pub struct Hitbox {
     /// is what keeps an attack from connecting outside its window. Nothing in *this* crate reads
     /// or writes it; `hit_detection_system` does both, for every hitbox owned by a fighter (see
     /// [`Hitbox::move_name`]). A hitbox with no fighter above it is left exactly as authored, so
-    /// a trap or a projectile can drive its own.
+    /// a trap, a projectile or a swing timed by its animation drives its own — and is reported
+    /// while it is on, each victim once until it is switched off ([`struck`](Self::struck)).
     pub active: bool,
     /// Which move this box belongs to, matched against
     /// [`CombatMove::name`](crate::components::fighter::CombatMove::name).
@@ -65,6 +67,13 @@ pub struct Hitbox {
     /// Matched by exact string equality; a name that matches no move simply never goes live.
     #[serde(default)]
     pub move_name: Option<String>,
+    /// Who a box with no fighter above it has struck since it was switched on: it connects with
+    /// each victim once while it stays [`active`](Self::active), and switching it off clears this
+    /// (`hit_detection_system` keeps both). A fighter's box uses its fighter's per-move record
+    /// instead. Not saved: it is what happened, not a setting.
+    #[cfg(feature = "ecs")]
+    #[serde(skip)]
+    pub struck: Vec<Entity>,
 }
 
 impl Default for Hitbox {
@@ -75,6 +84,8 @@ impl Default for Hitbox {
             damage: 10.0,
             active: true,
             move_name: None,
+            #[cfg(feature = "ecs")]
+            struck: Vec::new(),
         }
     }
 }
@@ -93,6 +104,8 @@ impl Hitbox {
             damage,
             active: true,
             move_name: None,
+            #[cfg(feature = "ecs")]
+            struck: Vec::new(),
         }
     }
 }
@@ -204,7 +217,8 @@ pub fn hit_volumes_overlap(
 pub struct HitEvent {
     /// The fighter that landed it — the owner of the hitbox, which is the entity
     /// carrying the [`FighterController`](crate::components::fighter::FighterController), not
-    /// necessarily the entity the box itself sits on.
+    /// necessarily the entity the box itself sits on. For a box with no fighter above it (a trap,
+    /// a projectile), the box's own entity.
     pub attacker: Entity,
     /// The entity the active [`Hitbox`] is on: the fighter itself, or a child of it (a fist, a
     /// foot). Equal to `attacker` when the box is on the fighter.
@@ -217,20 +231,24 @@ pub struct HitEvent {
     pub victim_hurtbox: Entity,
     /// Damage this hit is worth: the **move's**
     /// [`FrameData::damage`](crate::components::fighter::FrameData::damage) scaled by the
-    /// region's [`Hurtbox::damage_multiplier`].
+    /// region's [`Hurtbox::damage_multiplier`] — for a box with no fighter, its own
+    /// [`Hitbox::damage`], scaled the same way.
     ///
     /// The move's number rather than [`Hitbox::damage`] because the move is what a game (or a
     /// script, through `fighter::set_move`) actually sets per attack, while a box's own
-    /// `damage` is for a hitbox with no fighter behind it — a trap, a projectile — which this
-    /// system does not touch.
+    /// `damage` is for a hitbox with no fighter behind it — a trap, a projectile — and is what such
+    /// a box reports.
     pub damage: f32,
     /// Frames of stun the move inflicts, straight from its frame data: pass it to the victim's
     /// [`FighterController::apply_hitstun`](crate::components::fighter::FighterController::apply_hitstun).
+    /// 0 from a box with no fighter.
     pub hitstun: u32,
     /// Frames of freeze the move inflicts on connect — conventionally applied to **both**
-    /// fighters, which is what gives a blow its weight. Nothing here applies it.
+    /// fighters, which is what gives a blow its weight. Nothing here applies it. 0 from a box with
+    /// no fighter.
     pub hitstop: u32,
-    /// The move that landed, by name; empty for an unnamed move.
+    /// The move that landed, by name; empty for an unnamed move. From a box with no fighter, its
+    /// own [`Hitbox::move_name`] (empty when it has none).
     pub move_name: String,
 }
 

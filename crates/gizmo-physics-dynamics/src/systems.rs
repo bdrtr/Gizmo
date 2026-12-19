@@ -456,9 +456,9 @@ pub fn fighter_frame_system(world: &World, dt: f32) {
     }
 }
 
-/// Resolves fighting-game hits: drives each fighter's hitboxes from its active window, tests them
-/// against everyone else's hurtboxes, and reports every connection as a
-/// [`HitEvent`](gizmo_physics_core::components::HitEvent).
+/// Resolves hits: drives each fighter's hitboxes from its active window, tests them — and every
+/// switched-on box with no fighter above it — against everyone else's hurtboxes, and reports every
+/// connection as a [`HitEvent`](gizmo_physics_core::components::HitEvent).
 ///
 /// **The engine reports; the game decides what a hit costs.** Nothing here subtracts health,
 /// applies hitstun or ends a round — those are the rules of a particular fighting game, and they
@@ -474,15 +474,20 @@ pub fn fighter_frame_system(world: &World, dt: f32) {
 /// - **Which hitbox is live.** A hitbox owned by a fighter — on the fighter entity or anywhere
 ///   under it — is active exactly while that fighter is inside its move's active window *and* the
 ///   box's [`move_name`](gizmo_physics_core::components::Hitbox::move_name) matches (or is
-///   `None`, meaning every move). A hitbox with no fighter above it is left alone: a trap or a
-///   projectile drives its own flag.
+///   `None`, meaning every move). A hitbox with no fighter above it — a trap, a projectile, a
+///   swing an action game times by its animation — is live while its own flag is on, which this
+///   leaves alone, and reports with its own `damage` and `move_name`. Until 2026-12-20 such a box
+///   was skipped altogether, though these docs said it drove its own flag: it never reported.
 /// - **Who owns what.** Ownership is the nearest `FighterController` up the `Parent` chain, so a
 ///   fist entity parented to a fighter attacks *for* that fighter and a torso hurtbox on a limb
 ///   defends *for* it. A hurtbox under the attacker itself is skipped — nobody punches themselves.
 /// - **Once per move.** The attacker records each victim in `already_hit`, which
 ///   [`FighterController::start_move`](gizmo_physics_core::components::fighter::FighterController::start_move)
 ///   and the end of a move clear. Without it a three-frame active window would report the same hit
-///   three times, one per frame, since the boxes go on overlapping.
+///   three times, one per frame, since the boxes go on overlapping. A box with no fighter keeps its
+///   own record (`Hitbox::struck`), cleared when its flag goes off: each victim once per switching
+///   on. Neither strikes the body it is part of — a fighter's own hurtboxes, or for a lone box any
+///   hurtbox under the same top of its `Parent` chain.
 /// - **Where the boxes are.** Poses are composed from the local `Transform` chain up to the root,
 ///   so this needs no transform-propagation pass to have run. Scale is ignored — see
 ///   [`hit_volumes_overlap`](gizmo_physics_core::components::hit_volumes_overlap), which the
@@ -530,10 +535,6 @@ pub fn hit_detection_system(world: &World, dt: f32) {
             }
         }
     }
-    if is_fighter.is_empty() {
-        return;
-    }
-
     let transforms = world.query::<&Transform>();
     let parents = world.query::<&Parent>();
     let bodies = world.query::<&RigidBody>();
@@ -565,6 +566,19 @@ pub fn hit_detection_system(world: &World, dt: f32) {
         Some((pos, rot))
     };
 
+    // The top of `start`'s `Parent` chain: what a box with no fighter belongs to, so it does not
+    // strike the body it is part of.
+    let root_of = |start: Entity| -> Entity {
+        let mut cur = start;
+        for _ in 0..32 {
+            match parents.get(cur) {
+                Some(p) if world.is_alive(p.0) => cur = p.0,
+                _ => break,
+            }
+        }
+        cur
+    };
+
     // The nearest fighter at or above `start`, if any.
     let owning_fighter = |start: Entity| -> Option<Entity> {
         let mut cur = start;
@@ -584,7 +598,10 @@ pub fn hit_detection_system(world: &World, dt: f32) {
     // ── 2. Drive `active`, and collect the boxes that are live ───────────────────────────────
     struct LiveBox {
         entity: Entity,
+        /// The fighter it attacks for, or for a box with no fighter the box itself.
         owner: Entity,
+        /// No fighter: its own `active`, damage and record; its body's root, never a victim.
+        lone: Option<Entity>,
         hitbox: Hitbox,
         pos: gizmo_math::Vec3,
         rot: gizmo_math::Quat,
@@ -596,7 +613,34 @@ pub fn hit_detection_system(world: &World, dt: f32) {
         let mut hitboxes = unsafe { world.query_unchecked::<(Entity, &mut Hitbox)>() };
         for (entity, mut hitbox) in hitboxes.iter_mut() {
             let Some(owner) = owning_fighter(entity) else {
-                continue; // not a fighter's box — its `active` is somebody else's business
+                // Not a fighter's box — a trap, a projectile, a swing timed by its animation: its
+                // `active` is somebody else's business, and while it is on it reports, each victim
+                // once until it is switched off.
+                if !hitbox.active {
+                    hitbox.struck.clear();
+                    continue;
+                }
+                already_hit.insert(entity.id(), hitbox.struck.clone());
+                attacks.insert(
+                    entity.id(),
+                    Attack {
+                        move_name: hitbox.move_name.clone().unwrap_or_default(),
+                        damage: hitbox.damage,
+                        hitstun: 0,
+                        hitstop: 0,
+                    },
+                );
+                if let Some((pos, rot)) = world_pose(entity) {
+                    live.push(LiveBox {
+                        entity,
+                        owner: entity,
+                        lone: Some(root_of(entity)),
+                        hitbox: hitbox.clone(),
+                        pos,
+                        rot,
+                    });
+                }
+                continue;
             };
             let swinging = attacks.get(&owner.id()).is_some_and(|attack| {
                 hitbox
@@ -610,6 +654,7 @@ pub fn hit_detection_system(world: &World, dt: f32) {
                     live.push(LiveBox {
                         entity,
                         owner,
+                        lone: None,
                         hitbox: hitbox.clone(),
                         pos,
                         rot,
@@ -631,7 +676,10 @@ pub fn hit_detection_system(world: &World, dt: f32) {
                 continue;
             };
             for attacker_box in &live {
-                if victim_owner == Some(attacker_box.owner) || victim_entity == attacker_box.owner {
+                if victim_owner == Some(attacker_box.owner)
+                    || victim_entity == attacker_box.owner
+                    || attacker_box.lone == Some(root_of(victim_entity))
+                {
                     continue; // your own hurtboxes are not targets
                 }
                 let victim = victim_owner.unwrap_or(victim_entity);
@@ -681,10 +729,16 @@ pub fn hit_detection_system(world: &World, dt: f32) {
         // SAFETY: as above — the `Transform`/`Parent` queries are dropped, and `FighterController`
         // is not borrowed anywhere else in this exclusive system.
         let mut controllers = unsafe { world.query_unchecked::<&mut FighterController>() };
+        // SAFETY: as above — `Hitbox` is borrowed nowhere else at this point.
+        let mut boxes = unsafe { world.query_unchecked::<&mut Hitbox>() };
         for hit in &hits {
             if let Some(mut fighter) = controllers.get_mut(hit.attacker) {
                 if !fighter.already_hit.contains(&hit.victim) {
                     fighter.already_hit.push(hit.victim);
+                }
+            } else if let Some(mut hitbox) = boxes.get_mut(hit.attacker_hitbox) {
+                if !hitbox.struck.contains(&hit.victim) {
+                    hitbox.struck.push(hit.victim);
                 }
             }
         }
@@ -1791,5 +1845,81 @@ mod tests {
             fight_frame(&mut world).is_empty(),
             "and it too is hit only once"
         );
+    }
+
+    /// A box with no fighter — a thrown stone — is live while its flag is on: it reports a victim
+    /// once, not once per frame, says nothing while off, and reports again once switched back on.
+    /// Until 2026-12-20 it was skipped and never reported at all.
+    #[test]
+    fn a_box_with_no_fighter_reports_each_victim_once_while_it_is_on() {
+        let mut world = World::new();
+        world.insert_resource(Events::<HitEvent>::new());
+        let stone = world.spawn();
+        world.add_component(stone, Transform::new(Vec3::new(0.0, 1.0, 0.0)));
+        let mut hitbox = Hitbox::new(Vec3::splat(0.1), 25.0);
+        hitbox.move_name = Some("Stone".into());
+        world.add_component(stone, hitbox);
+        let guard = world.spawn();
+        world.add_component(guard, Transform::new(Vec3::new(0.0, 1.0, 0.2)));
+        world.add_component(guard, Hurtbox::new(Vec3::new(0.3, 0.9, 0.3)));
+
+        let first = fight_frame(&mut world);
+        assert_eq!(first.len(), 1, "the stone strikes the guard it is in");
+        let hit = &first[0];
+        assert_eq!(
+            (hit.attacker, hit.attacker_hitbox, hit.victim),
+            (stone, stone, guard)
+        );
+        assert_eq!((hit.damage, hit.move_name.as_str()), (25.0, "Stone"));
+        assert!(
+            fight_frame(&mut world).is_empty(),
+            "once, not once per frame"
+        );
+
+        let set_active = |world: &mut World, on: bool| {
+            world
+                .query_mut::<&mut Hitbox>()
+                .get_mut(stone)
+                .expect("hitbox")
+                .active = on;
+        };
+        set_active(&mut world, false);
+        assert!(
+            fight_frame(&mut world).is_empty(),
+            "off, it reports nothing"
+        );
+        set_active(&mut world, true);
+        assert_eq!(
+            fight_frame(&mut world).len(),
+            1,
+            "switched on again, it strikes again"
+        );
+    }
+
+    /// A lone box does not strike the body it is part of: a swing box on a character's model,
+    /// whose hurtbox is on the same model — or on a part of it.
+    #[test]
+    fn a_box_with_no_fighter_spares_its_own_body() {
+        let mut world = World::new();
+        world.insert_resource(Events::<HitEvent>::new());
+        let body = world.spawn();
+        world.add_component(body, Transform::new(Vec3::ZERO));
+        world.add_component(body, Hurtbox::new(Vec3::new(0.3, 0.9, 0.3)));
+        world.add_component(body, Hitbox::new(Vec3::splat(0.5), 10.0));
+        let arm = world.spawn();
+        world.add_component(arm, Transform::new(Vec3::new(0.0, 0.0, 0.4)));
+        world.add_component(arm, Parent(body));
+        world.add_component(arm, Hitbox::new(Vec3::splat(0.3), 10.0));
+        assert!(
+            fight_frame(&mut world).is_empty(),
+            "nobody strikes themselves"
+        );
+
+        let other = world.spawn();
+        world.add_component(other, Transform::new(Vec3::new(0.0, 0.0, 0.8)));
+        world.add_component(other, Hurtbox::new(Vec3::new(0.3, 0.9, 0.3)));
+        let hits = fight_frame(&mut world);
+        assert_eq!(hits.len(), 2, "both boxes reach the one in front");
+        assert!(hits.iter().all(|h| h.victim == other));
     }
 }
