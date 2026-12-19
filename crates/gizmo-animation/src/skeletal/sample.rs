@@ -340,6 +340,7 @@ mod tests {
             translations: vec![translation_track(15, Some("mixamorig:Hips"), motion)],
             rotations: vec![],
             scales: vec![],
+            markers: Vec::new(),
         };
         let poses = evaluate_clip(&clip, 0.0, &hierarchy);
         assert!(
@@ -370,6 +371,7 @@ mod tests {
             )],
             rotations: vec![],
             scales: vec![],
+            markers: Vec::new(),
         };
         let poses = evaluate_clip(&clip, 0.0, &hierarchy);
         assert!(
@@ -403,6 +405,7 @@ mod tests {
                 keyframes: vec![Keyframe::new(0.0, rot)],
             }],
             scales: vec![],
+            markers: Vec::new(),
         };
         let poses = evaluate_clip(&clip, 0.0, &hierarchy);
         // Old fallback: `target_node (22) < joints.len() (2)` == false → track dropped →
@@ -436,6 +439,7 @@ mod tests {
             translations: vec![],
             rotations: vec![],
             scales: vec![scale_track(3, Some("Bone"), s)],
+            markers: Vec::new(),
         };
         let poses = evaluate_clip(&clip, 0.0, &hierarchy);
         assert!(
@@ -458,6 +462,7 @@ mod tests {
             translations: vec![],
             rotations: vec![],
             scales: vec![],
+            markers: Vec::new(),
         };
         let poses = evaluate_clip(&clip, 0.0, &hierarchy);
         assert!(
@@ -491,6 +496,7 @@ mod tests {
             translations: vec![],
             rotations: vec![],
             scales: vec![track],
+            markers: Vec::new(),
         };
         let poses = evaluate_clip(&clip, 0.25, &hierarchy);
         assert!(
@@ -533,6 +539,7 @@ mod tests {
                 rotation_track(9, None, Quat::from_rotation_x(0.3)),
             ],
             scales: vec![scale_track(9, Some("Head"), Vec3::splat(1.1))],
+            markers: Vec::new(),
         };
         let binding = ClipBinding::new(&clip, &hierarchy);
         assert_eq!(
@@ -545,6 +552,7 @@ mod tests {
             translations: vec![],
             rotations: vec![],
             scales: vec![],
+            markers: Vec::new(),
         };
         let wrong = ClipBinding::new(&other, &hierarchy);
         assert!(!wrong.fits(&clip));
@@ -570,6 +578,7 @@ mod tests {
             translations: vec![],
             rotations: vec![rotation_track(0, Some("mixamorig:Hips"), rot)],
             scales: vec![],
+            markers: Vec::new(),
         };
         let poses = evaluate_clip(&clip, 0.0, &hierarchy);
         assert!(
@@ -593,6 +602,7 @@ mod tests {
             translations: vec![],
             rotations: vec![rotation_track(999, Some("/RootNode/Arm"), rot)],
             scales: vec![],
+            markers: Vec::new(),
         };
         let poses = evaluate_clip(&clip, 0.0, &hierarchy);
         assert!(
@@ -622,6 +632,7 @@ mod tests {
                 Quat::from_rotation_y(1.0),
             )],
             scales: vec![],
+            markers: Vec::new(),
         };
         let poses = evaluate_clip(&clip, 0.0, &hierarchy);
         assert!(

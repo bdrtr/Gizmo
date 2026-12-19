@@ -51,7 +51,7 @@ pub mod root_motion;
 pub mod skeleton;
 pub mod state_machine;
 
-pub use clip::AnimationClip;
+pub use clip::{AnimationClip, ClipMarker};
 pub use component::{AnimationPlayer, AnimationUpdate, BoneAttachment};
 pub use keyframe::{InterpolationMode, Keyframe, Track};
 pub use layers::{lay_over, AnimationLayer, AnimationLayers, BoneMask, JointPose, LayerBlend};

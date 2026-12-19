@@ -590,6 +590,7 @@ fn a_script_can_drive_an_animation_and_read_it_back() {
             translations: Vec::new(),
             rotations: Vec::new(),
             scales: Vec::new(),
+            markers: Vec::new(),
         }
     }
 

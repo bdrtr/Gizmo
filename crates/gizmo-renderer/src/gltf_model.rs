@@ -301,6 +301,7 @@ mod tests {
                 ],
             }],
             scales: Vec::new(),
+            markers: Vec::new(),
         }
     }
 

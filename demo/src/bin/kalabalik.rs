@@ -95,6 +95,7 @@ fn clips() -> Vec<AnimationClip> {
             translations: Vec::new(),
             rotations: vec![swing(1, "leg.L", 1.0), swing(2, "leg.R", -1.0)],
             scales: Vec::new(),
+            markers: Vec::new(),
         },
         AnimationClip {
             name: "stand".into(),
@@ -102,6 +103,7 @@ fn clips() -> Vec<AnimationClip> {
             translations: Vec::new(),
             rotations: Vec::new(),
             scales: Vec::new(),
+            markers: Vec::new(),
         },
     ]
 }

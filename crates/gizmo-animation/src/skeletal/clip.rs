@@ -105,9 +105,92 @@ pub struct AnimationClip {
     /// `scale_track_is_applied_to_joint` in `sample.rs` is the regression test guarding
     /// that. Untargeted joints keep `bind_scale`.
     pub scales: Vec<Track<Vec3>>,
+
+    /// Named moments in the clip — where a swing starts hurting, where a stone leaves the hand,
+    /// where a foot lands — in seconds, in time order. Read from the glTF animation's
+    /// `extras.markers` (`{"name": seconds, …}`, what Blender writes for an action's custom
+    /// property when the exporter's *Include → Custom Properties* is on), or set in code
+    /// ([`with_marker`](Self::with_marker)). Pure data like the tracks: an
+    /// [`AnimationStateMachine`](super::AnimationStateMachine) reports the ones its playhead
+    /// passed each step ([`passed_markers`](super::AnimationStateMachine::passed_markers)), and
+    /// [`marker`](Self::marker) gives one's time for a window a game checks the playhead against.
+    #[serde(default)]
+    pub markers: Vec<ClipMarker>,
+}
+
+/// One named moment of an [`AnimationClip`] ([`AnimationClip::markers`]).
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ClipMarker {
+    /// What the moment is called — what a game asks for.
+    pub name: String,
+    /// When, in seconds from the clip's start.
+    pub time: f32,
 }
 
 impl AnimationClip {
+    /// This clip with a marker `name` at `time` seconds, kept in time order.
+    #[must_use]
+    pub fn with_marker(mut self, name: &str, time: f32) -> Self {
+        self.markers.push(ClipMarker {
+            name: name.to_string(),
+            time,
+        });
+        self.markers.sort_by(|a, b| a.time.total_cmp(&b.time));
+        self
+    }
+
+    /// The time of the first marker called `name`, in seconds; `None` when the clip has none.
+    #[must_use]
+    pub fn marker(&self, name: &str) -> Option<f32> {
+        self.markers.iter().find(|m| m.name == name).map(|m| m.time)
+    }
+
+    /// The markers a playhead passes going from `from` to `to` seconds, in the order it meets
+    /// them. Forward, a marker counts at `from ≤ time < to`, so a marker at 0 is met on a clip's
+    /// first step and none is met twice by steps that follow each other; one at the very end is
+    /// met when `to` reaches it there (a one-shot clamped at its end). Backward (`to < from`
+    /// unwrapped), mirrored: `to < time ≤ from`, and one at 0 when `to` reaches 0. `wrapped`: the
+    /// playhead went round a looped clip of `duration` on the way, so the rest of the clip and the
+    /// start of the next round are both passed.
+    #[must_use]
+    pub fn markers_between(
+        &self,
+        from: f32,
+        to: f32,
+        duration: f32,
+        wrapped: bool,
+    ) -> Vec<&ClipMarker> {
+        let forward = if wrapped { to <= from } else { to >= from };
+        // Each stretch the playhead swept: which times count in it.
+        let stretches: Vec<Box<dyn Fn(f32) -> bool>> = match (forward, wrapped) {
+            (true, false) => vec![Box::new(move |t| {
+                (from <= t && t < to) || (t == to && to >= duration && from < to)
+            })],
+            (true, true) => vec![
+                Box::new(move |t| from <= t && t < duration),
+                Box::new(move |t| 0.0 <= t && t < to),
+            ],
+            (false, false) => vec![Box::new(move |t| {
+                (to < t && t <= from) || (t == to && to <= 0.0 && from > to)
+            })],
+            (false, true) => vec![
+                Box::new(move |t| 0.0 <= t && t <= from),
+                Box::new(move |t| to < t && t < duration),
+            ],
+        };
+        let mut met = Vec::new();
+        for counts in stretches {
+            let mut here: Vec<&ClipMarker> =
+                self.markers.iter().filter(|m| counts(m.time)).collect();
+            here.sort_by(|a, b| a.time.total_cmp(&b.time));
+            if !forward {
+                here.reverse();
+            }
+            met.extend(here);
+        }
+        met
+    }
+
     /// Bring [`duration`](Self::duration) back in step with the tracks after an edit.
     ///
     /// **Every editing entry point must end here.** `duration` is stored, not derived, and the
@@ -174,7 +257,44 @@ mod editing_tests {
             translations: Vec::new(),
             rotations: vec![rot_track(times)],
             scales: Vec::new(),
+            markers: Vec::new(),
         }
+    }
+
+    /// Steps that follow each other meet every marker once: one at 0 on the first step, one at a
+    /// one-shot's very end when the playhead is clamped there; going round a loop meets the tail
+    /// and the head; backwards, the same mirrored.
+    #[test]
+    fn markers_are_met_once_by_steps_that_follow_each_other() {
+        let c = clip(1.0, &[0.0, 1.0])
+            .with_marker("end", 1.0)
+            .with_marker("mid", 0.5)
+            .with_marker("start", 0.0);
+        let names = |m: Vec<&ClipMarker>| m.iter().map(|m| m.name.clone()).collect::<Vec<_>>();
+        let mut met = Vec::new();
+        for i in 0..12 {
+            let (a, b) = ((i as f32 * 0.1).min(1.0), ((i + 1) as f32 * 0.1).min(1.0));
+            met.extend(names(c.markers_between(a, b, 1.0, false)));
+        }
+        assert_eq!(met, ["start", "mid", "end"]);
+        assert_eq!(
+            names(c.markers_between(0.9, 0.1, 1.0, true)),
+            ["start"],
+            "round a loop"
+        );
+        assert_eq!(
+            names(c.markers_between(0.1, 0.4, 1.0, true)),
+            ["start", "mid"],
+            "backwards round"
+        );
+        assert_eq!(names(c.markers_between(0.6, 0.4, 1.0, false)), ["mid"]);
+        assert_eq!(
+            names(c.markers_between(0.1, 0.0, 1.0, false)),
+            ["start"],
+            "back to the start"
+        );
+        assert_eq!(c.marker("mid"), Some(0.5));
+        assert_eq!(c.marker("none"), None);
     }
 
     /// The invariant the whole thing turns on: a stored `duration` shorter than the real last

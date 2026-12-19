@@ -147,7 +147,49 @@ pub(super) fn parse_animations(
                 translations,
                 rotations,
                 scales,
+                markers: clip_markers(anim.name().unwrap_or("unnamed"), anim.extras()),
             }
         })
         .collect()
+}
+
+/// An animation's named moments, from its `extras.markers`: an object of `"name": seconds`, as
+/// Blender writes an action's custom property of that name when the exporter includes custom
+/// properties. In time order; an entry that is not a finite, non-negative number is left out and
+/// said once (a marker a game waits for that never comes is otherwise silent).
+pub(crate) fn clip_markers(
+    clip: &str,
+    extras: &gltf::json::Extras,
+) -> Vec<gizmo_animation::skeletal::ClipMarker> {
+    let Some(raw) = extras else {
+        return Vec::new();
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(raw.get()) else {
+        return Vec::new();
+    };
+    let Some(markers) = value.get("markers") else {
+        return Vec::new();
+    };
+    let Some(entries) = markers.as_object() else {
+        tracing::warn!(
+            clip,
+            "[Animation] extras.markers is not an object of name: seconds; ignored"
+        );
+        return Vec::new();
+    };
+    let mut found: Vec<_> = entries
+        .iter()
+        .filter_map(|(name, time)| {
+            let time = time.as_f64().map(|t| t as f32).filter(|t| t.is_finite() && *t >= 0.0);
+            if time.is_none() {
+                tracing::warn!(clip, marker = %name, "[Animation] a marker's time is not a non-negative number of seconds; ignored");
+            }
+            Some(gizmo_animation::skeletal::ClipMarker {
+                name: name.clone(),
+                time: time?,
+            })
+        })
+        .collect();
+    found.sort_by(|a, b| a.time.total_cmp(&b.time));
+    found
 }

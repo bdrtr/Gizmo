@@ -303,6 +303,7 @@ mod tests {
             translations: vec![],
             rotations: vec![],
             scales: vec![],
+            markers: Vec::new(),
         }
     }
 

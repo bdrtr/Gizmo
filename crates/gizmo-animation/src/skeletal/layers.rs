@@ -391,6 +391,7 @@ mod tests {
             translations: vec![],
             rotations: vec![],
             scales: vec![],
+            markers: Vec::new(),
         }];
         let mut layers = AnimationLayers::new(vec![AnimationLayer::new(
             "arms",

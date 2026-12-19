@@ -2875,6 +2875,7 @@ mod headless_frames_tests {
             translations: vec![],
             rotations: vec![],
             scales: vec![],
+            markers: Vec::new(),
         };
         let rule = |from: &str, to: &str, trigger: Option<&str>| AnimationTransition {
             from: from.into(),

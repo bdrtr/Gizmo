@@ -392,6 +392,7 @@ mod tests {
             }],
             rotations: Vec::new(),
             scales: Vec::new(),
+            markers: Vec::new(),
         }])
     }
 

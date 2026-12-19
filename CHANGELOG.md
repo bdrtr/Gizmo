@@ -50,6 +50,20 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Clip markers: named moments in a skeletal clip.** Where a swing starts hurting, where a stone
+  leaves the hand, had to be copied out of the animation into the game as numbers, and went stale
+  the first time the clip was retimed (Fenerci kept `SWING_WINDOW` and `THROW_RELEASE` by hand).
+  `AnimationClip::markers` (`ClipMarker { name, time }`, `with_marker`, `marker(name)`,
+  `markers_between`) is read from a glTF animation's `extras.markers` — `{"name": seconds}`, what
+  Blender writes for an action's custom property with *Include → Custom Properties* on (the
+  `gltf` crate's `extras` feature is now enabled) — and `AnimationStateMachine::passed_markers()`
+  lists the ones the last `advance` passed: each once, a looped clip's every round, a one-shot's at
+  its very end too, the incoming clip's during a fade, mirrored when playing backwards.
+  **Breaking:** `AnimationClip` has a new public field; a struct literal adds
+  `markers: Vec::new()`. `AnimationPlayer` does not report markers. Tests:
+  `markers_are_met_once_by_steps_that_follow_each_other`,
+  `a_machine_reports_the_markers_its_playhead_passes`, `markers_are_met_playing_backwards_too`,
+  `a_clips_markers_come_from_its_extras`.
 - **`AudioListener`: the ears on an entity.** The spatial mix heard from the camera alone, so a
   third-person game heard a fire beside its hero as if from the camera five metres behind (Fenerci:
   5.1 m from the ears, 0.9 m with the component on the hero). `gizmo::systems::audio::listener`

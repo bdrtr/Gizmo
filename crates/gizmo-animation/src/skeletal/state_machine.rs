@@ -319,6 +319,7 @@ impl ActiveBlend {
 /// #         translations: Vec::new(),
 /// #         rotations: Vec::new(),
 /// #         scales: Vec::new(),
+/// #         markers: Vec::new(),
 /// #     }
 /// # }
 /// # let clips: Arc<[AnimationClip]> =
@@ -426,6 +427,9 @@ pub struct AnimationStateMachine {
     /// ([`AnimationUpdate`](super::AnimationUpdate)). Transitions and the playhead advance whatever it says.
     #[serde(default)]
     pub update: super::AnimationUpdate,
+    /// The clip markers the last [`advance`](Self::advance) passed ([`passed_markers`](Self::passed_markers)).
+    #[serde(skip)]
+    passed: Vec<String>,
 }
 
 impl AnimationStateMachine {
@@ -463,7 +467,50 @@ impl AnimationStateMachine {
             pending_triggers: Vec::new(),
             parameters: Vec::new(),
             update: super::AnimationUpdate::default(),
+            passed: Vec::new(),
         }
+    }
+
+    /// The [markers](super::AnimationClip::markers) the playhead passed in the last
+    /// [`advance`](Self::advance) — one frame's worth, replaced by the next — by name, in the
+    /// order they were met: the current state's clip, then, during a cross-fade, the incoming
+    /// one's (both are playing). A blended state reports the markers of the clip that weighs most.
+    /// A marker at a one-shot clip's very end is passed when the playhead gets there; a looped
+    /// clip's are passed every round. A game reads them after the frame's animation step, so the
+    /// moment a stone leaves the hand is the clip's, not a number copied out of it.
+    #[must_use]
+    pub fn passed_markers(&self) -> &[String] {
+        &self.passed
+    }
+
+    /// The markers `state` passes going from `from` to `to` on its playhead (seconds, or a
+    /// blended state's phase), going round when `looped` and the playhead came back past `from`.
+    fn markers_of(&self, state: &str, from: f32, to: f32, rate: f32) -> Vec<String> {
+        let Some(state) = self.find_state(state) else {
+            return Vec::new();
+        };
+        let (clip, scale) = match &state.blend {
+            None => (state.clip_index, 1.0),
+            Some(_) => match self
+                .state_clips(state, to)
+                .into_iter()
+                .max_by(|a, b| a.2.total_cmp(&b.2))
+            {
+                Some((clip, _, _)) => (clip, self.clips.get(clip).map_or(0.0, |c| c.duration)),
+                None => return Vec::new(),
+            },
+        };
+        let Some(clip) = self.clips.get(clip) else {
+            return Vec::new();
+        };
+        if clip.markers.is_empty() {
+            return Vec::new();
+        }
+        let wrapped = state.looped && ((rate > 0.0 && to < from) || (rate < 0.0 && to > from));
+        clip.markers_between(from * scale, to * scale, clip.duration, wrapped)
+            .into_iter()
+            .map(|m| m.name.clone())
+            .collect()
     }
 
     /// Queue a trigger to be evaluated on the next
@@ -665,10 +712,12 @@ impl AnimationStateMachine {
     /// drift apart.
     pub fn advance(&mut self, dt: f32) -> Option<MachineStep> {
         if self.clips.is_empty() || self.states.is_empty() {
+            self.passed.clear();
             return None;
         }
         let before = self.current_time;
         let fading = self.active_blend.is_some();
+        let state_before = self.current_state.clone();
 
         // A clip's seconds, or a blended state's phase at the pace of its blended cycle.
         let rate = self
@@ -695,11 +744,19 @@ impl AnimationStateMachine {
                 Some(to) => (self.state_rate(to, blend.to_speed), self.state_duration(to)),
                 None => (blend.to_speed, 1.0),
             });
+        let mut passed = self.markers_of(&state_before, before, self.current_time, rate);
+        let mut incoming = None;
         if let (Some((to_rate, to_duration)), Some(blend)) = (to, self.active_blend.as_mut()) {
             blend.elapsed += dt;
+            let from = blend.to_time;
             blend.to_time =
                 normalize_time(blend.to_time + dt * to_rate, to_duration, blend.to_looped);
+            incoming = Some((blend.to_state.clone(), from, blend.to_time, to_rate));
         }
+        if let Some((state, from, to, rate)) = incoming {
+            passed.extend(self.markers_of(&state, from, to, rate));
+        }
+        self.passed = passed;
 
         // Only a machine not already fading starts a fade; the triggers are drained either way.
         let triggers = self.drain_triggers();
@@ -968,6 +1025,7 @@ mod tests {
             translations: vec![],
             rotations: vec![],
             scales: vec![],
+            markers: Vec::new(),
         }]);
         let states = vec![AnimationState::clip("run", 0).once().at_speed(1.5)];
         let m = AnimationStateMachine::new("run", clips, states, vec![]);
@@ -984,6 +1042,7 @@ mod tests {
             translations: vec![],
             rotations: vec![],
             scales: vec![],
+            markers: Vec::new(),
         }
     }
 
@@ -1189,5 +1248,116 @@ mod tests {
         assert!(m.advance(1.0).is_none());
         assert_eq!(m.current_time, 0.0);
         assert_eq!(m.drain_triggers(), ["jump"], "nothing drained either");
+    }
+
+    fn marked(name: &str, duration: f32, markers: &[(&str, f32)]) -> AnimationClip {
+        markers.iter().fold(
+            AnimationClip {
+                name: name.to_string(),
+                duration,
+                translations: vec![],
+                rotations: vec![],
+                scales: vec![],
+                markers: Vec::new(),
+            },
+            |clip, (m, t)| clip.with_marker(m, *t),
+        )
+    }
+
+    /// The machine reports each marker its playhead passes, once, on the frame it passes it: a
+    /// looped clip's every round, a one-shot's once — including one played while it fades in —
+    /// and none the frame after.
+    #[test]
+    fn a_machine_reports_the_markers_its_playhead_passes() {
+        let clips: Arc<[AnimationClip]> = Arc::from(vec![
+            marked("idle", 1.0, &[("breath", 0.5)]),
+            marked(
+                "swing",
+                0.7,
+                &[("hit_end", 0.43), ("hit_start", 0.27), ("done", 0.7)],
+            ),
+        ]);
+        let transition = |from: &str, to: &str, trigger: Option<&str>| AnimationTransition {
+            from: from.to_string(),
+            to: to.to_string(),
+            blend_duration: 0.1,
+            trigger: trigger.map(str::to_string),
+            has_exit_time: trigger.is_none(),
+        };
+        let mut fsm = AnimationStateMachine::new(
+            "idle",
+            clips,
+            vec![
+                AnimationState::clip("idle", 0),
+                AnimationState::clip("swing", 1).once(),
+            ],
+            vec![
+                transition("idle", "swing", Some("swing")),
+                transition("swing", "idle", None),
+            ],
+        );
+        let dt = 1.0 / 60.0;
+        let mut heard: Vec<(usize, String)> = Vec::new();
+        let mut frame = 0;
+        let run = |fsm: &mut AnimationStateMachine,
+                   frames: usize,
+                   frame: &mut usize,
+                   heard: &mut Vec<(usize, String)>| {
+            for _ in 0..frames {
+                fsm.advance(dt);
+                heard.extend(fsm.passed_markers().iter().map(|m| (*frame, m.clone())));
+                *frame += 1;
+            }
+        };
+        run(&mut fsm, 180, &mut frame, &mut heard);
+        let names = |h: &[(usize, String)]| h.iter().map(|(_, m)| m.clone()).collect::<Vec<_>>();
+        assert_eq!(
+            names(&heard),
+            ["breath", "breath", "breath"],
+            "three rounds of idle"
+        );
+        let breaths: Vec<usize> = heard.iter().map(|(f, _)| *f).collect();
+        assert!(
+            breaths
+                .windows(2)
+                .all(|w| (59..=61).contains(&(w[1] - w[0]))),
+            "a round apart: {breaths:?}"
+        );
+
+        heard.clear();
+        fsm.trigger("swing");
+        let start = frame;
+        run(&mut fsm, 90, &mut frame, &mut heard);
+        let swung: Vec<String> = names(&heard)
+            .into_iter()
+            .filter(|m| m != "breath")
+            .collect();
+        assert_eq!(swung, ["hit_start", "hit_end", "done"], "{heard:?}");
+        let at = |name: &str| heard.iter().find(|(_, m)| m == name).unwrap().0 - start;
+        // The swing's playhead starts the frame after the trigger: 0.27 s in is frame 17.
+        assert!((16..=18).contains(&at("hit_start")), "{}", at("hit_start"));
+        assert!((26..=27).contains(&at("hit_end")), "{}", at("hit_end"));
+        assert!((42..=43).contains(&at("done")), "{}", at("done"));
+        fsm.advance(dt);
+        assert!(fsm.passed_markers().is_empty() || fsm.passed_markers() == ["breath"]);
+    }
+
+    /// Backward play meets markers mirrored, and a clip without markers reports none.
+    #[test]
+    fn markers_are_met_playing_backwards_too() {
+        let clips: Arc<[AnimationClip]> =
+            Arc::from(vec![marked("rewind", 1.0, &[("a", 0.2), ("b", 0.6)])]);
+        let mut fsm = AnimationStateMachine::new(
+            "rewind",
+            clips,
+            vec![AnimationState::clip("rewind", 0).at_speed(-1.0)],
+            vec![],
+        );
+        let mut met = Vec::new();
+        for _ in 0..120 {
+            fsm.advance(1.0 / 60.0);
+            met.extend(fsm.passed_markers().iter().cloned());
+        }
+        assert_eq!(met, ["b", "a", "b", "a"], "two rounds backwards");
     }
 }

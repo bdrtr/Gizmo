@@ -55,6 +55,7 @@ fn bend() -> AnimationClip {
             ],
         }],
         scales: Vec::new(),
+        markers: Vec::new(),
     }
 }
 

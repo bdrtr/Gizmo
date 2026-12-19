@@ -757,6 +757,7 @@ mod tests {
                 translations: vec![track],
                 rotations: Vec::new(),
                 scales: Vec::new(),
+                markers: Vec::new(),
             }]),
             ..Default::default()
         }

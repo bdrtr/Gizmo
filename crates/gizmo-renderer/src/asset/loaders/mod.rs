@@ -286,6 +286,11 @@ mod read_gltf_clips_tests {
 
     /// A GLB with one node and one clip, "Wave": the node goes 1 m up and back in 1.25 s.
     fn waving_glb() -> Vec<u8> {
+        waving_glb_with("")
+    }
+
+    /// [`waving_glb`] with `animation` added to the clip's JSON object (`,"extras":{…}`).
+    fn waving_glb_with(animation: &str) -> Vec<u8> {
         let times = [0.0f32, 0.625, 1.25];
         let places = [[0.0f32, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 0.0]];
         let mut bin: Vec<u8> = times.iter().flat_map(|t| t.to_le_bytes()).collect();
@@ -299,7 +304,7 @@ mod read_gltf_clips_tests {
             "accessors":[{{"bufferView":0,"componentType":5126,"count":3,"type":"SCALAR","min":[0.0],"max":[1.25]}},
                          {{"bufferView":1,"componentType":5126,"count":3,"type":"VEC3"}}],
             "animations":[{{"name":"Wave","samplers":[{{"input":0,"output":1}}],
-                            "channels":[{{"sampler":0,"target":{{"node":0,"path":"translation"}}}}]}}]}}"#,
+                            "channels":[{{"sampler":0,"target":{{"node":0,"path":"translation"}}}}]{animation}}}]}}"#,
             len = bin.len()
         );
         let mut json = json.into_bytes();
@@ -335,6 +340,49 @@ mod read_gltf_clips_tests {
             clips[0].duration
         );
         assert_eq!(clips[0].translations.len(), 1, "one channel, the hand's");
+    }
+
+    /// A clip's named moments come from its `extras.markers` (what Blender writes for an action's
+    /// custom property), in time order; a time that is not a number of seconds is left out.
+    #[test]
+    fn a_clips_markers_come_from_its_extras() {
+        let dir = std::env::temp_dir().join(format!("gizmo-clip-markers-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("wave.glb");
+        std::fs::write(
+            &path,
+            waving_glb_with(
+                r#","extras":{"markers":{"top":0.625,"start":0.0,"late":"soon","back":-1.0},"other":1}"#,
+            ),
+        )
+        .unwrap();
+        let clips = read_gltf_clips(path.to_str().unwrap());
+        std::fs::remove_dir_all(&dir).ok();
+        let clip = &clips.expect("the file imports")[0];
+        let markers: Vec<(&str, f32)> = clip
+            .markers
+            .iter()
+            .map(|m| (m.name.as_str(), m.time))
+            .collect();
+        assert_eq!(markers, [("start", 0.0), ("top", 0.625)]);
+        assert_eq!(clip.marker("top"), Some(0.625));
+
+        let plain = read_gltf_clips_from(&waving_glb());
+        assert!(
+            plain[0].markers.is_empty(),
+            "a clip with no extras has no markers"
+        );
+    }
+
+    /// The clips of a GLB held in memory, through a file.
+    fn read_gltf_clips_from(glb: &[u8]) -> Vec<AnimationClip> {
+        let dir = std::env::temp_dir().join(format!("gizmo-clip-plain-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("plain.glb");
+        std::fs::write(&path, glb).unwrap();
+        let clips = read_gltf_clips(path.to_str().unwrap()).unwrap();
+        std::fs::remove_dir_all(&dir).ok();
+        clips
     }
 
     #[test]

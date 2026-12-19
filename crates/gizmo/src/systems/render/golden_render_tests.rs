@@ -80,6 +80,7 @@ fn a_skeleton_is_posed_as_often_as_it_is_drawn_big() {
                 interpolation: crate::renderer::InterpolationMode::Linear,
                 keyframes: vec![key(0.0, 1.0), key(1.0, 2.0)],
             }],
+            markers: Vec::new(),
         };
         let clips: Arc<[AnimationClip]> = Arc::from(vec![clip]);
         let mut rig = |at: Vec3, shadows: crate::renderer::components::ShadowCasting| {
@@ -217,6 +218,7 @@ fn a_blend_space_poses_between_its_clips() {
                     })
                     .to_vec(),
             }],
+            markers: Vec::new(),
         };
         let clips: Arc<[AnimationClip]> =
             Arc::from(vec![held("small", 1.0, 1.0), held("big", 3.0, 0.6)]);
@@ -343,6 +345,7 @@ fn a_layer_acts_on_its_masks_joints_alone() {
                         .collect(),
                 })
                 .collect(),
+            markers: Vec::new(),
         };
         let clips: Arc<[AnimationClip]> = Arc::from(vec![
             scales("base", &[(0.0, 1.0), (1.0, 1.0)]),
@@ -453,6 +456,7 @@ fn root_motion_moves_the_entity_and_not_the_body() {
             }],
             rotations: Vec::new(),
             scales: Vec::new(),
+            markers: Vec::new(),
         };
         let rig = world.spawn();
         world.add_component(
@@ -921,6 +925,7 @@ fn default_render_pass_advances_skeletal_animation() {
             translations: Vec::new(),
             rotations: Vec::new(),
             scales: Vec::new(),
+            markers: Vec::new(),
         };
         let rig = world.spawn();
         world.add_component(rig, Transform::new(Vec3::ZERO));

@@ -151,6 +151,7 @@ mod binding_tests {
             translations: vec![],
             rotations: vec![],
             scales: vec![],
+            markers: Vec::new(),
         };
         let clips: Arc<[AnimationClip]> = Arc::from(vec![clip(), clip()].into_boxed_slice());
         let (h, other_h) = (hierarchy(), hierarchy());

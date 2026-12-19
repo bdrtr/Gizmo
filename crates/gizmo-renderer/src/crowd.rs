@@ -441,6 +441,7 @@ mod tests {
                 turn(0, "shoulder", std::f32::consts::FRAC_PI_4),
             ],
             scales: Vec::new(),
+            markers: Vec::new(),
         }
     }
 
