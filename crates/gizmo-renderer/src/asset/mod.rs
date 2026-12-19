@@ -17,7 +17,7 @@ pub mod procedural;
 pub mod texture;
 
 pub use error::{AssetError, ObjIndexKind};
-pub use loaders::{GltfNodeData, GltfPrimitive};
+pub use loaders::{read_gltf_clips, GltfNodeData, GltfPrimitive};
 
 // ============================================================================
 //  Asset metadata

@@ -1446,8 +1446,9 @@ fn placed_at(world: &World, id: Entity) -> (Vec3, gizmo_math::Quat) {
         .unwrap_or((Vec3::ZERO, gizmo_math::Quat::IDENTITY))
 }
 
-/// The per-frame clocks a game can see, advanced once a frame: tweens, colour tweens, typewriters
-/// and camera shakes on the animation clock (so time scale and pause apply), the screen fade on
+/// The per-frame clocks a game can see, advanced once a frame: tweens, colour tweens, typewriters,
+/// camera shakes and the skeletal state machines that have no skeleton to pose on the animation
+/// clock (so time scale and pause apply), the screen fade on
 /// the real frame time (a fade into a pause menu must not stop with the game it is covering) —
 /// and, before them, each `LocalizedText`'s label ([`resolve_localized_texts`]), which a
 /// typewriter types and a missing key is recorded from.
@@ -1477,6 +1478,9 @@ pub fn advance_frame_clocks(world: &mut World) {
     typewriter_system(world, tween_dt);
     // The trauma wearing off is game state (`CameraShake::trauma`); the shaken view is the draw's.
     advance_camera_shakes(world, tween_dt);
+    // A skeletal state machine with no skeleton to pose — every one, headless — on the same clock:
+    // the posing driver steps the others (`gizmo_renderer::advance_unposed_state_machines`).
+    crate::renderer::advance_unposed_state_machines(world, tween_dt);
     let real_dt = world
         .get_resource::<gizmo_core::time::Time>()
         .map(|t| t.raw_dt())

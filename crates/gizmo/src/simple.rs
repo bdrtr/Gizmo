@@ -2859,6 +2859,76 @@ mod headless_frames_tests {
         );
     }
 
+    /// A skeletal state machine with no skeleton — every one, headless — runs on the frame clock:
+    /// a trigger plays its clip once and the exit-time rule brings the loop back. Until 2026-12-20 the
+    /// only thing that moved a machine was the driver that poses a skeleton, so here it stood still
+    /// and a game's animation-timed logic (a roll over when its clip is) could not be tested.
+    #[test]
+    fn a_state_machine_without_a_skeleton_runs_on_the_frame_clock() {
+        use crate::renderer::components::{
+            AnimationClip, AnimationState, AnimationStateMachine, AnimationTransition,
+        };
+        let clip = |name: &str, duration: f32| AnimationClip {
+            name: name.into(),
+            duration,
+            translations: vec![],
+            rotations: vec![],
+            scales: vec![],
+        };
+        let rule = |from: &str, to: &str, trigger: Option<&str>| AnimationTransition {
+            from: from.into(),
+            to: to.into(),
+            blend_duration: 0.1,
+            trigger: trigger.map(Into::into),
+            has_exit_time: trigger.is_none(),
+        };
+        let machine = AnimationStateMachine::new(
+            "ground",
+            std::sync::Arc::from(vec![clip("Idle", 2.0), clip("Roll", 0.7)]),
+            vec![
+                AnimationState::clip("ground", 0),
+                AnimationState::clip("roll", 1).once(),
+            ],
+            vec![
+                rule("*", "roll", Some("roll")),
+                rule("roll", "ground", None),
+            ],
+        );
+        let mut world = World::new();
+        let body = world.spawn_bundle((machine,));
+        let mut run = HeadlessFrames::new(world);
+        let state = |run: &HeadlessFrames| {
+            let machines = run.world.query::<&AnimationStateMachine>();
+            let m = machines.get(body).expect("the machine");
+            (m.current_state.clone(), m.current_time)
+        };
+        for _ in 0..30 {
+            run.frame(1.0 / 60.0, |_, _, _, _| {});
+        }
+        let (name, time) = state(&run);
+        assert_eq!(name, "ground");
+        assert!(
+            (time - 0.5).abs() < 0.02,
+            "half a second of idle, got {time}"
+        );
+
+        run.frame(1.0 / 60.0, |world, _, _, _| {
+            let mut machines = world.query_mut::<&mut AnimationStateMachine>();
+            machines.get_mut(body).expect("the machine").trigger("roll");
+        });
+        let mut rolled = false;
+        for _ in 0..90 {
+            run.frame(1.0 / 60.0, |_, _, _, _| {});
+            rolled |= state(&run).0 == "roll";
+        }
+        assert!(rolled, "the trigger never took the machine into the roll");
+        assert_eq!(
+            state(&run).0,
+            "ground",
+            "the roll's end never brought the ground back"
+        );
+    }
+
     #[test]
     fn a_key_pressed_before_a_frame_is_just_pressed_on_that_frame_only() {
         let mut run = HeadlessFrames::new(World::new());

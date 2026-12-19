@@ -62,8 +62,24 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   The `NavGrid` is untouched and still what `NavAgent` drives. Fenerci's level (40 m square, ramp,
   stairs, a bridge over a walkway) builds in 16 ms into 193 polygons, and its character controller
   walks the path to all three floors.
+- **`gizmo_renderer::asset::read_gltf_clips(path)` — a file's animation clips without a GPU.** The
+  clips `load_gltf_scene` gives a spawned model, and nothing else is made: a headless run builds the
+  same `AnimationStateMachine` from the same file, so logic timed by a clip (Fenerci's roll lasts as
+  long as its clip) is tested headless. Tests: `read_gltf_clips_tests`.
+- **`AnimationStateMachine::advance(dt)` → `MachineStep`.** The machine's clock — playhead, the
+  fade in flight, triggers, transitions, the fade's end — as a method, out of the posing driver,
+  which now calls it.
 
 ### Fixed
+
+- **A skeletal state machine with no skeleton runs.** The only thing that moved an
+  `AnimationStateMachine` was the driver that poses a `Skeleton`, so one without — every one in a
+  headless run, `HeadlessFrames` — stood still: its playhead never moved and its triggers were never
+  taken, and a game's animation-timed logic (a roll over when its clip is, a hit when the swing
+  lands) could not be tested without a GPU (Fenerci). The frame clocks (`advance_frame_clocks`, run
+  windowed and headless alike) now advance every machine without a skeleton
+  (`gizmo_renderer::advance_unposed_state_machines`); the posing driver keeps the others. Regression
+  test: `a_state_machine_without_a_skeleton_runs_on_the_frame_clock`, failing before the change.
 
 - **`FixedPhysics` steps characters with `physics` alone.** Its controller step (characters, vehicles,
   boats, fighters) was behind the facade's `physics-dynamics` feature while `CharacterController` is

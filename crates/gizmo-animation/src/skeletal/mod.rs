@@ -59,5 +59,6 @@ pub use root_motion::RootMotion;
 pub use sample::{blend_poses, decompose_mat4, evaluate_bound, evaluate_clip, ClipBinding};
 pub use skeleton::{SkeletonHierarchy, SkeletonJoint};
 pub use state_machine::{
-    ActiveBlend, AnimationState, AnimationStateMachine, AnimationTransition, BlendPoint, BlendSpace,
+    ActiveBlend, AnimationState, AnimationStateMachine, AnimationTransition, BlendPoint,
+    BlendSpace, MachineStep,
 };

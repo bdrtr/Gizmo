@@ -1,19 +1,21 @@
 //! Clip-driven finite state machine for skeletal animation, with cross-fade blending.
 //!
-//! This module is **pure data plus lookup logic**: it stores the state/transition graph and
-//! the in-flight blend, but never advances time and never touches a skeleton itself. All
-//! motion comes from the driver, `gizmo_renderer::animation_state_machine_update_system`,
-//! which once per frame advances [`AnimationStateMachine::current_time`], evaluates queued
-//! triggers and exit-time transitions, samples the clip (or the two blended clips) and writes
-//! the resulting bone poses into the entity's `Skeleton` component.
+//! This module holds the state/transition graph, the in-flight blend and the machine's clock:
+//! [`AnimationStateMachine::advance`] moves the playhead, evaluates queued triggers and exit-time
+//! transitions and finishes cross-fades. It never touches a skeleton. Posing is the driver's,
+//! `gizmo_renderer::animation_state_machine_update_system`, which once per frame advances a
+//! machine whose entity has a `Skeleton`, samples the clip (or the blended clips) and writes the
+//! bone poses into it.
 //!
-//! Two consequences of that split are easy to trip over:
+//! A machine on an entity with **no** `Skeleton` is advanced all the same, by the engine's frame
+//! clocks (`gizmo::systems::render::advance_frame_clocks`, which the windowed loop and the
+//! headless one both run): game logic waits on it — a roll that ends when its clip does, a hit
+//! that lands on the frame the swing reaches — and a headless test has no skeleton to give it.
+//! Until 2026-12-20 such a machine was inert: its playhead never moved and its triggers were never
+//! evaluated, so a game's animation-timed logic could not be tested without a GPU.
 //!
-//! - An [`AnimationStateMachine`] on an entity that has **no** `Skeleton` component is inert.
-//!   The driver bails out before advancing anything, so the playhead never moves and queued
-//!   triggers are never evaluated.
-//! - The engine's frame driver runs it (in the game's and the editor's draw paths alike), after
-//!   the [`super::AnimationPlayer`] driver; an entity carrying both is a caller error.
+//! The engine's frame driver runs it (in the game's and the editor's draw paths alike), after the
+//! [`super::AnimationPlayer`] driver; an entity carrying both is a caller error.
 //!
 //! Nothing here validates the graph, and nothing panics. An unknown
 //! [`AnimationStateMachine::current_state`] or an out-of-range [`AnimationState::clip_index`]
@@ -651,6 +653,95 @@ impl AnimationStateMachine {
             .unwrap_or(true)
     }
 
+    /// One frame of the machine's clock, `dt` seconds of it: the playhead moves at the current
+    /// state's rate (normalized: wrapped for a looped state, clamped otherwise), a cross-fade in
+    /// flight moves on, the triggers queued since the last step are drained and the first one a
+    /// transition answers starts a fade — or, with none, an exit-time transition when the clip has
+    /// just finished — and a fade that has reached its end hands the machine to its state.
+    ///
+    /// `None`, and nothing moves, when the machine has no clips or no states. Otherwise what
+    /// posing this frame needs to know ([`MachineStep`]). Both drivers call this, the one that
+    /// poses a skeleton and the frame clocks that move a machine without one, so the two cannot
+    /// drift apart.
+    pub fn advance(&mut self, dt: f32) -> Option<MachineStep> {
+        if self.clips.is_empty() || self.states.is_empty() {
+            return None;
+        }
+        let before = self.current_time;
+        let fading = self.active_blend.is_some();
+
+        // A clip's seconds, or a blended state's phase at the pace of its blended cycle.
+        let rate = self
+            .find_state(&self.current_state)
+            .map_or(self.current_speed(), |s| self.state_rate(s, s.speed));
+        self.current_time += dt * rate;
+
+        let duration = self.current_clip_duration();
+        let looped = self.is_current_looped();
+        // Completion is taken BEFORE normalization wraps the time back into range, so exit-time
+        // transitions still fire on the frame the clip finishes.
+        let clip_finished = self.current_time >= duration;
+        self.current_time = normalize_time(self.current_time, duration, looped);
+        // Went round this frame, outside a fade: root motion runs on through the state's end and start.
+        let wrapped = !fading
+            && looped
+            && ((rate > 0.0 && self.current_time < before)
+                || (rate < 0.0 && self.current_time > before));
+
+        let to = self
+            .active_blend
+            .as_ref()
+            .map(|blend| match self.find_state(&blend.to_state) {
+                Some(to) => (self.state_rate(to, blend.to_speed), self.state_duration(to)),
+                None => (blend.to_speed, 1.0),
+            });
+        if let (Some((to_rate, to_duration)), Some(blend)) = (to, self.active_blend.as_mut()) {
+            blend.elapsed += dt;
+            blend.to_time =
+                normalize_time(blend.to_time + dt * to_rate, to_duration, blend.to_looped);
+        }
+
+        // Only a machine not already fading starts a fade; the triggers are drained either way.
+        let triggers = self.drain_triggers();
+        if self.active_blend.is_none() {
+            let current = self.current_state.clone();
+            let chosen = triggers
+                .iter()
+                .find_map(|t| self.find_transition(&current, Some(t), clip_finished))
+                .or_else(|| {
+                    clip_finished
+                        .then(|| self.find_transition(&current, None, true))
+                        .flatten()
+                })
+                .map(|tr| (tr.to.clone(), tr.blend_duration));
+            if let Some((to_state, duration)) = chosen {
+                if let Some(to) = self.find_state(&to_state) {
+                    self.active_blend = Some(ActiveBlend {
+                        from_state: current,
+                        from_time: self.current_time,
+                        to_time: 0.0,
+                        elapsed: 0.0,
+                        duration,
+                        to_looped: to.looped,
+                        to_speed: to.speed,
+                        to_state,
+                    });
+                }
+            }
+        }
+
+        if self.active_blend.as_ref().is_some_and(|b| b.alpha() >= 1.0) {
+            let blend = self.active_blend.take().expect("checked just above");
+            self.current_state = blend.to_state;
+            self.current_time = blend.to_time;
+        }
+        Some(MachineStep {
+            rate,
+            duration,
+            wrapped,
+        })
+    }
+
     /// First transition that matches, scanning [`transitions`](Self::transitions) in order —
     /// declaration order *is* priority order.
     ///
@@ -702,6 +793,29 @@ impl AnimationStateMachine {
                 false
             }
         })
+    }
+}
+
+/// What one [`AnimationStateMachine::advance`] did, for the driver that poses the skeleton after it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct MachineStep {
+    /// The rate the playhead moved at this frame: the state's clip seconds (or, for a blended
+    /// state, its phase) per second of `dt`. Negative plays backwards.
+    pub rate: f32,
+    /// The length the playhead was normalized against — the state's at the start of the step.
+    pub duration: f32,
+    /// The playhead went round its looped state this frame, outside a fade.
+    pub wrapped: bool,
+}
+
+/// A playhead brought back into its state: wrapped into `[0, duration)` for a looped one, clamped
+/// to `[0, duration]` otherwise.
+fn normalize_time(time: f32, duration: f32, looped: bool) -> f32 {
+    if looped && duration > 0.0 {
+        time.rem_euclid(duration)
+    } else {
+        time.clamp(0.0, duration.max(0.0))
     }
 }
 
@@ -992,5 +1106,88 @@ mod tests {
         assert_eq!(m.current_clip_duration(), 1.0, "missing clip → 1.0");
         assert_eq!(m.current_speed(), 1.0, "missing state → speed 1.0");
         assert!(m.is_current_looped(), "missing state → looped true");
+    }
+
+    /// The jump of a game: a ground loop, a jump played once on a trigger, back to the ground when
+    /// it ends. Stepped with no skeleton anywhere — the clock is the machine's own.
+    fn jumper() -> AnimationStateMachine {
+        let clips: Arc<[AnimationClip]> = Arc::from(vec![clip("Idle", 2.0), clip("Jump", 0.8)]);
+        AnimationStateMachine::new(
+            "ground",
+            clips,
+            vec![
+                AnimationState::clip("ground", 0),
+                AnimationState::clip("jump", 1).once(),
+            ],
+            vec![
+                AnimationTransition {
+                    from: "*".into(),
+                    to: "jump".into(),
+                    blend_duration: 0.1,
+                    trigger: Some("jump".into()),
+                    has_exit_time: false,
+                },
+                AnimationTransition {
+                    from: "jump".into(),
+                    to: "ground".into(),
+                    blend_duration: 0.2,
+                    trigger: None,
+                    has_exit_time: true,
+                },
+            ],
+        )
+    }
+
+    #[test]
+    fn advance_moves_the_playhead_and_wraps_a_looped_state() {
+        let mut m = jumper();
+        let step = m.advance(0.5).expect("clips and states");
+        assert!((m.current_time - 0.5).abs() < 1e-6);
+        assert_eq!((step.rate, step.duration, step.wrapped), (1.0, 2.0, false));
+        let step = m.advance(1.75).unwrap();
+        assert!((m.current_time - 0.25).abs() < 1e-5, "{}", m.current_time);
+        assert!(step.wrapped);
+    }
+
+    #[test]
+    fn advance_takes_a_trigger_fades_in_and_returns_when_the_clip_ends() {
+        let mut m = jumper();
+        m.advance(0.3);
+        m.trigger("jump");
+        m.advance(1.0 / 60.0);
+        let blend = m.active_blend.as_ref().expect("the trigger started a fade");
+        assert_eq!(
+            (blend.from_state.as_str(), blend.to_state.as_str()),
+            ("ground", "jump")
+        );
+        // The fade ends: jump is the state, its playhead carried over from the fade.
+        for _ in 0..7 {
+            m.advance(1.0 / 60.0);
+        }
+        assert_eq!(m.current_state, "jump");
+        assert!(m.active_blend.is_none());
+        // The clip plays on to its end and the exit-time rule brings the ground back.
+        let mut t = 0.0;
+        while m.current_state == "jump" && t < 3.0 {
+            m.advance(1.0 / 60.0);
+            t += 1.0 / 60.0;
+        }
+        assert_eq!(
+            m.current_state, "ground",
+            "the exit-time transition brought it back"
+        );
+        assert!(
+            (0.8..1.2).contains(&t),
+            "0.8 s clip, 0.2 s fade: back after {t}"
+        );
+    }
+
+    #[test]
+    fn advance_does_nothing_without_clips_or_states() {
+        let mut m = machine(vec![]);
+        m.trigger("jump");
+        assert!(m.advance(1.0).is_none());
+        assert_eq!(m.current_time, 0.0);
+        assert_eq!(m.drain_triggers(), ["jump"], "nothing drained either");
     }
 }

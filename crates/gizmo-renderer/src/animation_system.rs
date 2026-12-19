@@ -1,7 +1,7 @@
 use crate::components::Skeleton;
 use gizmo_animation::skeletal::{
-    blend_poses, evaluate_bound, ActiveBlend, AnimationLayers, AnimationPlayer,
-    AnimationStateMachine, LayerBlend, RootMotion,
+    blend_poses, evaluate_bound, AnimationLayers, AnimationPlayer, AnimationStateMachine,
+    LayerBlend, RootMotion,
 };
 use gizmo_core::Entity;
 use gizmo_core::World;
@@ -250,6 +250,32 @@ fn advance_and_sample_prev(
     normalize_anim_time(*prev_time, duration, looped)
 }
 
+/// Moves the clock of every [`AnimationStateMachine`] that has no [`Skeleton`] to pose
+/// ([`AnimationStateMachine::advance`]): what the posing driver below does for one with a skeleton,
+/// without the pose. Game logic waits on a machine — a roll over when its clip is, a hit on the
+/// frame the swing lands — and a headless run has no skeleton at all; until 2026-12-20 such a
+/// machine stood still. The engine's frame clocks run it, windowed and headless alike.
+///
+/// A machine whose model gives it a skeleton later in the same frame (a scene reopened: the glTF
+/// resolver runs after the clocks) is stepped by both that frame, once.
+pub fn advance_unposed_state_machines(world: &mut World, dt: f32) {
+    let unposed: Vec<Entity> = {
+        let skeletons = world.query::<&Skeleton>();
+        world
+            .query::<(Entity, &AnimationStateMachine)>()
+            .iter()
+            .map(|(entity, _)| entity)
+            .filter(|entity| skeletons.get(*entity).is_none())
+            .collect()
+    };
+    let mut machines = world.query_mut::<&mut AnimationStateMachine>();
+    for entity in unposed {
+        if let Some(mut machine) = machines.get_mut(entity) {
+            machine.advance(dt);
+        }
+    }
+}
+
 /// The same, for entities driven by an [`AnimationStateMachine`]: it evaluates transitions first,
 /// then blends the active states before composing the pose.
 pub fn animation_state_machine_update_system(world: &mut World, dt: f32, queue: &wgpu::Queue) {
@@ -296,10 +322,6 @@ pub fn animation_state_machine_update_system_seen(
         };
         let skeleton = &mut *skeleton_mut;
 
-        if machine.clips.is_empty() || machine.states.is_empty() {
-            continue;
-        }
-
         // Moved by something other than this driver since it last left it: posed this frame.
         let mut layers = layer_sets.get_mut(entity);
         let layers_key = layers.as_ref().map_or(0, |l| l.key());
@@ -307,101 +329,11 @@ pub fn animation_state_machine_update_system_seen(
             skeleton.driven != Some((machine_key(machine) ^ layers_key, machine.current_time));
 
         let mut root_motion = root_motions.get_mut(entity);
-        let before = machine.current_time;
-        let fading = machine.active_blend.is_some();
-
-        // --- Advance times ---
-        // A clip's seconds, or a blended state's phase at the pace of its blended cycle.
-        let rate = machine
-            .find_state(&machine.current_state)
-            .map_or(machine.current_speed(), |s| machine.state_rate(s, s.speed));
-        machine.current_time += dt * rate;
-
-        let clip_duration = machine.current_clip_duration();
-        let looped = machine.is_current_looped();
-        // Capture completion BEFORE normalization wraps the time back into range,
-        // so exit-time transitions still fire on the frame the clip finishes.
-        let clip_finished = machine.current_time >= clip_duration;
-
-        machine.current_time = normalize_anim_time(machine.current_time, clip_duration, looped);
-        // Went round this frame, outside a fade: root motion runs on through the state's end and start.
-        let wrapped = !fading
-            && looped
-            && ((rate > 0.0 && machine.current_time < before)
-                || (rate < 0.0 && machine.current_time > before));
-
-        if let Some((to_rate, to_duration)) =
-            machine
-                .active_blend
-                .as_ref()
-                .map(|blend| match machine.find_state(&blend.to_state) {
-                    Some(to) => (
-                        machine.state_rate(to, blend.to_speed),
-                        machine.state_duration(to),
-                    ),
-                    None => (blend.to_speed, 1.0),
-                })
-        {
-            if let Some(ref mut blend) = machine.active_blend {
-                blend.elapsed += dt;
-                blend.to_time += dt * to_rate;
-                let to_looped = blend.to_looped;
-                blend.to_time = normalize_anim_time(blend.to_time, to_duration, to_looped);
-            }
-        }
-
-        // --- Evaluate pending triggers and exit-time transitions ---
-        let triggers: Vec<String> = machine.drain_triggers();
-        let current_name = machine.current_state.clone();
-
-        // Only start a new blend if not already mid-transition
-        if machine.active_blend.is_none() {
-            let mut chosen_transition = None;
-
-            // Trigger-based first
-            'outer: for trigger in &triggers {
-                if let Some(tr) =
-                    machine.find_transition(&current_name, Some(trigger), clip_finished)
-                {
-                    chosen_transition = Some((tr.to.clone(), tr.blend_duration));
-                    break 'outer;
-                }
-            }
-
-            // Exit-time if no trigger matched
-            if chosen_transition.is_none() && clip_finished {
-                if let Some(tr) = machine.find_transition(&current_name, None, true) {
-                    chosen_transition = Some((tr.to.clone(), tr.blend_duration));
-                }
-            }
-
-            if let Some((to_state_name, blend_dur)) = chosen_transition {
-                if let Some(to_state) = machine.find_state(&to_state_name).cloned() {
-                    machine.active_blend = Some(ActiveBlend {
-                        from_state: current_name.clone(),
-                        from_time: machine.current_time,
-                        to_time: 0.0,
-                        elapsed: 0.0,
-                        duration: blend_dur,
-                        to_state: to_state_name,
-                        to_looped: to_state.looped,
-                        to_speed: to_state.speed,
-                    });
-                }
-            }
-        }
-
-        // --- Check blend completion ---
-        if machine
-            .active_blend
-            .as_ref()
-            .map(|b| b.alpha() >= 1.0)
-            .unwrap_or(false)
-        {
-            let blend = machine.active_blend.take().unwrap();
-            machine.current_state = blend.to_state;
-            machine.current_time = blend.to_time;
-        }
+        // The machine's clock: playhead, triggers, transitions, the fade (`AnimationStateMachine::advance`).
+        let Some(step) = machine.advance(dt) else {
+            continue;
+        };
+        let (rate, clip_duration, wrapped) = (step.rate, step.duration, step.wrapped);
 
         skeleton.driven = Some((machine_key(machine) ^ layers_key, machine.current_time));
         if let Some(layers) = layers.as_mut() {

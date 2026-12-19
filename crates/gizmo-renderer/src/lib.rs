@@ -279,8 +279,9 @@ pub use gizmo_animation::skeletal::{
 /// The ECS systems that advance animation players and write their poses into skeletons.
 pub mod animation_system;
 pub use animation_system::{
-    animation_state_machine_update_system, animation_state_machine_update_system_seen,
-    animation_update_system, animation_update_system_seen, upload_skin_poses,
+    advance_unposed_state_machines, animation_state_machine_update_system,
+    animation_state_machine_update_system_seen, animation_update_system,
+    animation_update_system_seen, upload_skin_poses,
 };
 pub use gizmo_animation::skeletal::decompose_mat4;
 

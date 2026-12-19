@@ -32,6 +32,22 @@ pub(crate) use images::{GltfImageKey, GpuImage};
 use material::build_gltf_materials;
 use skeleton::parse_skeletons;
 
+/// A glTF/GLB file's animation clips, read without a GPU.
+///
+/// The clips [`load_gltf_scene`](crate::asset::AssetManager::load_gltf_scene) gives a spawned
+/// model, and only those: no mesh, texture or skeleton is made, so a run with no GPU — a headless
+/// test, a server — builds the same `AnimationStateMachine` the windowed game builds from the same
+/// file, and its logic is timed by the same clips (a roll over when its clip is). Until 2026-12-20
+/// the clips came only out of that GPU import, and a headless game had to make up their lengths.
+pub fn read_gltf_clips(path: &str) -> Result<Vec<AnimationClip>, AssetError> {
+    let (document, buffers, _images) =
+        gltf_compat::import(path).map_err(|source| AssetError::GltfImport {
+            path: std::path::PathBuf::from(path),
+            source,
+        })?;
+    Ok(parse_animations(&document, &buffers))
+}
+
 // ============================================================================
 //  Public data structures
 // ============================================================================
@@ -261,5 +277,69 @@ impl super::AssetManager {
             animations,
             skeletons,
         })
+    }
+}
+
+#[cfg(test)]
+mod read_gltf_clips_tests {
+    use super::*;
+
+    /// A GLB with one node and one clip, "Wave": the node goes 1 m up and back in 1.25 s.
+    fn waving_glb() -> Vec<u8> {
+        let times = [0.0f32, 0.625, 1.25];
+        let places = [[0.0f32, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 0.0]];
+        let mut bin: Vec<u8> = times.iter().flat_map(|t| t.to_le_bytes()).collect();
+        bin.extend(places.iter().flatten().flat_map(|v| v.to_le_bytes()));
+        let json = format!(
+            r#"{{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[0]}}],
+            "nodes":[{{"name":"hand"}}],
+            "buffers":[{{"byteLength":{len}}}],
+            "bufferViews":[{{"buffer":0,"byteOffset":0,"byteLength":12}},
+                           {{"buffer":0,"byteOffset":12,"byteLength":36}}],
+            "accessors":[{{"bufferView":0,"componentType":5126,"count":3,"type":"SCALAR","min":[0.0],"max":[1.25]}},
+                         {{"bufferView":1,"componentType":5126,"count":3,"type":"VEC3"}}],
+            "animations":[{{"name":"Wave","samplers":[{{"input":0,"output":1}}],
+                            "channels":[{{"sampler":0,"target":{{"node":0,"path":"translation"}}}}]}}]}}"#,
+            len = bin.len()
+        );
+        let mut json = json.into_bytes();
+        json.resize(json.len().next_multiple_of(4), b' ');
+        let total = 12 + 8 + json.len() + 8 + bin.len();
+        let mut glb = Vec::with_capacity(total);
+        glb.extend(b"glTF");
+        glb.extend(2u32.to_le_bytes());
+        glb.extend((total as u32).to_le_bytes());
+        glb.extend((json.len() as u32).to_le_bytes());
+        glb.extend(b"JSON");
+        glb.extend(json);
+        glb.extend((bin.len() as u32).to_le_bytes());
+        glb.extend(b"BIN\0");
+        glb.extend(bin);
+        glb
+    }
+
+    #[test]
+    fn a_files_clips_are_read_without_a_gpu() {
+        let dir = std::env::temp_dir().join(format!("gizmo-clips-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("wave.glb");
+        std::fs::write(&path, waving_glb()).unwrap();
+        let clips = read_gltf_clips(path.to_str().unwrap());
+        std::fs::remove_dir_all(&dir).ok();
+        let clips = clips.expect("the file imports");
+        assert_eq!(clips.len(), 1);
+        assert_eq!(clips[0].name, "Wave");
+        assert!(
+            (clips[0].duration - 1.25).abs() < 1e-6,
+            "{}",
+            clips[0].duration
+        );
+        assert_eq!(clips[0].translations.len(), 1, "one channel, the hand's");
+    }
+
+    #[test]
+    fn a_missing_file_is_an_import_error() {
+        let error = read_gltf_clips("/nonexistent/gizmo/clips.glb").unwrap_err();
+        assert!(matches!(error, AssetError::GltfImport { .. }), "{error}");
     }
 }
