@@ -50,6 +50,14 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`synth::{Noise, LowPass, seamless_loop, mix}`: the parts a longer sound is built from.**
+  `Blip` makes a one-shot; a wind, a fire or a hum made sample by sample needed a seeded noise, a
+  filter, a loop that turns without a click and a way to lay sounds over each other, and a game
+  wrote all four itself (Fenerci, 40 lines). `Noise` is the generator `Wave::Noise` already drew
+  from (same samples), `LowPass` a one-pole filter by its corner in Hz, `seamless_loop` crossfades
+  a sound's overhang into its start, `mix` sums and clamps. Tests:
+  `a_low_pass_keeps_the_slow_and_softens_the_fast`, `a_seamless_loop_turns_where_the_sound_went_on`,
+  and the doc examples.
 - **Clip markers: named moments in a skeletal clip.** Where a swing starts hurting, where a stone
   leaves the hand, had to be copied out of the animation into the game as numbers, and went stale
   the first time the clip was retimed (Fenerci kept `SWING_WINDOW` and `THROW_RELEASE` by hand).

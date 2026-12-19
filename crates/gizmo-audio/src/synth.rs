@@ -1,4 +1,6 @@
-//! Sound made from numbers: a PCM → WAV encoder and [`Blip`], a small effect generator.
+//! Sound made from numbers: a PCM → WAV encoder, [`Blip`], a small effect generator, and the parts
+//! a longer sound is built from sample by sample — [`Noise`], a [`LowPass`] filter,
+//! [`seamless_loop`] for a sound that turns without a seam, and [`mix`].
 //!
 //! The engine could only play sound that arrived as a file — [`AudioManager::load_sound`] reads
 //! one, [`AudioManager::load_sound_bytes`] takes one already in memory. A game with no audio
@@ -165,7 +167,7 @@ impl Blip {
         let attack = (self.attack * rate).max(1.0);
         let sustain = self.sustain;
         let mut phase = 0.0f32;
-        let mut noise_state: u32 = 0x9E37_79B9;
+        let mut noise = Noise::new(0x9E37_79B9);
         let mut noise_value = 0.0f32;
         let mut out = Vec::with_capacity(n);
         for i in 0..n {
@@ -188,10 +190,7 @@ impl Blip {
                 Wave::Noise => {
                     // A new value each time the phase wraps: the pitch is the redraw rate.
                     if phase < before || i == 0 {
-                        noise_state ^= noise_state << 13;
-                        noise_state ^= noise_state >> 17;
-                        noise_state ^= noise_state << 5;
-                        noise_value = noise_state as f32 / u32::MAX as f32 * 2.0 - 1.0;
+                        noise_value = noise.next();
                     }
                     noise_value
                 }
@@ -209,6 +208,127 @@ impl Blip {
     pub fn wav(&self) -> Vec<u8> {
         wav_from_samples(&self.samples(DEFAULT_SAMPLE_RATE), DEFAULT_SAMPLE_RATE)
     }
+}
+
+/// Seeded white noise in `[-1, 1]` — the generator [`Wave::Noise`] draws from, for a sound built
+/// sample by sample (wind, rain, a fire's crackle). The same seed gives the same samples every run,
+/// so a sound made at start-up is the same sound every time. A seed of 0 is taken as 1 (xorshift
+/// stays at 0 forever).
+///
+/// ```
+/// use gizmo_audio::synth::Noise;
+/// let (mut a, mut b) = (Noise::new(7), Noise::new(7));
+/// let first: Vec<f32> = (0..4).map(|_| a.next()).collect();
+/// assert_eq!(first, (0..4).map(|_| b.next()).collect::<Vec<_>>());
+/// assert!(first.iter().all(|s| (-1.0..=1.0).contains(s)));
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Noise(u32);
+
+impl Noise {
+    /// A generator seeded with `seed`.
+    #[must_use]
+    pub fn new(seed: u32) -> Self {
+        Self(seed.max(1))
+    }
+
+    /// The next sample, in `[-1, 1]`.
+    #[allow(clippy::should_implement_trait)]
+    pub fn next(&mut self) -> f32 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 17;
+        self.0 ^= self.0 << 5;
+        self.0 as f32 / u32::MAX as f32 * 2.0 - 1.0
+    }
+}
+
+/// A one-pole low-pass filter: lets through what is slower than `cutoff_hz` and softens what is
+/// faster, 6 dB an octave — noise through it is a rumble or a wind, a square through it loses its
+/// buzz. Two in a row fall off twice as steeply. Fed one sample at a time ([`next`](Self::next)) or
+/// over a buffer ([`apply`](Self::apply)); it starts from silence.
+///
+/// ```
+/// use gizmo_audio::synth::LowPass;
+/// let mut hum = LowPass::new(200.0, 8_000);
+/// // A step settles to its level; a filter remembers where it was.
+/// let settled = (0..800).map(|_| hum.next(1.0)).last().unwrap();
+/// assert!((settled - 1.0).abs() < 1e-3);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LowPass {
+    /// How far towards each new sample the output moves, `0..=1`: `1 − e^(−2π·cutoff/rate)`.
+    k: f32,
+    /// The last output.
+    state: f32,
+}
+
+impl LowPass {
+    /// A filter with its corner at `cutoff_hz`, for sound at `sample_rate`.
+    #[must_use]
+    pub fn new(cutoff_hz: f32, sample_rate: u32) -> Self {
+        let rate = sample_rate.max(1) as f32;
+        let k = 1.0 - (-std::f32::consts::TAU * cutoff_hz.max(0.0) / rate).exp();
+        Self { k, state: 0.0 }
+    }
+
+    /// Filters one sample.
+    pub fn next(&mut self, x: f32) -> f32 {
+        self.state += (x - self.state) * self.k;
+        self.state
+    }
+
+    /// Filters `samples` in place, carrying on from where the last call left it.
+    pub fn apply(&mut self, samples: &mut [f32]) {
+        for s in samples {
+            *s = self.next(*s);
+        }
+    }
+}
+
+/// A loop with no seam: `samples` is the sound rendered `fade` samples longer than the loop, and
+/// what comes back is the loop — its first `fade` samples crossfaded from that overhang into the
+/// start, so the end runs into the start as the sound itself would have gone on. Noise, a hum, a
+/// fire looped this way has no click and no gap where it turns. With fewer than `fade` samples
+/// over, the overhang is what there is.
+///
+/// ```
+/// use gizmo_audio::synth::seamless_loop;
+/// let ramp: Vec<f32> = (0..12).map(|i| i as f32).collect();
+/// let looped = seamless_loop(&ramp, 4);
+/// assert_eq!(looped.len(), 8);
+/// // The last sample (7) runs on into the first (8, the overhang's first), as the ramp would.
+/// assert_eq!(looped[0], 8.0);
+/// ```
+#[must_use]
+pub fn seamless_loop(samples: &[f32], fade: usize) -> Vec<f32> {
+    let fade = fade.min(samples.len() / 2);
+    let n = samples.len() - fade;
+    let mut out = samples[..n].to_vec();
+    for i in 0..fade {
+        let w = i as f32 / fade as f32;
+        out[i] = samples[n + i] * (1.0 - w) + samples[i] * w;
+    }
+    out
+}
+
+/// Sounds played together: sample by sample sums, as long as the longest, clamped to `[-1, 1]`.
+///
+/// ```
+/// let both = gizmo_audio::synth::mix(&[&[0.5, 0.5], &[0.75]]);
+/// assert_eq!(both, [1.0, 0.5]);
+/// ```
+#[must_use]
+pub fn mix(parts: &[&[f32]]) -> Vec<f32> {
+    let n = parts.iter().map(|p| p.len()).max().unwrap_or(0);
+    (0..n)
+        .map(|i| {
+            parts
+                .iter()
+                .filter_map(|p| p.get(i))
+                .sum::<f32>()
+                .clamp(-1.0, 1.0)
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -366,6 +486,51 @@ mod tests {
         assert_eq!(
             decoder.count(),
             (0.1 * DEFAULT_SAMPLE_RATE as f32).round() as usize
+        );
+    }
+
+    /// A low-pass keeps what is slower than its corner and softens what is faster: a 50 Hz tone
+    /// through a 200 Hz filter keeps nearly all of itself, a 5 kHz one keeps a twentieth.
+    #[test]
+    fn a_low_pass_keeps_the_slow_and_softens_the_fast() {
+        let rate = 44_100u32;
+        let peak = |hz: f32| {
+            let mut filter = LowPass::new(200.0, rate);
+            let out: Vec<f32> = (0..rate)
+                .map(|i| filter.next((i as f32 * hz / rate as f32 * std::f32::consts::TAU).sin()))
+                .collect();
+            out[rate as usize / 2..]
+                .iter()
+                .fold(0.0f32, |m, x| m.max(x.abs()))
+        };
+        assert!(peak(50.0) > 0.9, "50 Hz: {}", peak(50.0));
+        assert!(peak(5_000.0) < 0.06, "5 kHz: {}", peak(5_000.0));
+    }
+
+    /// A seamless loop's end runs into its start as the sound went on, and its length is the
+    /// loop's; noise is seeded, and the blip's noise is the same generator.
+    #[test]
+    fn a_seamless_loop_turns_where_the_sound_went_on() {
+        let mut noise = Noise::new(3);
+        let mut filter = LowPass::new(300.0, 8_000);
+        let raw: Vec<f32> = (0..1_200).map(|_| filter.next(noise.next())).collect();
+        let looped = seamless_loop(&raw, 200);
+        assert_eq!(looped.len(), 1_000);
+        assert_eq!(
+            looped[0], raw[1_000],
+            "the start is the sound going on from the end"
+        );
+        assert_eq!(looped[999], raw[999]);
+        assert_eq!(looped[600], raw[600], "past the fade, the sound as it was");
+        // The turn is no bigger a step than the sound takes anyway.
+        let biggest = raw
+            .windows(2)
+            .fold(0.0f32, |m, w| m.max((w[1] - w[0]).abs()));
+        assert!((looped[0] - looped[999]).abs() <= biggest);
+        assert_eq!(
+            Noise::new(0),
+            Noise::new(1),
+            "a zero seed is not a stuck generator"
         );
     }
 }
