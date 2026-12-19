@@ -50,6 +50,13 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`Locale::untranslated(language)`: the keys a table lacks.** A key only another table had fell
+  back silently, and `Locale::missing` never listed it, since the lookup found it: a game's
+  Turkish players read English and nothing said so (Fenerci). It lists the keys some other table
+  has and that language's does not, a count's forms counted as one string, without anyone having
+  looked them up, so a test can check every table before play. Test:
+  `a_key_only_another_table_has_is_untranslated`.
+
 - **`gizmo_ai::navmesh` — a navigation mesh in three dimensions.** `NavMesh::build(triangles,
   settings)` / `NavMesh::from_physics(world, settings)`: triangles voxelised into columns, a floor
   where a surface is no steeper than `max_slope` with `agent_height` free above it (a column holds

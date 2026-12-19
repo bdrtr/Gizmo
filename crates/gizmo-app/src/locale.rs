@@ -173,7 +173,7 @@ impl Locale {
     /// whichever it does have. A language CLDR does not know has `one` for 1 and `other` beyond.
     #[must_use]
     pub fn format_count(&self, key: &str, n: i64, args: &[(&str, &str)]) -> String {
-        const FORMS: [&str; 6] = ["zero", "one", "two", "few", "many", "other"];
+        const FORMS: [&str; 6] = PLURAL_FORMS;
         // The forms come from ONE language: the current one if it has any, else the fallback. Mixing
         // them is how a Turkish `1` would come out as the English "1 coin".
         let found = [Some(&self.language), self.fallback.as_ref()]
@@ -204,13 +204,46 @@ impl Locale {
         s
     }
 
-    /// Every key asked for that no table had, sorted — the list a translator needs.
+    /// Every key asked for that no table had, sorted. A key that only `language`'s own table lacks
+    /// is not here — the lookup found it in the fallback; [`untranslated`](Self::untranslated)
+    /// lists those.
     #[must_use]
     pub fn missing(&self) -> Vec<String> {
         self.missing
             .lock()
             .map(|m| m.iter().cloned().collect())
             .unwrap_or_default()
+    }
+
+    /// The keys some other table has and `language`'s does not, sorted — the list its translator
+    /// needs. A player in `language` sees these in the fallback language (or as the key), and
+    /// [`missing`](Self::missing) does not list them, since the lookup found them. Asks nothing of
+    /// what was looked up, so a test can check a whole table before anyone plays.
+    ///
+    /// A count's forms are one string, named without its form: a language that writes only
+    /// `coins.other` has `coins`, though another writes `coins.one` too; one that writes no form
+    /// of it is missing `coins`.
+    #[must_use]
+    pub fn untranslated(&self, language: &str) -> Vec<String> {
+        let base = |key: &str| -> String {
+            match key.rsplit_once('.') {
+                Some((stem, form)) if PLURAL_FORMS.contains(&form) => stem.to_string(),
+                _ => key.to_string(),
+            }
+        };
+        let language = normalise(language);
+        let own: BTreeSet<String> = self
+            .tables
+            .get(&language)
+            .map(|t| t.keys().map(|k| base(k)).collect())
+            .unwrap_or_default();
+        let others: BTreeSet<String> = self
+            .tables
+            .iter()
+            .filter(|(l, _)| **l != language)
+            .flat_map(|(_, t)| t.keys().map(|k| base(k)))
+            .collect();
+        others.difference(&own).cloned().collect()
     }
 
     /// The system's language, if it says: `LC_ALL`, `LC_MESSAGES` or `LANG` on Linux and macOS
@@ -234,6 +267,9 @@ impl Locale {
         }
     }
 }
+
+/// The forms a count's string may come in, by CLDR's names ([`Locale::format_count`]).
+const PLURAL_FORMS: [&str; 6] = ["zero", "one", "two", "few", "many", "other"];
 
 /// `"tr_TR.UTF-8"`, `"tr-TR"`, `"TR"` → `"tr"`.
 fn normalise(language: &str) -> String {
@@ -463,6 +499,39 @@ mod tests {
         l.set_language("de");
         assert_eq!(l.get("menu.start"), "Start");
         assert_eq!(l.missing(), vec!["menu.quit".to_string()]);
+    }
+
+    /// A key one table lacks is listed for that table's translator, though the lookup falls back
+    /// and `missing` never sees it; a count written in fewer forms is not missing, one written in
+    /// none is; the language in use is not consulted, nor what was looked up.
+    #[test]
+    fn a_key_only_another_table_has_is_untranslated() {
+        let mut l = Locale::new("tr");
+        l.load_json(
+            "en",
+            r#"{ "menu": { "start": "Start", "quit": "Quit" },
+                "coins": { "one": "{n} coin", "other": "{n} coins" },
+                "lives": { "one": "{n} life", "other": "{n} lives" } }"#,
+        )
+        .unwrap();
+        l.load_json(
+            "tr",
+            r#"{ "menu": { "start": "Başla", "credits": "Emeği geçenler" },
+                "coins": { "other": "{n} altın" } }"#,
+        )
+        .unwrap();
+        assert_eq!(
+            l.get("menu.quit"),
+            "Quit",
+            "the lookup falls back to English"
+        );
+        assert!(l.missing().is_empty(), "so `missing` never hears of it");
+        assert_eq!(l.untranslated("tr"), vec!["lives", "menu.quit"]);
+        assert_eq!(l.untranslated("en_GB"), vec!["menu.credits"]);
+        assert_eq!(
+            l.untranslated("de"),
+            vec!["coins", "lives", "menu.credits", "menu.quit", "menu.start"]
+        );
     }
 
     /// English picks one/other by the count; Turkish, writing only `other`, uses it for 1 too;
