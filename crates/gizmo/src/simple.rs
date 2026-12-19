@@ -1041,7 +1041,7 @@ impl FixedPhysics {
             }
             // Each part timed into the world's `FrameProfiler` when there is one, a scope per step:
             // `physics.vehicles`, `physics.characters`, `physics.step`, `physics.history`.
-            #[cfg(feature = "physics-dynamics")]
+            // With `physics` alone too: see `physics` in this crate's Cargo.toml.
             {
                 timed(world, "physics.vehicles", |world| {
                     gizmo_physics_dynamics::vehicle_controller_system(world, self.step);
@@ -2568,6 +2568,52 @@ mod fixed_physics_tests {
             y(&b, idb).to_bits(),
             "same steps, same world"
         );
+    }
+
+    /// A character driven by `FixedPhysics` falls and walks with `physics` alone — no
+    /// `physics-dynamics`. Its step was behind that feature while the component was not: a game
+    /// built with `physics` had a character that stood in the air and never moved, and nothing
+    /// said why (Fenerci, 2026-12-19). Run it under the bare set too:
+    /// `cargo test -p gizmo-engine --lib --no-default-features --features window,render,physics
+    /// fixed_physics_steps_a_character`.
+    #[test]
+    fn fixed_physics_steps_a_character() {
+        use crate::physics::components::CharacterController;
+        use crate::physics::world::PhysicsWorld;
+        use crate::physics::{Collider, RigidBody, Velocity};
+        let mut w = crate::core::World::new();
+        w.insert_resource(PhysicsWorld::new().with_gravity(Vec3::new(0.0, -9.81, 0.0)));
+        w.spawn_bundle((
+            Transform::new(Vec3::new(0.0, -1.0, 0.0)),
+            RigidBody::new_static(),
+            Velocity::default(),
+            Collider::box_collider(Vec3::new(100.0, 1.0, 100.0)),
+        ));
+        let id = w.spawn_bundle((
+            Transform::new(Vec3::new(0.0, 2.0, 0.0)),
+            CharacterController {
+                target_velocity: Vec3::new(2.0, 0.0, 0.0),
+                ..Default::default()
+            },
+            Velocity::default(),
+            Collider::capsule(0.3, 0.5),
+        ));
+        let mut physics = FixedPhysics::new(60);
+        for _ in 0..120 {
+            physics.advance(&mut w, 1.0 / 60.0);
+        }
+        let at = w.query::<&Transform>().get(id).unwrap().position;
+        let grounded = w
+            .query::<&CharacterController>()
+            .get(id)
+            .unwrap()
+            .is_grounded;
+        // Capsule centre at rest: 0.3 + 0.5 above the ground's top (y = 0).
+        assert!(
+            grounded && (at.y - 0.8).abs() < 0.1,
+            "fell to the ground: {at}, grounded {grounded}"
+        );
+        assert!(at.x > 3.0, "walked +X at 2 m/s for 2 s: x = {}", at.x);
     }
 
     /// A car driven by `FixedPhysics` moves under its throttle: the vehicle controller runs in

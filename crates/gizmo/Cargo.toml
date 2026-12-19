@@ -58,7 +58,12 @@ scene = ["dep:gizmo-scene", "gizmo-app/scene"]
 # a transform. `physics` therefore gates the *simulation* (the rigid-body solver), not the
 # spatial types. Moving `Transform` into `gizmo-core` where it belongs is tracked in
 # docs/ENGINE.md; until then this is the honest split.
-physics = ["gizmo-app/physics", "dep:gizmo-physics-rigid"]
+# `gizmo-physics-dynamics` comes with it: `gizmo-app/physics` builds that crate anyway (the app's
+# `PhysicsPlugin` steps characters and vehicles with `physics` alone), and `FixedPhysics` has to
+# step the same things. Until 2026-12-19 its controller step sat behind `physics-dynamics`: a
+# game on `physics` added a `CharacterController`, and the character never moved, did not even
+# fall, without a word (Fenerci). `physics-dynamics` still gates the facade's *re-exports*.
+physics = ["gizmo-app/physics", "dep:gizmo-physics-rigid", "dep:gizmo-physics-dynamics"]
 physics-dynamics = ["dep:gizmo-physics-dynamics", "physics"]
 physics-soft = ["dep:gizmo-physics-soft", "physics"]
 ui = ["dep:gizmo-ui", "gizmo-ui/app"]

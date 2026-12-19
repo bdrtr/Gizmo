@@ -48,6 +48,18 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **`FixedPhysics` steps characters with `physics` alone.** Its controller step (characters, vehicles,
+  boats, fighters) was behind the facade's `physics-dynamics` feature while `CharacterController` is
+  not: a game built with `physics` added a character and it stood in the air, never fell, never moved,
+  and nothing said why (Fenerci). The app's `PhysicsPlugin` already stepped them with `physics`, and
+  `gizmo-app/physics` already built `gizmo-physics-dynamics`, so the facade's `physics` now takes it
+  too and nothing new is compiled. `physics-dynamics` still gates the facade's re-exports
+  (`gizmo::physics::vehicle`, `character`, `ragdoll`). Regression test:
+  `fixed_physics_steps_a_character`, failing under `--no-default-features --features
+  window,render,physics` before the change.
+
 ## [0.14.0] — 2026-12-13
 
 Three days since `0.13.0`, most of them on drawing very many copies of a few shapes, as a molecule
