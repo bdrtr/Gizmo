@@ -91,13 +91,23 @@ pub fn run_asset_loading_system(
 
         // A lightmap receiver drawn from a source with no second UV set — a file without
         // `TEXCOORD_1`, a primitive — draws a copy laid out for its lightmap (`receiver_mesh`), so the
-        // map baked for it is read where it was baked. Before its first mesh, or once its plain one
-        // has been loaded (the receiver added later).
+        // map baked for it is read where it was baked. Before its first mesh, once its plain one
+        // has been loaded (the receiver added later), and again when it was laid out at another
+        // size or scale than the receiver now asks for (its `source` names what it was laid out at).
         for (id, src, receiver) in world
             .query_filtered::<(Entity, &MeshSource, &crate::components::LightmapReceiver), Without<crate::components::MeshData>>()
             .iter()
         {
-            if meshes.get(id).is_none_or(|m| m.cpu_lightmap.is_none()) {
+            let wanted = AssetManager::receiver_key(
+                &src.0,
+                receiver.width.min(receiver.height),
+                receiver.layout_scale,
+            );
+            let stale = |m: &Mesh| m.cpu_lightmap.is_some() && m.source != wanted && m.source.contains("#lightmap_uv:");
+            if meshes
+                .get(id)
+                .is_none_or(|m| m.cpu_lightmap.is_none() || stale(m))
+            {
                 receivers.push((id, src.0.clone(), *receiver, meshes.get(id).is_none()));
             }
         }
@@ -152,7 +162,13 @@ pub fn run_asset_loading_system(
         let Some(entity) = world.live(id) else {
             continue;
         };
-        match asset_manager.receiver_mesh(device, &src, receiver.width, receiver.height) {
+        match asset_manager.receiver_mesh(
+            device,
+            &src,
+            receiver.width,
+            receiver.height,
+            receiver.layout_scale,
+        ) {
             Some(mesh) => world.add_component(entity, mesh),
             // Warned about in `receiver_mesh`: drawn as it is, without the lightmap's UVs.
             None if meshless => missing_meshes.push((entity, src)),
@@ -680,7 +696,8 @@ mod receiver_tests {
                 .lightmap_vertices()
                 .unwrap_or_else(|| panic!("{key}: drawn without a second UV set"));
             let baked =
-                AssetManager::receiver_vertices(assets.source_vertices(key), resolution).unwrap();
+                AssetManager::receiver_vertices(assets.source_vertices(key), resolution, [1.0; 3])
+                    .unwrap();
             let uv = |v: &[crate::gpu_types::Vertex]| {
                 v.iter().map(|v| v.lightmap_uv).collect::<Vec<_>>()
             };

@@ -27,6 +27,9 @@ pub mod play;
 // Drawing physics between its steps — the pose before and after each fixed step, blended at draw.
 #[cfg(feature = "physics")]
 pub mod interpolation;
+/// A lightmap receiver laid out at its size in the world (`sync_lightmap_layout_scales`).
+#[cfg(feature = "render")]
+pub mod lightmap_layout;
 #[cfg(feature = "scene")]
 /// Fulfilling a `PrefabRequest` — the resolver `gizmo-core` says the application must supply, and
 /// which scripts' `entity.spawn_prefab` (now `entity::create_prefab`) had been producing requests
@@ -56,6 +59,8 @@ pub use chunk_system::*;
 #[cfg(feature = "render")]
 pub use fps_look::*;
 pub use lifetime::*;
+#[cfg(feature = "render")]
+pub use lightmap_layout::*;
 #[cfg(feature = "physics")]
 pub use physics::*;
 #[cfg(feature = "physics")]

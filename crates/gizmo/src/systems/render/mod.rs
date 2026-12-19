@@ -1481,6 +1481,9 @@ pub fn advance_frame_clocks(world: &mut World) {
     // A skeletal state machine with no skeleton to pose — every one, headless — on the same clock:
     // the posing driver steps the others (`gizmo_renderer::advance_unposed_state_machines`).
     crate::renderer::advance_unposed_state_machines(world, tween_dt);
+    // A lightmap receiver's layout follows its size in the world (its mesh is laid out again by the
+    // loader when this moves).
+    crate::systems::sync_lightmap_layout_scales(world);
     let real_dt = world
         .get_resource::<gizmo_core::time::Time>()
         .map(|t| t.raw_dt())

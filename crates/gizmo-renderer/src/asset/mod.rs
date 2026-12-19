@@ -417,9 +417,9 @@ impl MaterialDefaults {
 /// buffers rather than a second copy.
 pub struct AssetManager {
     mesh_cache: std::collections::HashMap<String, Mesh>,
-    /// `MeshSource` keys whose lightmap layout ([`Self::receiver_mesh`]) failed, with the resolution:
-    /// warned about once, not retried every frame.
-    receiver_failures: std::collections::HashSet<(String, u32)>,
+    /// Receiver layouts ([`Self::receiver_mesh`], by [`Self::receiver_key`]) that failed: warned
+    /// about once, not retried every frame.
+    receiver_failures: std::collections::HashSet<String>,
     /// Uploads of [`MeshData`](crate::components::MeshData), keyed by the data's allocation. The
     /// held clone keeps that allocation alive, so its address cannot be reused by other data
     /// while the entry exists.
@@ -971,30 +971,29 @@ impl AssetManager {
     }
 
     /// The mesh `key` names with a second UV set laid out for a `width × height` lightmap
-    /// ([`crate::lightmap_uv::unwrap`] at the smaller side) — what an entity with a
-    /// [`LightmapReceiver`](crate::components::LightmapReceiver) draws when its file brings none, so
-    /// the lightmap baked for it has somewhere to be read. One upload per key and resolution; a source
-    /// that already has a second UV set is returned as it is. `None`, warned about once, for a key
-    /// that does not load or a layout that does not fit.
+    /// ([`crate::lightmap_uv::unwrap`] at the smaller side) on the mesh stretched by `scale` — what
+    /// an entity with a [`LightmapReceiver`](crate::components::LightmapReceiver) draws when its file
+    /// brings none, so the lightmap baked for it has somewhere to be read. One upload per key,
+    /// resolution and scale ([`receiver_key`](Self::receiver_key), the mesh's `source`); a source that
+    /// already has a second UV set is returned as it is. `None`, warned about once, for a key that
+    /// does not load or a layout that does not fit.
     pub fn receiver_mesh(
         &mut self,
         device: &wgpu::Device,
         key: &str,
         width: u32,
         height: u32,
+        scale: [f32; 3],
     ) -> Option<Mesh> {
         let resolution = width.min(height);
-        let cache_key = format!("{key}#lightmap_uv:{resolution}");
+        let cache_key = Self::receiver_key(key, resolution, scale);
         if let Some(mesh) = self.mesh_cache.get(&cache_key) {
             return Some(mesh.clone());
         }
-        if self
-            .receiver_failures
-            .contains(&(key.to_string(), resolution))
-        {
+        if self.receiver_failures.contains(&cache_key) {
             return None;
         }
-        let laid_out = Self::receiver_vertices(self.source_vertices(key), resolution);
+        let laid_out = Self::receiver_vertices(self.source_vertices(key), resolution, scale);
         match laid_out {
             Ok(vertices) => {
                 let mesh = Mesh::new_indexed(device, &vertices, Vec3::ZERO, cache_key.clone());
@@ -1003,28 +1002,71 @@ impl AssetManager {
             }
             Err(reason) => {
                 tracing::warn!(mesh_source = key, %reason, "[Lightmap] a receiver's mesh could not be given a second UV set; it is drawn without its lightmap");
-                self.receiver_failures.insert((key.to_string(), resolution));
+                self.receiver_failures.insert(cache_key);
                 None
             }
         }
     }
 
+    /// The name a receiver's laid-out mesh is cached and drawn under (its `Mesh::source`): the
+    /// source, the resolution, and the scale it was laid out at, rounded to a thousandth — so a
+    /// receiver whose scale changed is seen to need another.
+    #[must_use]
+    pub fn receiver_key(key: &str, resolution: u32, scale: [f32; 3]) -> String {
+        let s = Self::layout_scale(scale);
+        if s == [1.0; 3] {
+            format!("{key}#lightmap_uv:{resolution}")
+        } else {
+            format!(
+                "{key}#lightmap_uv:{resolution}@{:.3}x{:.3}x{:.3}",
+                s[0], s[1], s[2]
+            )
+        }
+    }
+
+    /// A scale fit to lay out at: its size on each axis, rounded to a thousandth; a flattened axis
+    /// (0, or not a number) is left unstretched.
+    fn layout_scale(scale: [f32; 3]) -> [f32; 3] {
+        scale.map(|s| {
+            let s = (s.abs() * 1000.0).round() / 1000.0;
+            if s.is_finite() && s > 0.0 {
+                s
+            } else {
+                1.0
+            }
+        })
+    }
+
     /// A receiver's vertices: the source's own second UV set if it has one, else one laid out at
-    /// `resolution`. The one rule [`Self::receiver_mesh`] uploads by and a bake reads by, so the UVs
-    /// drawn and the UVs baked are the same.
+    /// `resolution` on the mesh stretched by `scale` (the vertices themselves are not moved). The
+    /// one rule [`Self::receiver_mesh`] uploads by and a bake reads by, so the UVs drawn and the UVs
+    /// baked are the same.
     pub fn receiver_vertices(
         vertices: Option<Vec<Vertex>>,
         resolution: u32,
+        scale: [f32; 3],
     ) -> Result<Vec<Vertex>, String> {
         let mut vertices = vertices.ok_or_else(|| "the mesh source does not load".to_string())?;
         if vertices.iter().any(|v| v.lightmap_uv != [0.0, 0.0]) {
             return Ok(vertices);
         }
+        let s = Self::layout_scale(scale);
+        let mut stretched = vertices.clone();
+        for v in &mut stretched {
+            v.position = [
+                v.position[0] * s[0],
+                v.position[1] * s[1],
+                v.position[2] * s[2],
+            ];
+        }
         crate::lightmap_uv::unwrap(
-            &mut vertices,
+            &mut stretched,
             &crate::lightmap_uv::UnwrapSettings::default().with_resolution(resolution),
         )
         .map_err(|e| e.to_string())?;
+        for (v, laid) in vertices.iter_mut().zip(&stretched) {
+            v.lightmap_uv = laid.lightmap_uv;
+        }
         Ok(vertices)
     }
 
@@ -2358,5 +2400,60 @@ impl PrimitiveShape {
                 AssetManager::create_conical_frustum(device, bottom, top, height, segments)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod receiver_layout_tests {
+    use super::*;
+
+    /// A receiver's second UV set is laid out at its entity's scale: on a unit cube stretched into a
+    /// 40 × 1 × 40 floor, the top takes forty times the texels of a side, as their areas ask, and
+    /// keeps its square shape; unstretched, every face takes the same. The vertices are not moved.
+    #[test]
+    fn a_receiver_is_laid_out_at_its_entity_s_scale() {
+        let assets = AssetManager::new();
+        let area = |vertices: &[Vertex], normal: [f32; 3]| -> f32 {
+            vertices
+                .chunks(3)
+                .filter(|t| {
+                    let n = Vec3::from(t[1].position) - Vec3::from(t[0].position);
+                    let m = Vec3::from(t[2].position) - Vec3::from(t[0].position);
+                    n.cross(m).normalize().dot(Vec3::from(normal)) > 0.99
+                })
+                .map(|t| {
+                    let uv = |v: &Vertex| gizmo_math::Vec2::from(v.lightmap_uv);
+                    let (a, b, c) = (uv(&t[0]), uv(&t[1]), uv(&t[2]));
+                    ((b - a).perp_dot(c - a)).abs() * 0.5
+                })
+                .sum()
+        };
+        let source = assets
+            .source_vertices("standard_cube")
+            .expect("a primitive");
+        let floor = AssetManager::receiver_vertices(Some(source.clone()), 256, [40.0, 1.0, 40.0])
+            .expect("laid out");
+        let top = area(&floor, [0.0, 1.0, 0.0]);
+        let side = area(&floor, [1.0, 0.0, 0.0]);
+        assert!(
+            (top / side - 40.0).abs() < 2.0,
+            "the top's share against a side's: {:.2} (40 by their areas)",
+            top / side
+        );
+        let plain = AssetManager::receiver_vertices(Some(source.clone()), 256, [1.0; 3]).unwrap();
+        let ratio = area(&plain, [0.0, 1.0, 0.0]) / area(&plain, [1.0, 0.0, 0.0]);
+        assert!((ratio - 1.0).abs() < 0.05, "unstretched: {ratio:.2}");
+        assert!(
+            floor
+                .iter()
+                .zip(&source)
+                .all(|(a, b)| a.position == b.position),
+            "the layout moved the vertices"
+        );
+        assert_ne!(
+            AssetManager::receiver_key("standard_cube", 256, [40.0, 1.0, 40.0]),
+            AssetManager::receiver_key("standard_cube", 256, [1.0; 3]),
+            "two layouts, one name"
+        );
     }
 }

@@ -112,6 +112,8 @@ pub fn bake_lightmaps(
     dir: impl AsRef<Path>,
 ) -> Result<Vec<BakedReceiver>, BakeWorldError> {
     let dir = dir.as_ref();
+    // What the receivers are laid out at: their size in the world, now.
+    crate::systems::sync_lightmap_layout_scales(world);
     let mut receivers = Vec::new();
     let mut unwrapped: Vec<(Entity, MeshData)> = Vec::new();
     {
@@ -151,12 +153,18 @@ pub fn bake_lightmaps(
                 (None, None) => (Vec3::splat(0.8), Vec3::ZERO),
             };
             let mut baked = BakeMesh::from_mesh(&mesh, at);
-            if receiving.get(entity).is_some()
-                && mesh.cpu_lightmap.is_none()
-                && sources.get(entity).is_some()
-                && mesh_data.get(entity).is_none()
-            {
-                return Err(BakeWorldError::NotLoaded { entity });
+            // Not laid out yet, or laid out at another size than the receiver's now (scaled since):
+            // the loader lays it out again on the next frame.
+            if let (Some(r), Some(src)) = (receiving.get(entity), sources.get(entity)) {
+                let wanted = gizmo_renderer::asset::AssetManager::receiver_key(
+                    &src.0,
+                    r.width.min(r.height),
+                    r.layout_scale,
+                );
+                let stale = mesh.source.contains("#lightmap_uv:") && mesh.source != wanted;
+                if mesh_data.get(entity).is_none() && (mesh.cpu_lightmap.is_none() || stale) {
+                    return Err(BakeWorldError::NotLoaded { entity });
+                }
             }
             if let Some(r) = receiving.get(entity) {
                 // Made in code with no second UV set: laid out here, baked onto, and given back to
@@ -628,7 +636,56 @@ mod tests {
             lit > 32 * 32 / 4,
             "the plane's chart is not lit: {lit} texels"
         );
+
+        // Stretched since: its layout is the old size's, so the bake waits for the loader to lay it
+        // out at the new one, and then reads that.
+        world
+            .query_mut::<&mut Transform>()
+            .get_mut(ground)
+            .unwrap()
+            .scale = Vec3::new(3.0, 1.0, 1.0);
+        assert_eq!(
+            bake_lightmaps(&mut world, bake(), &dir).unwrap_err(),
+            BakeWorldError::NotLoaded { entity: ground },
+            "laid out at its old size"
+        );
+        gizmo_renderer::asset_loading::run_asset_loading_system(
+            &mut world,
+            &gpu.device,
+            &queue,
+            &layout,
+            &mut assets,
+        );
+        assert_eq!(
+            world
+                .get::<gizmo_renderer::components::Mesh>(ground)
+                .unwrap()
+                .source,
+            AssetManager::receiver_key("plane_8", 32, [3.0, 1.0, 1.0])
+        );
+        bake_lightmaps(&mut world, bake(), &dir).expect("laid out at its new size");
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A receiver's layout scale is its size in the world: its own scale times its parents'.
+    #[test]
+    fn a_receiver_is_given_its_world_scale_to_be_laid_out_at() {
+        let mut world = World::new();
+        let parent = world.spawn_bundle((Transform::new(Vec3::ZERO).with_scale(Vec3::splat(2.0)),));
+        let floor = world.spawn_bundle((
+            Transform::new(Vec3::Y).with_scale(Vec3::new(20.0, 0.5, -20.0)),
+            LightmapReceiver::new(64, 64),
+        ));
+        world.add_component(floor, gizmo_core::component::Parent(parent));
+        let loose = world.spawn_bundle((LightmapReceiver::new(16, 16),));
+        crate::systems::sync_lightmap_layout_scales(&mut world);
+        let at = |e: Entity| world.get::<LightmapReceiver>(e).unwrap().layout_scale;
+        let s = at(floor);
+        assert!(
+            (s[0] - 40.0).abs() < 1e-3 && (s[1] - 1.0).abs() < 1e-3 && (s[2] - 40.0).abs() < 1e-3,
+            "{s:?}"
+        );
+        assert_eq!(at(loose), [1.0; 3], "no transform: unstretched");
     }
 
     /// A receiver whose mesh has no second UV set stops the bake with the error that says so.

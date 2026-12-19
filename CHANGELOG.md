@@ -79,6 +79,18 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A stretched box's lightmap goes where its faces are big.** A receiver's second UV set was laid
+  out on the source mesh alone, so a `standard_cube` scaled into a 40 × 1 × 40 floor gave its six
+  faces equal squares: the top, the face anyone sees, got a ninth of its map, stretched forty to one,
+  beside its 1 m sides (Fenerci, phase 6). `LightmapReceiver` now carries `layout_scale`, written
+  from the entity's world scale by `sync_lightmap_layout_scales` (with the frame's clocks, and first
+  thing in `bake_lightmaps`); the loader lays the mesh out at that scale and again when it changes,
+  and a bake waits (`NotLoaded`) for a layout made at another size. The mesh's vertices are not
+  touched. `AssetManager::receiver_mesh` and `receiver_vertices` take the scale, and
+  `LightmapReceiver` is no longer `Eq` (it holds floats). Tests:
+  `a_receiver_is_laid_out_at_its_entity_s_scale`,
+  `a_receiver_is_given_its_world_scale_to_be_laid_out_at`, and
+  `a_receiver_from_a_mesh_source_bakes_after_the_loader_lays_it_out` (now also rescaled).
 - **A hitbox with no fighter reports its hits.** `hit_detection_system` skipped every `Hitbox` not
   under a `FighterController`, though its docs said a trap or a projectile drove its own flag: a
   thrown stone, a spike trap, a swing an action game times by its animation never reported a
