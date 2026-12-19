@@ -531,7 +531,11 @@ struct BroughtOver {
     /// Each trigger carried by a body, and that body: the trigger's own body is not something that
     /// enters it (`forget_owners_in_triggers`).
     trigger_owners: Vec<(u32, u32)>,
+    /// Characters with a body: their index in `bodies`, and the `Velocity` their controller wrote,
+    /// which the write-back leaves as it is (`character_body`).
+    characters: Vec<(usize, Velocity)>,
 }
+
 
 /// Counts the `RigidBody`s without a `Collider`, which are not simulated, and warns when the count
 /// grows.
@@ -611,6 +615,7 @@ fn gather_bodies(
     let trans_query = world.query::<&Transform>();
     let col_query = world.query::<&Collider>();
     let target_query = world.query::<&crate::components::KinematicTarget>();
+    let characters = world.query::<&gizmo_physics_core::components::CharacterController>();
     let query = world.query_filtered::<(
         Entity,
         &RigidBody,
@@ -712,6 +717,21 @@ fn gather_bodies(
             vel.linear = linear;
             vel.angular = angular;
             brought.targets.push((brought.bodies.len(), target));
+        } else if rb.is_kinematic() && characters.get(id).is_some() {
+            // **A character with a body** (`CharacterController` + a kinematic `RigidBody`): its
+            // controller has moved it this step and owns its `Velocity` — gravity builds up in
+            // it, a jump is written to it. The body stands where the controller put it, with no
+            // velocity of its own: what a character does to a body it walks into is its
+            // `push_force`, which a crate's mass and friction answer, and a kinematic capsule
+            // arriving at walking speed answers to neither (measured: a 10 kg crate knocked to
+            // 3.9 m/s by a 3 m/s walk, a 500 kg one moved as easily). The controller's
+            // `Velocity` is written back as it left it. Until 2026-12-20 this was the
+            // pose-driven path below, by accident: on the body's first step, with no last pose,
+            // it was moved again by the controller's velocity (a falling character fell twice
+            // that step), and the velocity of each move was written over the controller's.
+            brought.characters.push((brought.bodies.len(), vel));
+            vel.linear = gizmo_math::Vec3::ZERO;
+            vel.angular = gizmo_math::Vec3::ZERO;
         } else if rb.is_kinematic() {
             // **A kinematic body moved outside the step** — its `Transform` written by an
             // animation, a script, the game — is carried there from where the last step left
@@ -854,7 +874,8 @@ fn gather_still_bodies(
 ///
 /// Two kinds of bare collider are not static geometry and stay out: one under a body is a part of
 /// that body's compound (`body_collider`), and one with a `Velocity` is moved by something else —
-/// a character controller. A collider under a parent that is no body (a group in the editor) is
+/// a character controller (which is in this world when it has a kinematic `RigidBody`: see
+/// `gather_bodies`). A collider under a parent that is no body (a group in the editor) is
 /// placed at its world pose, since its `Transform` is local; it is brought over every step, as a
 /// body with children is, because what moves it is written on its ancestors.
 ///
@@ -1076,6 +1097,10 @@ fn read_back(physics_world: &mut PhysicsWorld, brought: &mut BroughtOver) {
             physics_world.transforms[row].position = target.position;
             physics_world.transforms[row].rotation = target.rotation;
         }
+    }
+    // A character's `Velocity` is its controller's: written back as the controller left it.
+    for (idx, velocity) in std::mem::take(&mut brought.characters) {
+        brought.bodies[idx].3 = velocity;
     }
 }
 

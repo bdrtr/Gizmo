@@ -107,6 +107,22 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A character can be in the physics world: `CharacterController` + a kinematic `RigidBody`.**
+  A character was a collider the rigid-body world left out, so a thrown stone flew through a guard
+  and no world query saw a character (Fenerci, phase 4). Giving it `RigidBody::new_kinematic()`
+  almost worked, by accident, through the path for a kinematic body moved by hand: on its first
+  step the body was moved again by the controller's velocity (a falling character fell twice that
+  step), the velocity of each move was written over the controller's own, and the capsule arriving
+  at walking speed knocked a 10 kg crate to 3.9 m/s and a 500 kg one as easily, past `push_force`.
+  The step now knows a character's body: it stands where the controller put it, with no velocity
+  of its own for contacts, and the controller's `Velocity` is written back untouched. A character
+  with a body moves bit for bit as one without, pushes crates as one without, stops a ball, and is
+  hit by queries unless they exclude it. Tests (`tests/character_body.rs`):
+  `a_character_with_a_body_moves_as_one_without`,
+  `a_character_with_a_body_pushes_crates_as_one_without`,
+  `a_ball_bounces_off_a_character_with_a_body`,
+  `queries_see_a_character_with_a_body_unless_told_not_to`,
+  `a_teleported_character_does_not_launch_what_it_lands_on`.
 - **A sound placed in the world plays without the game calling anything.** `audio_spatial_system`
   was opt-in, so an `AudioSource` a `SimpleApp` game added stayed silent until the game called it
   itself every frame (Fenerci's fires). It now runs with a game's frame — `RenderWorld::prepare`

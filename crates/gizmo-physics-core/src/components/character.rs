@@ -12,6 +12,17 @@ use serde::{Deserialize, Serialize};
 /// the step — `speed` and `jump_buffer_time` are values the game reads and acts on (see their
 /// own docs), which is why changing them alone appears to do nothing.
 ///
+/// **In the physics world or not.** With a collider and a `Velocity` alone, a character is not in
+/// the rigid-body world: a thrown ball flies through it and the world's queries (`raycast`,
+/// `cast_shape`, `overlap_shape`) do not see it — it only meets things through its own step. Give
+/// it a **kinematic** `RigidBody` (`RigidBody::new_kinematic()`) and it is there: bodies stop
+/// against it and bounce off, queries hit it. It moves exactly as it did without one — the body
+/// stands where this controller puts it each step, and this controller's `Velocity` stays its own.
+/// The body has no velocity of its own for contacts: what a character does to a body it walks into
+/// is still `push_force`. Its own queries must then leave it out (a camera sweep from its head, a
+/// ray from its eyes): `QueryFilter::excluding` its handle, or put characters on a layer and mask
+/// it off.
+///
 /// Six fields are `#[serde(skip)]` (`is_grounded`, `coyote_timer`, `jump_buffer_timer`,
 /// `drop_through_timer`, `is_submerged`, `triggers`), so a scene reload restores a character
 /// with no coyote grace, no buffered jump or drop, neither grounded nor submerged and inside no
