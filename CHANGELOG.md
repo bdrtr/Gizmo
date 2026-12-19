@@ -50,6 +50,15 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`SaveData`: a value kept with the version of its shape.** `get` reads a struct whose fields
+  changed as `None`, the same as no save, and the next write buries what a player had; a game
+  wrote its own `version` key to tell the two apart (Fenerci). `set_versioned(key, version,
+  value)` keeps `{"version": n, "value": …}`; `get_versioned` answers `Versioned::Current`,
+  `Other { version, raw }` (another release's, as stored and still in the save; a plain `set`
+  value is version 0), `Missing` or `Unreadable`; `migrate(key, version, convert)` converts a
+  version the game knows and keeps it at the new one, and leaves one it does not know untouched.
+  `version_of(key)`; `save::Value` is `serde_json::Value`. Tests:
+  `a_versioned_value_tells_its_release`, `migrate_converts_what_it_knows_and_leaves_the_rest`.
 - **`synth::{Noise, LowPass, seamless_loop, mix}`: the parts a longer sound is built from.**
   `Blip` makes a one-shot; a wind, a fire or a hum made sample by sample needed a seeded noise, a
   filter, a loop that turns without a click and a way to lay sounds over each other, and a game

@@ -23,6 +23,27 @@
 //!   renamed to `save.json.bad` (then `.bad.1`, …) and the game starts empty, so the next save
 //!   does not destroy a player's progress that someone could still recover.
 //! - Values are anything `serde` can write: numbers, strings, `Vec`s, your own structs.
+//!
+//! **A shape that changes between releases** is kept with its version
+//! ([`set_versioned`](crate::save::SaveData::set_versioned)): reading it back
+//! ([`get_versioned`](crate::save::SaveData::get_versioned)) tells a value of this version from one written by
+//! another release — handed over as it is, to convert ([`migrate`](crate::save::SaveData::migrate)) or to leave
+//! alone — where [`get`](crate::save::SaveData::get) would read a struct whose fields changed as `None`, the
+//! same as no save at all, and the next write would bury it.
+//!
+//! ```
+//! use gizmo_app::save::{SaveData, Versioned};
+//!
+//! let mut save = SaveData::in_memory();
+//! save.set_versioned("progress", 1, &[true, false]).unwrap();
+//! // This release keeps progress as a count.
+//! let lit: Option<u32> = save.migrate("progress", 2, |from, old| match from {
+//!     1 => Some(old.as_array()?.iter().filter(|b| b.as_bool() == Some(true)).count() as u32),
+//!     _ => None,
+//! });
+//! assert_eq!(lit, Some(1));
+//! assert!(matches!(save.get_versioned::<u32>("progress", 2), Versioned::Current(1)));
+//! ```
 
 use std::collections::BTreeMap;
 #[cfg(not(target_arch = "wasm32"))]
@@ -61,6 +82,36 @@ enum Location {
     #[cfg(target_arch = "wasm32")]
     Browser(String),
     Memory,
+}
+
+/// The JSON a saved value is kept as — what [`Versioned::Other`] hands over to convert.
+pub use serde_json::Value;
+
+/// What a versioned key holds — [`SaveData::get_versioned`].
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum Versioned<T> {
+    /// Nothing under the key.
+    Missing,
+    /// A value written at the version asked for.
+    Current(T),
+    /// A value written at another version — an older release's, or a newer one's — as it was
+    /// stored. Still in the save: it is replaced only when the game writes the key again. One
+    /// stored with plain [`SaveData::set`] counts as version 0.
+    Other {
+        /// The version it was written at.
+        version: u32,
+        /// The value as stored.
+        raw: Value,
+    },
+    /// Written at the version asked for, and not the type asked for: edited by hand, or two
+    /// shapes released under one version number.
+    Unreadable {
+        /// The value as stored.
+        raw: Value,
+        /// Why it did not read.
+        error: String,
+    },
 }
 
 /// A game's saved values — see the [module docs](self).
@@ -180,6 +231,80 @@ impl SaveData {
         Ok(())
     }
 
+    /// Stores `value` under `key` with the `version` of its shape — bump it when the type's
+    /// fields change, and [`get_versioned`](Self::get_versioned) will tell the old saves from the
+    /// new. Kept as `{"version": n, "value": …}`.
+    ///
+    /// # Errors
+    ///
+    /// [`SaveError::Value`] when `value` cannot be written as JSON.
+    pub fn set_versioned<T: Serialize + ?Sized>(
+        &mut self,
+        key: &str,
+        version: u32,
+        value: &T,
+    ) -> Result<(), SaveError> {
+        let value = serde_json::to_value(value).map_err(|e| SaveError::Value(e.to_string()))?;
+        let mut stamped = serde_json::Map::new();
+        stamped.insert("version".into(), version.into());
+        stamped.insert("value".into(), value);
+        self.values.insert(key.to_string(), Value::Object(stamped));
+        Ok(())
+    }
+
+    /// The version the value under `key` was written at: 0 for one stored with plain
+    /// [`set`](Self::set), `None` when there is nothing.
+    #[must_use]
+    pub fn version_of(&self, key: &str) -> Option<u32> {
+        self.values.get(key).map(|v| unstamp(v).0)
+    }
+
+    /// What `key` holds, for a game that reads `version` of it: its value, another version's
+    /// (as stored, and left in the save), nothing, or something that does not read — see
+    /// [`Versioned`].
+    #[must_use]
+    pub fn get_versioned<T: DeserializeOwned>(&self, key: &str, version: u32) -> Versioned<T> {
+        let Some(stored) = self.values.get(key) else {
+            return Versioned::Missing;
+        };
+        let (found, raw) = unstamp(stored);
+        if found != version {
+            return Versioned::Other {
+                version: found,
+                raw: raw.clone(),
+            };
+        }
+        match serde_json::from_value(raw.clone()) {
+            Ok(value) => Versioned::Current(value),
+            Err(e) => Versioned::Unreadable {
+                raw: raw.clone(),
+                error: e.to_string(),
+            },
+        }
+    }
+
+    /// The value under `key` at `version`, converting one written at another: `convert` is given
+    /// that version and the value as stored, and what it returns is kept at `version` (in memory
+    /// until [`save`](Self::save)). When `convert` returns `None` — a version it does not know, a
+    /// newer release's — nothing is changed and this is `None`, as it is for a missing or
+    /// unreadable value: a save this release cannot read is never thrown away by reading it.
+    pub fn migrate<T: Serialize + DeserializeOwned>(
+        &mut self,
+        key: &str,
+        version: u32,
+        convert: impl FnOnce(u32, &Value) -> Option<T>,
+    ) -> Option<T> {
+        match self.get_versioned::<T>(key, version) {
+            Versioned::Current(value) => Some(value),
+            Versioned::Other { version: from, raw } => {
+                let value = convert(from, &raw)?;
+                self.set_versioned(key, version, &value).ok()?;
+                Some(value)
+            }
+            Versioned::Missing | Versioned::Unreadable { .. } => None,
+        }
+    }
+
     /// Removes `key`; whether it was there.
     pub fn remove(&mut self, key: &str) -> bool {
         self.values.remove(key).is_some()
@@ -234,6 +359,24 @@ impl SaveData {
             Location::Memory => None,
         }
     }
+}
+
+/// A stored value's version and the value itself: `{"version": n, "value": v}` as
+/// [`SaveData::set_versioned`] writes it, anything else as version 0 of itself.
+fn unstamp(stored: &Value) -> (u32, &Value) {
+    if let Some(map) = stored.as_object() {
+        if map.len() == 2 {
+            if let (Some(version), Some(value)) = (
+                map.get("version")
+                    .and_then(Value::as_u64)
+                    .and_then(|v| u32::try_from(v).ok()),
+                map.get("value"),
+            ) {
+                return (version, value);
+            }
+        }
+    }
+    (0, stored)
 }
 
 /// Renames an unreadable save out of the way — `save.json.bad`, or `.bad.1`, `.bad.2`, … if
@@ -370,5 +513,90 @@ mod tests {
         assert_eq!(segment("../../etc"), "______etc");
         assert_eq!(segment("My Game!"), "My_Game_");
         assert_eq!(segment(""), "game");
+    }
+
+    /// A versioned value comes back as this version's, survives a reopen, and one written at
+    /// another version is handed over as stored and stays in the file; a plain value is version 0.
+    #[test]
+    fn a_versioned_value_tells_its_release() {
+        let dir = std::env::temp_dir().join(format!("gizmo-save-versioned-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("save.json");
+        let mut save = SaveData::at(&path);
+        assert_eq!(save.get_versioned::<u32>("progress", 2), Versioned::Missing);
+        save.set_versioned("progress", 2, &7u32).unwrap();
+        save.set("old", &3u32).unwrap();
+        save.save().unwrap();
+
+        let save = SaveData::at(&path);
+        assert_eq!(
+            save.get_versioned::<u32>("progress", 2),
+            Versioned::Current(7)
+        );
+        assert_eq!(save.version_of("progress"), Some(2));
+        // Read by a release at another version: handed over, not lost.
+        let seen = save.get_versioned::<String>("progress", 3);
+        assert_eq!(
+            seen,
+            Versioned::Other {
+                version: 2,
+                raw: Value::from(7)
+            }
+        );
+        assert!(save.contains("progress"));
+        assert_eq!(
+            save.get_versioned::<u32>("old", 1),
+            Versioned::Other {
+                version: 0,
+                raw: Value::from(3)
+            },
+            "a plain value is version 0"
+        );
+        assert_eq!(save.get_versioned::<u32>("old", 0), Versioned::Current(3));
+        // This version's number, another type.
+        assert!(matches!(
+            save.get_versioned::<String>("progress", 2),
+            Versioned::Unreadable { .. }
+        ));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// `migrate` converts a value of a version it knows and keeps it at the new one; a version it
+    /// does not know is left exactly as it was.
+    #[test]
+    fn migrate_converts_what_it_knows_and_leaves_the_rest() {
+        let mut save = SaveData::in_memory();
+        save.set_versioned("progress", 1, &[true, true, false])
+            .unwrap();
+        let count = |from: u32, old: &Value| match from {
+            1 => Some(
+                old.as_array()?
+                    .iter()
+                    .filter(|b| b.as_bool() == Some(true))
+                    .count() as u32,
+            ),
+            _ => None,
+        };
+        assert_eq!(save.migrate("progress", 2, count), Some(2));
+        assert_eq!(
+            save.get_versioned::<u32>("progress", 2),
+            Versioned::Current(2)
+        );
+        // Already this version: read, the converter not asked.
+        assert_eq!(
+            save.migrate("progress", 2, |_, _| -> Option<u32> { unreachable!() }),
+            Some(2)
+        );
+
+        // A newer release's save: not converted, not touched.
+        save.set_versioned("progress", 9, &"from the future")
+            .unwrap();
+        assert_eq!(save.migrate("progress", 2, count), None);
+        assert_eq!(save.version_of("progress"), Some(9));
+        assert_eq!(
+            save.get::<Value>("progress").unwrap()["value"],
+            "from the future"
+        );
+        assert_eq!(save.migrate::<u32>("nothing", 2, |_, _| Some(1)), None);
     }
 }
