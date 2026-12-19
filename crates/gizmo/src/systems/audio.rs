@@ -1,4 +1,4 @@
-use gizmo_audio::{AudioManager, AudioSource};
+use gizmo_audio::{AudioListener, AudioManager, AudioSource};
 use gizmo_core::Entity;
 use gizmo_core::World;
 use gizmo_math::Vec3;
@@ -75,24 +75,49 @@ impl Listener {
 /// drawn from its first camera and its sound heard at the origin, and a camera drawing into a
 /// texture (`CameraTarget`) can be marked `primary` and found first — a security monitor hearing
 /// for the player.
+///
+/// # An `AudioListener` moves them
+///
+/// An entity with an [`AudioListener`] — a third-person game's character — is where the ears are
+/// and how fast they move; they stay turned as the camera is, so the screen's right is still the
+/// right ear. Until 2026-12-20 the ears were always the camera's: in a third-person game the
+/// character stood at a fire and heard it from where the camera hung, five metres back (Fenerci).
 pub fn listener(world: &World) -> Listener {
     let mut listener = Listener::default();
-    let Some(camera) = gizmo_renderer::components::active_camera(world) else {
-        return listener;
-    };
     // Where the camera is and how it is turned through its parents, this frame — a camera on a
     // car's child hears from the car.
-    let matrix = world
-        .query::<&gizmo_renderer::Camera>()
-        .get(camera)
-        .and_then(|_| crate::systems::transform::world_matrix(world, camera));
-    if let Some(matrix) = matrix {
+    let camera = gizmo_renderer::components::active_camera(world).and_then(|camera| {
+        world
+            .query::<&gizmo_renderer::Camera>()
+            .get(camera)
+            .and_then(|_| crate::systems::transform::world_matrix(world, camera))
+            .map(|matrix| (camera, matrix))
+    });
+    if let Some((camera, matrix)) = camera {
         let (_, rotation, at) = matrix.to_scale_rotation_translation();
         listener.position = at;
         listener.right = gizmo_renderer::Camera::right(rotation);
         if let Some(v) = world.query::<&Velocity>().get(camera) {
             listener.velocity = v.linear;
         }
+    }
+    let ears = world
+        .query::<(Entity, &AudioListener)>()
+        .iter()
+        .map(|(entity, _)| entity)
+        .min_by_key(|entity| entity.id());
+    if let Some((entity, matrix)) = ears
+        .and_then(|e| crate::systems::transform::world_matrix(world, e).map(|matrix| (e, matrix)))
+    {
+        let (_, rotation, at) = matrix.to_scale_rotation_translation();
+        listener.position = at;
+        if camera.is_none() {
+            listener.right = rotation * Vec3::X;
+        }
+        listener.velocity = world
+            .query::<&Velocity>()
+            .get(entity)
+            .map_or(Vec3::ZERO, |v| v.linear);
     }
     listener
 }
@@ -324,6 +349,56 @@ mod tests {
                 "yaw {yaw:.2}: a sound on the right was nearer the LEFT ear"
             );
         }
+    }
+
+    /// A third-person camera hangs behind the character: with an `AudioListener` on the
+    /// character, the ears are at the character, still turned as the camera is — a sound on the
+    /// screen's right in the right ear — and with no camera, turned as the character is.
+    #[test]
+    fn an_audio_listener_puts_the_ears_on_its_entity() {
+        use gizmo_renderer::Camera;
+        let mut world = World::new();
+        let camera = world.spawn();
+        world.add_component(camera, Camera::new(1.0, 0.1, 1000.0, true));
+        world.add_component(
+            camera,
+            Transform::new(Vec3::new(0.0, 3.0, 5.0))
+                .with_rotation(Camera::rotation_from(0.0, -0.3)),
+        );
+        let hero = world.spawn();
+        world.add_component(hero, Transform::new(Vec3::new(0.0, 1.6, 0.0)));
+        world.add_component(hero, Velocity::new(Vec3::new(2.0, 0.0, 0.0)));
+        assert_eq!(
+            listener(&world).position,
+            Vec3::new(0.0, 3.0, 5.0),
+            "the camera's, without one"
+        );
+
+        world.add_component(hero, AudioListener);
+        let heard = listener(&world);
+        assert_eq!(heard.position, Vec3::new(0.0, 1.6, 0.0));
+        assert_eq!(heard.velocity, Vec3::new(2.0, 0.0, 0.0));
+        assert!(
+            heard.right.dot(Camera::right_from(0.0)) > 0.999,
+            "turned as the camera is"
+        );
+
+        world.despawn(camera);
+        world.add_component(
+            hero,
+            Transform::new(Vec3::new(0.0, 1.6, 0.0)).with_rotation(
+                gizmo_math::Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),
+            ),
+        );
+        let alone = listener(&world);
+        assert!(
+            alone
+                .right
+                .distance(gizmo_math::Quat::from_rotation_y(std::f32::consts::FRAC_PI_2) * Vec3::X)
+                < 1e-5,
+            "with no camera, turned as the character is: {:?}",
+            alone.right
+        );
     }
 
     // Regression: a finished one-shot 3D sound used to auto-restart every frame because the

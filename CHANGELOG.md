@@ -50,6 +50,12 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`AudioListener`: the ears on an entity.** The spatial mix heard from the camera alone, so a
+  third-person game heard a fire beside its hero as if from the camera five metres behind (Fenerci:
+  5.1 m from the ears, 0.9 m with the component on the hero). `gizmo::systems::audio::listener`
+  now puts the ears on the first entity carrying `AudioListener`, with its velocity for Doppler;
+  the camera still turns them, so left and right stay the screen's. Saved in scenes. Test:
+  `an_audio_listener_puts_the_ears_on_its_entity`.
 - **`Locale::untranslated(language)`: the keys a table lacks.** A key only another table had fell
   back silently, and `Locale::missing` never listed it, since the lookup found it: a game's
   Turkish players read English and nothing said so (Fenerci). It lists the keys some other table

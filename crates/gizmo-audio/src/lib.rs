@@ -1778,6 +1778,20 @@ mod tests {
 
 gizmo_core::impl_component!(AudioSource);
 
+/// Where the game hears from, when that is not the camera: the spatial system puts the ears at
+/// this entity, and keeps them turned as the camera is turned, so a sound on the right of the screen
+/// is still in the right ear.
+///
+/// A third-person camera stands metres behind the character: heard from there, a fire at the
+/// character's feet is as far away as the camera is, and a guard's footsteps behind the character
+/// sound in front of the camera's ears. Put this on the character (or on a child at its head) and
+/// the distance is measured from it. With no camera at all the ears turn as this entity does. One
+/// listener: if several entities carry it, the one spawned first is heard from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub struct AudioListener;
+
+gizmo_core::impl_component!(AudioListener);
+
 pub mod host;
 
 #[cfg(test)]

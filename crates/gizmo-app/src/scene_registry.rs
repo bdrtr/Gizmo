@@ -238,6 +238,10 @@ pub fn full_scene_registry() -> SceneRegistry {
     if let Err(e) = reg.register_serializable::<gizmo_audio::AudioSource>("AudioSource") {
         tracing::warn!(error = ?e, "[Scene] AudioSource registration failed");
     }
+    #[cfg(feature = "audio")]
+    if let Err(e) = reg.register_serializable::<gizmo_audio::AudioListener>("AudioListener") {
+        tracing::warn!(error = ?e, "[Scene] AudioListener registration failed");
+    }
 
     // The editor has drawn a full `NavAgent` section — max speed, steering force, arrival radius,
     // live state — for as long as the component has existed, and a scene could not keep one: not
