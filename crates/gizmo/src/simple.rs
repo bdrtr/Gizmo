@@ -1236,6 +1236,9 @@ impl HeadlessFrames {
         // What the draw path advances once a frame and game logic waits on: tweens, typewriters,
         // the screen fade (`zindan` takes the stairs when its fade has gone dark).
         crate::systems::render::advance_frame_clocks(&mut self.world);
+        // The game's sounds, as `RenderWorld::prepare` runs them in a window.
+        #[cfg(all(feature = "audio", feature = "physics"))]
+        crate::systems::audio::game_audio_frame(&mut self.world);
         // And the frame's debug lines end, as `prepare_frame` ends them before a draw: a line drawn
         // every frame is one line, not one more per frame for the whole run.
         crate::systems::render::end_debug_line_frame(&mut self.world);
@@ -1784,6 +1787,34 @@ mod gpu_frames_tests {
             "the cube is red: {middle:?}"
         );
         assert_ne!(middle, corner, "the cube is not the background");
+    }
+
+    /// **A game's sounds go with its drawn frame**: the stage a `SimpleApp` window draws with
+    /// (`RenderWorld`) starts a sound the game placed in the world, the game calling nothing.
+    #[cfg(feature = "audio")]
+    #[test]
+    fn a_drawn_frame_plays_the_sounds_placed_in_the_world() {
+        use crate::audio::{AudioManager, AudioSource};
+        let _gpu = crate::test_gpu::gpu_lock();
+        let Ok(mut run) = GpuFrames::new(32, 32, |scene, state| {
+            scene.spawn_camera(state, Vec3::new(0.0, 1.5, 5.0), Vec3::ZERO);
+            let (mut audio, _mix) = AudioManager::offline(2, 44_100);
+            audio.load_samples("hum", &[0.5; 4410], 44_100);
+            scene.world.insert_resource(audio);
+            scene.world.spawn_bundle((
+                Transform::new(Vec3::ZERO),
+                AudioSource::new("hum").with_loop(true),
+            ));
+        }) else {
+            return;
+        };
+        run.frame(1.0 / 60.0, |_, _, _, _| {});
+        let started = run
+            .world
+            .query::<&AudioSource>()
+            .iter()
+            .all(|s| s.has_played && s._internal_sink_id.is_some());
+        assert!(started, "the source was not started by the drawn frame");
     }
 
     /// **A renderer goes on to another scene as a new one would begin it**: after another scene, at

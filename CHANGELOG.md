@@ -99,6 +99,14 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A sound placed in the world plays without the game calling anything.** `audio_spatial_system`
+  was opt-in, so an `AudioSource` a `SimpleApp` game added stayed silent until the game called it
+  itself every frame (Fenerci's fires). It now runs with a game's frame — `RenderWorld::prepare`
+  (a `SimpleApp` window, `GpuFrames`) and `HeadlessFrames::frame`, through `game_audio_frame` —
+  wherever the world has an `AudioManager`. Not with the editor's frame: a stopped editor keeps its
+  manager and would play the edited scene's ambience. Calling it again in a frame changes nothing.
+  Tests: `a_sound_placed_in_the_world_plays_without_the_game_calling_anything`,
+  `a_drawn_frame_plays_the_sounds_placed_in_the_world`.
 - **A stretched box's lightmap goes where its faces are big.** A receiver's second UV set was laid
   out on the source mesh alone, so a `standard_cube` scaled into a 40 × 1 × 40 floor gave its six
   faces equal squares: the top, the face anyone sees, got a ninth of its map, stretched forty to one,

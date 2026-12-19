@@ -150,11 +150,26 @@ pub fn audio_frame(world: &mut World, dt: f32) {
 /// 2. Applies distance-based sound attenuation (Distance Attenuation).
 /// 3. Computes the Doppler Effect (Pitch Shift) taking velocities (`Velocity`) into account.
 ///
-/// **Opt-in:** `DefaultPlugins` does not register this automatically — running it requires an
-/// `AudioManager` resource + an audio output device; not every game wants spatial audio. To use
-/// it, add it to your game's schedule by hand, e.g.
-/// `schedule.add_system(Phase::Update, audio_spatial_system)`.
+/// **Runs with a game's frame** ([`game_audio_frame`]: a `SimpleApp` window, a
+/// [`HeadlessFrames`](crate::simple::HeadlessFrames) or [`GpuFrames`](crate::simple::GpuFrames) run,
+/// and [`PlayLoop::step`](crate::systems::PlayLoop::step)) wherever the world has an
+/// `AudioManager`; with none it does nothing. Not with the editor's frame: a stopped editor keeps its
+/// manager, and would play the edited scene's ambience. Until 2026-12-20 it was opt-in, and an
+/// `AudioSource` a `SimpleApp` game added made no sound until the game called this itself
+/// (Fenerci). Calling it again in the same frame changes nothing: a source starts once, and its
+/// place and pitch are written again with the same values.
 pub fn audio_spatial_system(world: &mut World, _dt: f32) {
+    spatial(world);
+}
+
+/// A game's sounds for this frame — [`audio_spatial_system`] — as a `SimpleApp` window, a
+/// [`HeadlessFrames`](crate::simple::HeadlessFrames) run and a
+/// [`GpuFrames`](crate::simple::GpuFrames) run each call it once a frame, after the game's update.
+pub fn game_audio_frame(world: &mut World) {
+    spatial(world);
+}
+
+fn spatial(world: &mut World) {
     let audio_opt = world.get_resource_mut::<AudioManager>();
     let mut audio = match audio_opt {
         Some(m) => m,
@@ -602,5 +617,30 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         assert!(silent, "the sound was still playing a second after ⏹");
+    }
+
+    /// A sound placed in the world plays with the frame: the game only adds the `AudioSource` and
+    /// the `AudioManager`, and calls nothing — headless here, as in a window.
+    #[test]
+    fn a_sound_placed_in_the_world_plays_without_the_game_calling_anything() {
+        let (mut audio, mut mix) = AudioManager::offline(2, 44_100);
+        let hum: Vec<f32> = (0..44_100).map(|i| (i as f32 * 0.05).sin() * 0.5).collect();
+        audio.load_samples("hum", &hum, 44_100);
+        let mut world = World::new();
+        world.insert_resource(audio);
+        let source = world.spawn_bundle((
+            Transform::new(Vec3::new(1.0, 0.0, 0.0)),
+            AudioSource::new("hum").with_loop(true),
+        ));
+        let mut run = crate::simple::HeadlessFrames::new(world);
+        run.frame(1.0 / 60.0, |_, _, _, _| {});
+        let started = run
+            .world
+            .get::<AudioSource>(source)
+            .is_some_and(|s| s.has_played && s._internal_sink_id.is_some());
+        assert!(started, "the source was not started");
+        run.frame(1.0 / 60.0, |_, _, _, _| {});
+        let heard = mix.pull(2048).iter().fold(0.0f32, |m, s| m.max(s.abs()));
+        assert!(heard > 0.01, "nothing was heard: peak {heard}");
     }
 }

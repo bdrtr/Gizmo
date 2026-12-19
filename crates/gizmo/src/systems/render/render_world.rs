@@ -240,6 +240,9 @@ impl gizmo_app::RenderStage for RenderWorld {
     /// reach since that draw — then the game's settings run, and the game world is prepared and
     /// copied.
     fn prepare(&mut self, game: &mut World, renderer: &mut Renderer) {
+        // A game's sounds go with its frame (the editor prepares its own way, and stays quiet at rest).
+        #[cfg(all(feature = "audio", feature = "physics"))]
+        crate::systems::audio::game_audio_frame(game);
         publish_render_stats(game, renderer);
         self.set_up(game, renderer);
     }
