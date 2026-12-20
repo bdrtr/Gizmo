@@ -805,7 +805,15 @@ fn step_grounded_wheel(
     let tyre = Tyre::at(wheel, step, point_vel);
 
     // 6.3 Tekerlek angular_velocity entegrasyonu (Semi-implicit Euler)
-    let (solved_force, solved_spin) = solve_spin(wheel, &tyre, effective_inertia, dt);
+    // How far a newton at this contact, along the wheel, moves the contact in a second — with
+    // every grounded wheel pushing as this one does.
+    let chassis_give = contact_inv_mass(
+        vehicle_rb,
+        vehicle_transform.rotation,
+        hit_point - com,
+        tyre.forward,
+    ) * step.grounded_share;
+    let (solved_force, solved_spin) = solve_spin(wheel, &tyre, effective_inertia, chassis_give, dt);
 
     traction_control(
         wheel,
@@ -814,9 +822,12 @@ fn step_grounded_wheel(
         step.tuning.traction_control_slip,
     );
 
+    let controlled_spin = wheel.angular_velocity;
+
     lock_braked_wheel(wheel, brake_input, effective_inertia, dt);
 
-    let (long_force, final_lat) = settled_tyre_forces(wheel, &tyre, solved_force, solved_spin);
+    let (long_force, final_lat) =
+        settled_tyre_forces(wheel, &tyre, solved_force, solved_spin, controlled_spin);
     let tire_force = contact_force(
         wheel, &tyre, step, vehicle_rb, hit_point, long_force, final_lat,
     );
@@ -999,15 +1010,32 @@ impl Tyre {
 /// in the tyre's stiffness at zero slip, `k = B·C·D·Fz / ref` per m/s of slip
 /// velocity — the steepest the curve gets, so it is stable wherever the slip is —
 /// which to first order is the wheel balancing against
-///   F = (F₀ + k·dt·r·T/I) / (1 + k·dt·r²/I),
-/// and that `F` is what the chassis is pushed with too. The chassis used to be pushed
+///   F = (F₀ + k·dt·r·T/I) / (1 + k·dt·(r²/I + c)),
+/// and that `F` is what the chassis is pushed with too.
+///
+/// **And the chassis moves under it** — `c` (`chassis_give`) is what a newton here does to the
+/// contact's speed in a second. The slip closes from both sides: the wheel spins up and the car
+/// moves off. Without `c` the solve held the car still and found the force a wheel alone
+/// balances at, nearly `T/r`; the car then left faster than the wheel that was meant to be
+/// driving it (one tonne, four driven wheels, 1 kN·m each: the car 0.17 m/s in the first step,
+/// the treads 0.03), and the next step the tyres, now slipping backwards, braked as hard as they
+/// had pushed. A floored car stood shaking at idle for a second or more
+/// (`a_floored_four_wheel_drive_car_leaves_the_line`). With it, a wheel that cannot slip gives
+/// the force of the two moving together, `T·r / (r² + I·c)`.
+/// The chassis used to be pushed
 /// with the curve's force at the slip the update left instead: equal to `F` only on the
 /// curve's straight part, and at a crawl, where the slip is tiny and the stiffness
 /// ~10⁵ N per m/s, the two parted by enough to pump — a parked car fell into a slow
 /// spin on the spot, left and right wheels rolling opposite ways for good, and a heavy
 /// car could not pull away gently (`a_parked_car_comes_to_rest_and_stays`,
 /// `a_heavy_car_driven_by_one_axle_pulls_away`).
-fn solve_spin(wheel: &mut Wheel, tyre: &Tyre, effective_inertia: f32, dt: f32) -> (f32, f32) {
+fn solve_spin(
+    wheel: &mut Wheel,
+    tyre: &Tyre,
+    effective_inertia: f32,
+    chassis_give: f32,
+    dt: f32,
+) -> (f32, f32) {
     // Longitudinal slip ratio
     let wheel_linear_vel = wheel.angular_velocity * wheel.radius;
     let slip_ratio = (wheel_linear_vel - tyre.v_long) / tyre.ref_vel;
@@ -1025,7 +1053,7 @@ fn solve_spin(wheel: &mut Wheel, tyre: &Tyre, effective_inertia: f32, dt: f32) -
         / tyre.ref_vel;
     let radius = wheel.radius;
     let solved_force = (final_long + k * dt * radius * external / effective_inertia)
-        / (1.0 + k * dt * radius * radius / effective_inertia);
+        / (1.0 + k * dt * (radius * radius / effective_inertia + chassis_give.max(0.0)));
     wheel.angular_velocity += (external - solved_force * radius) / effective_inertia * dt;
     (solved_force, wheel.angular_velocity)
 }
@@ -1092,6 +1120,7 @@ fn settled_tyre_forces(
     tyre: &Tyre,
     solved_force: f32,
     solved_spin: f32,
+    controlled_spin: f32,
 ) -> (f32, f32) {
     let slip_ratio = tyre.slip_ratio(wheel);
     let (at_slip, final_lat) = tyre.forces_at(wheel, slip_ratio);
@@ -1099,13 +1128,28 @@ fn settled_tyre_forces(
     // A spin the traction control or the brake's lock set after the solve is held there,
     // not free to take the slip up as the solve assumed (`r²/I`): the tyre then gives what
     // the curve gives at it — a locked wheel slides at its full sliding grip.
-    let held = wheel.angular_velocity != solved_spin;
-    let long_force = if held || solved_force * at_slip < 0.0 || solved_force.abs() > at_slip.abs() {
+    //
+    // The traction control's hold is not the brake's, though: it takes spin off a wheel the
+    // engine is driving, and the engine's torque is still all there is to push with. The curve
+    // at the held slip is the tyre's most, not what reaches it — the solved force is.
+    let locked = wheel.angular_velocity != controlled_spin;
+    let controlled = !locked && controlled_spin != solved_spin;
+    let past_the_curve = solved_force * at_slip < 0.0 || solved_force.abs() > at_slip.abs();
+    let long_force = if locked || past_the_curve {
         at_slip
+    } else if controlled {
+        solved_force.clamp(-at_slip.abs(), at_slip.abs())
     } else {
         solved_force
     };
     (long_force, final_lat)
+}
+
+/// The chassis's inverse effective mass at a contact `r_contact` from its centre of mass, along
+/// `dir`: the speed a unit impulse there, that way, gives the contact.
+fn contact_inv_mass(vehicle_rb: &RigidBody, rotation: Quat, r_contact: Vec3, dir: Vec3) -> f32 {
+    let rn = r_contact.cross(dir);
+    vehicle_rb.inv_mass() + rn.dot(vehicle_rb.inv_world_inertia_tensor(rotation) * rn)
 }
 
 /// The force the tyre puts on the chassis at the contact: `long_force` plus the rolling resistance
@@ -1131,12 +1175,8 @@ fn contact_force(
         dt,
         ..
     } = *step;
-    let r_contact = hit_point - com;
-    let inv_inertia = vehicle_rb.inv_world_inertia_tensor(vehicle_transform.rotation);
-    let inv_mass_along = |dir: Vec3| {
-        let rn = r_contact.cross(dir);
-        vehicle_rb.inv_mass() + rn.dot(inv_inertia * rn)
-    };
+    let inv_mass_along =
+        |dir: Vec3| contact_inv_mass(vehicle_rb, vehicle_transform.rotation, hit_point - com, dir);
     let at_most = |dir: Vec3, force: f32, v: f32| -> f32 {
         if force * v >= 0.0 {
             return force;
@@ -1344,6 +1384,28 @@ mod tests {
         assert!((held(&tyre(20.0, 0.0), Some(f32::NAN)) - 200.0).abs() < 1e-3);
         // The default is what the model had built in.
         assert_eq!(VehicleTuning::default().traction_control_slip, Some(0.2));
+    }
+
+    /// A floored four-wheel-drive car leaves the line: from rest, a second of full throttle has
+    /// it moving at 5 m/s or more. The spin solve took the car for standing still, so four grippy
+    /// tyres pushed it off faster than their own treads turned, and braked it back the next step:
+    /// it stood shaking at idle (under 1 m/s after the second).
+    #[test]
+    fn a_floored_four_wheel_drive_car_leaves_the_line() {
+        let mut settled = sim_vehicle(0.0, 0.0, 120, None);
+        settled.3.drivetrain = Drivetrain::Awd;
+        settled.3.tuning.torque_curve = vec![(800.0, 400.0), (7000.0, 400.0)];
+        // Grippy tyres: the harder they can push, the further the car got ahead of its wheels.
+        for wheel in &mut settled.3.wheels {
+            wheel.pacejka_long.d *= 1.7;
+        }
+        let (_, t, vel, vc) = sim_vehicle(1.0, 0.0, 60, Some(settled));
+        let forward = vel.linear.dot(t.rotation * Vec3::NEG_Z);
+        assert!(
+            forward > 5.0,
+            "after one second of full throttle: {forward} m/s, at {} rpm",
+            vc.engine_rpm
+        );
     }
 
     /// **The traction weight takes cornering grip at the limit, and only there** (#24): with the

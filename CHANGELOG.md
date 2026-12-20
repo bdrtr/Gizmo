@@ -50,6 +50,22 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A floored car leaves the line.** The wheel's spin solve took the car for standing still and
+  found the force a wheel alone balances at, nearly `T/r`; the car then left faster than the
+  wheels driving it (one tonne, four driven wheels: the car 0.17 m/s in the first step, the treads
+  0.03), and the next step the tyres, slipping backwards, braked as hard as they had pushed. A
+  floored car stood shaking at idle for a second or more — the harder the engine and the grippier
+  the tyres, the worse (Toz: 1 km/h after a second of full throttle; and a launch that came and
+  went with the car's centre of mass). The solve now counts the chassis moving under the same
+  force (`F = (F₀ + k·dt·r·T/I) / (1 + k·dt·(r²/I + c))`, `c` the contact's inverse effective
+  mass shared among the grounded wheels), and a wheel the traction control holds pushes with the
+  solved force, not with the curve's peak at the held slip — the engine's torque is all there is.
+  Toz's car: 34 km/h after the first second, 0–100 in 3.2 s (was 4.2 s at best), a full stop from
+  60 km/h in 10.8 m (was 12.3 m). Test: `a_floored_four_wheel_drive_car_leaves_the_line` (1.7 m/s
+  after a second without the chassis term, over 5 with it).
+
+  This is the root of the launch figures in the entry below ("a lower target chokes the launch"):
+  they were this fault, not the traction control's target.
 - **A vehicle's traction control is its own to set, and it lets a sliding car's wheels turn.**
   `VehicleTuning::traction_control_slip`: `Some(0.2)` (the default) is what the model had built in
   for every car, another figure holds the driven wheels at that slip, `None` switches it off. And
