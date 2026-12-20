@@ -50,6 +50,14 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`ballistics`: where to throw.** `gizmo_physics_core::ballistics::launch_velocity(from, to,
+  speed, gravity, Arc::Low | Arc::High)` is the velocity that lands a projectile on a point at a
+  given speed (`None` past its range), `launch_velocity_in(from, to, seconds, gravity)` the one
+  that lands it at a given time. An enemy that lobs a stone, a turret, a grenade's preview arc
+  each solved the quadratic themselves (Fenerci's slinger asked: three throws from 12 m and 5 m
+  up, three hits on a standing target). Tests:
+  `both_arcs_land_on_the_target_at_the_speed_asked_for`, `a_timed_throw_lands_on_time`, and the
+  doc examples.
 - **A bake kept by name: `keep_baked`, `wear_baked`, `KeptLightmaps`.** `bake_lightmaps` names its
   pictures by entity id and hash and writes them on the materials it baked; a scene file keeps
   that, but a level built by a function comes back next run with new entities and nothing that

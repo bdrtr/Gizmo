@@ -30,6 +30,8 @@
 //! Most fallible operations return [`Result`] with [`GizmoError`] or
 //! [`Option`], so the public surface avoids panicking on bad input.
 
+/// Launch velocities: where to throw to land on a point under gravity.
+pub mod ballistics;
 pub mod body;
 /// Broadphase pair pruning over **fattened** world-space AABBs.
 ///
