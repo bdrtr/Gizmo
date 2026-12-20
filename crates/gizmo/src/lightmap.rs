@@ -269,6 +269,70 @@ fn fnv1a(bytes: &[u8]) -> u64 {
     })
 }
 
+pub use gizmo_renderer::lightmap_bake::{KeptLightmap, KeptLightmaps};
+
+/// What a bake wrote, by name: each of `baked`'s receivers that has an
+/// [`EntityName`](gizmo_core::component::EntityName), with its picture, intensity and resolution,
+/// under `stamp` — whatever the game uses to tell what the bake was of. Save it beside the pictures
+/// ([`KeptLightmaps::save`]) and the level wears them the next run ([`wear_baked`]).
+///
+/// A receiver with no name, and the second of two with one name, is left out and said: nothing
+/// could find it again.
+#[must_use]
+pub fn keep_baked(world: &World, baked: &[BakedReceiver], stamp: &str) -> KeptLightmaps {
+    let names = world.query::<&gizmo_core::component::EntityName>();
+    let receivers = world.query::<&LightmapReceiver>();
+    let mut kept = KeptLightmaps {
+        stamp: stamp.to_string(),
+        ..Default::default()
+    };
+    for b in baked {
+        let (Some(name), Some(receiver)) = (names.get(b.entity), receivers.get(b.entity)) else {
+            tracing::warn!(
+                entity = b.entity.id(),
+                "[Lightmap] a baked receiver has no EntityName; its lightmap is not kept by name"
+            );
+            continue;
+        };
+        let entry = KeptLightmap {
+            file: b.path.to_string_lossy().into_owned(),
+            intensity: b.intensity,
+            width: receiver.width,
+            height: receiver.height,
+        };
+        if kept.receivers.insert(name.0.clone(), entry).is_some() {
+            tracing::warn!(name = %name.0, "[Lightmap] two baked receivers share a name; one lightmap is kept for both");
+        }
+    }
+    kept
+}
+
+/// Puts a kept bake back on a world: every entity whose
+/// [`EntityName`](gizmo_core::component::EntityName) is in `baked` and that has a `MaterialDesc`
+/// gets its [`LightmapReceiver`] (at the resolution it was baked at, so its second UV set is laid
+/// out the same) and its material's lightmap and intensity. Returns how many. Compare
+/// [`KeptLightmaps::stamp`] first: these are the lightmaps of the level that was baked.
+pub fn wear_baked(world: &mut World, baked: &KeptLightmaps) -> usize {
+    let wearers: Vec<(Entity, KeptLightmap)> = world
+        .query::<(Entity, &gizmo_core::component::EntityName, &MaterialDesc)>()
+        .iter()
+        .filter_map(|(entity, name, _)| Some((entity, baked.receivers.get(&name.0)?.clone())))
+        .collect();
+    for (entity, lightmap) in &wearers {
+        if let Some(mut desc) = world.query_mut::<&mut MaterialDesc>().get_mut(*entity) {
+            desc.maps = desc
+                .maps
+                .clone()
+                .with_lightmap(lightmap.file.clone(), lightmap.intensity);
+        }
+        world.add_component(
+            *entity,
+            LightmapReceiver::new(lightmap.width, lightmap.height),
+        );
+    }
+    wearers.len()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -665,6 +729,63 @@ mod tests {
         );
         bake_lightmaps(&mut world, bake(), &dir).expect("laid out at its new size");
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A bake kept by name is worn again by a level built anew: the named receiver's picture,
+    /// intensity and resolution go on the entity of that name; a receiver with no name is not kept,
+    /// and an entity whose name was not baked is left alone.
+    #[test]
+    fn a_kept_bake_is_worn_by_the_entities_of_its_names() {
+        use gizmo_core::component::EntityName;
+        let mut world = World::new();
+        let floor = world.spawn_bundle((
+            EntityName("floor".into()),
+            MaterialDesc::new(),
+            LightmapReceiver::new(64, 32),
+        ));
+        let nameless = world.spawn_bundle((MaterialDesc::new(), LightmapReceiver::new(16, 16)));
+        let baked = [
+            BakedReceiver {
+                entity: floor,
+                path: "maps/a.png".into(),
+                intensity: 0.5,
+            },
+            BakedReceiver {
+                entity: nameless,
+                path: "maps/b.png".into(),
+                intensity: 1.0,
+            },
+        ];
+        let kept = keep_baked(&world, &baked, "level-1");
+        assert_eq!(kept.stamp, "level-1");
+        assert_eq!(kept.receivers.len(), 1, "{:?}", kept.receivers);
+        assert_eq!(
+            kept.receivers["floor"],
+            KeptLightmap {
+                file: "maps/a.png".into(),
+                intensity: 0.5,
+                width: 64,
+                height: 32
+            }
+        );
+
+        // Another run: the level built again by its code, nothing baked on it.
+        let mut again = World::new();
+        let floor = again.spawn_bundle((EntityName("floor".into()), MaterialDesc::new()));
+        let wall = again.spawn_bundle((EntityName("wall".into()), MaterialDesc::new()));
+        assert_eq!(wear_baked(&mut again, &kept), 1);
+        let desc = again.get::<MaterialDesc>(floor).unwrap();
+        assert_eq!(desc.maps.lightmap.as_deref(), Some("maps/a.png"));
+        assert_eq!(desc.maps.lightmap_intensity, 0.5);
+        let receiver = again.get::<LightmapReceiver>(floor).unwrap();
+        assert_eq!((receiver.width, receiver.height), (64, 32));
+        assert!(again.get::<LightmapReceiver>(wall).is_none());
+        assert!(again
+            .get::<MaterialDesc>(wall)
+            .unwrap()
+            .maps
+            .lightmap
+            .is_none());
     }
 
     /// A receiver's layout scale is its size in the world: its own scale times its parents'.

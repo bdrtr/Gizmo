@@ -574,6 +574,67 @@ impl Lightmap {
 }
 
 // ---------------------------------------------------------------------------------------------
+// What a bake wrote, kept by name.
+// ---------------------------------------------------------------------------------------------
+
+/// One baked lightmap in a [`KeptLightmaps`] list: the picture, the intensity that goes with it,
+/// and the resolution its receiver's second UV set was laid out at.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct KeptLightmap {
+    /// The PNG, as the bake named it (the path a material's `maps.lightmap` takes).
+    pub file: String,
+    /// The material's `maps.lightmap_intensity`.
+    pub intensity: f32,
+    /// Texels across — the receiver's.
+    pub width: u32,
+    /// Texels down.
+    pub height: u32,
+}
+
+/// The lightmaps a bake wrote, **by the receivers' names**, kept beside the pictures
+/// (`<dir>/lightmaps.json`) so a level that is built in code can wear them the next run.
+///
+/// A scene file keeps its baked materials itself; a level spawned by a function has nothing that
+/// says which picture belongs to which box, since a bake names its files by entity id and hash.
+/// The facade fills one from a bake and puts one back on a world (`gizmo::lightmap::keep_baked`,
+/// `wear_baked`); this is the list and its file.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct KeptLightmaps {
+    /// What the bake was of — whatever the game gives to tell a stale bake from a current one (a
+    /// hash of its level's geometry). Lightmaps of a level that has since changed are light on the
+    /// wrong walls; compare this before wearing them.
+    #[serde(default)]
+    pub stamp: String,
+    /// Each named receiver's lightmap.
+    pub receivers: std::collections::BTreeMap<String, KeptLightmap>,
+}
+
+impl KeptLightmaps {
+    /// The list's file name inside the bake's directory.
+    pub const FILE: &'static str = "lightmaps.json";
+
+    /// Writes the list to `<dir>/lightmaps.json`.
+    ///
+    /// # Errors
+    ///
+    /// [`LightmapError::Write`] when the file cannot be written.
+    pub fn save(&self, dir: impl AsRef<Path>) -> Result<(), LightmapError> {
+        let text =
+            serde_json::to_string_pretty(self).map_err(|e| LightmapError::Write(e.to_string()))?;
+        std::fs::write(dir.as_ref().join(Self::FILE), text)
+            .map_err(|e| LightmapError::Write(e.to_string()))
+    }
+
+    /// The list in `<dir>/lightmaps.json`; `None` when there is none, or it does not read (never
+    /// baked, or not this format — bake again).
+    #[must_use]
+    pub fn load(dir: impl AsRef<Path>) -> Option<Self> {
+        let text = std::fs::read_to_string(dir.as_ref().join(Self::FILE)).ok()?;
+        serde_json::from_str(&text).ok()
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
 // The scene: world-space triangles under a BVH.
 
 #[derive(Clone, Copy)]
@@ -1530,5 +1591,33 @@ mod tests {
             texels: vec![Vec3::ZERO],
         };
         assert_eq!(black.to_rgba8(), (vec![0, 0, 0, 255], 1.0));
+    }
+
+    /// A bake's list survives its file: saved beside the pictures and read back the same; a
+    /// directory with none reads as `None`.
+    #[test]
+    fn a_baked_list_is_read_back_as_it_was_written() {
+        let dir = std::env::temp_dir().join(format!("gizmo-baked-list-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(KeptLightmaps::load(&dir), None);
+        let mut list = KeptLightmaps {
+            stamp: "level-7".into(),
+            ..Default::default()
+        };
+        list.receivers.insert(
+            "floor".into(),
+            KeptLightmap {
+                file: "lightmap_1_ab.png".into(),
+                intensity: 0.25,
+                width: 256,
+                height: 128,
+            },
+        );
+        list.save(&dir).unwrap();
+        assert_eq!(KeptLightmaps::load(&dir), Some(list));
+        std::fs::write(dir.join(KeptLightmaps::FILE), "not json").unwrap();
+        assert_eq!(KeptLightmaps::load(&dir), None);
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

@@ -50,6 +50,15 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A bake kept by name: `keep_baked`, `wear_baked`, `KeptLightmaps`.** `bake_lightmaps` names its
+  pictures by entity id and hash and writes them on the materials it baked; a scene file keeps
+  that, but a level built by a function comes back next run with new entities and nothing that
+  says which picture is whose, so a game wrote its own manifest (Fenerci, 50 lines).
+  `gizmo::lightmap::keep_baked(world, &baked, stamp)` lists each named receiver's picture,
+  intensity and resolution under its `EntityName`, with a `stamp` the game gives to tell a stale
+  bake; `KeptLightmaps::save` / `load` keep it as `<dir>/lightmaps.json`; `wear_baked(world, &kept)`
+  puts receiver and lightmap back on the entities of those names. Tests:
+  `a_kept_bake_is_worn_by_the_entities_of_its_names`, `a_baked_list_is_read_back_as_it_was_written`.
 - **`SaveData`: a value kept with the version of its shape.** `get` reads a struct whose fields
   changed as `None`, the same as no save, and the next write buries what a player had; a game
   wrote its own `version` key to tell the two apart (Fenerci). `set_versioned(key, version,
