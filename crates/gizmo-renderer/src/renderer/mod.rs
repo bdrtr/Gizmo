@@ -128,6 +128,8 @@ pub struct Renderer {
     instance: Option<wgpu::Instance>,
     /// The wgpu device — everything is allocated from it.
     pub device: Device,
+    /// Whether [`device`](Self::device) has been taken away — see [`device_lost`](Self::device_lost).
+    device_loss: crate::device_loss::DeviceLossWatch,
     /// The command queue everything is submitted to.
     pub queue: Queue,
     /// The surface's configuration: format, size and present mode. Kept truthful even headless, so
@@ -1106,6 +1108,15 @@ impl Renderer {
             tracing::warn!("no system font found — set GIZMO_FONT to a .ttf/.otf file");
             Err(crate::text::FontError::NotFound)
         }
+    }
+
+    /// What the GPU said when it took the device away, or `None` while the device is there
+    /// ([`crate::device_loss`]). Nothing drawn after a loss reaches the screen and nothing made
+    /// after it exists: a loop that goes on drawing only fails later, somewhere unrelated. The
+    /// windowed loop asks before each frame and stops with this; a loop of a game's own should too.
+    #[must_use]
+    pub fn device_lost(&self) -> Option<&crate::device_loss::DeviceLost> {
+        self.device_loss.lost()
     }
 
     /// A font that is always there: the machine's ([`load_system_font`](Self::load_system_font)

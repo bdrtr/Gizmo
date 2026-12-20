@@ -139,6 +139,7 @@ pub mod debug_renderer;
 pub mod decal;
 /// The G-buffer, its formats, and the deferred lighting pass.
 pub mod deferred;
+pub mod device_loss;
 pub mod draw_order;
 pub mod fog_of_war;
 /// Frame generation: a frame moved on from the last one, presented between two drawn ones.

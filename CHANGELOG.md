@@ -50,6 +50,25 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A lost GPU device is noticed, and said.** `Renderer::device_lost()` (new module
+  `gizmo::renderer::device_loss`) reports what the GPU said when it took the device away, and the
+  windowed loop asks before each frame and stops with it. Until now nobody asked: a game went on
+  drawing with a dead device and died some frames later wherever a call happened to check — in the
+  browser, a `createBuffer` panic claiming a 64-byte buffer was "too large" (Fenerci on the web,
+  2026-12-20, Chrome on Linux with only a software WebGPU adapter: the browser destroys the device
+  at the first `getCurrentTexture`). The message now names the cause and, in the browser, what to
+  do. Tests: `device_loss::tests::a_renderer_knows_its_device_is_gone` (fails without the watch),
+  `a_loss_reads_as_what_happened`, `device_loss_tests::a_lost_device_stops_the_loop_saying_why`.
+  The web demo's page shows an error that comes after the first frame too (it removed its own
+  message box once the canvas appeared, and the error handler then threw), with the engine's words
+  instead of the browser's `unreachable`.
+- **A baked level wears its lightmaps in the browser.** `gizmo::lightmap::wear_baked` and
+  `KeptLightmaps` are there on `wasm32` (new module `gizmo::lightmap_kept`; baking itself stays a
+  desktop job), and `KeptLightmaps::load` reads through `gizmo_core::vfs` — the mounted pack in the
+  browser, the disk on the desktop. Before, the whole `lightmap` module was desktop-only and the
+  list was read with `std::fs`: a game that wears a bake did not compile for the web, and would
+  have come up unlit had it compiled. Test: `a_baked_list_is_read_back_as_it_was_written` (now also
+  from a mounted file; fails with `std::fs`).
 - **`CharacterController::swim_climb`: out of the water onto a ledge.** The swim mode does not
   climb, so a pool with a rim could only be left where its bottom rose to wading depth, and every
   shore needed stairs or a ramp built in. A swimmer pushing against a ledge whose top is no more

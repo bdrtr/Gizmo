@@ -626,10 +626,12 @@ impl KeptLightmaps {
     }
 
     /// The list in `<dir>/lightmaps.json`; `None` when there is none, or it does not read (never
-    /// baked, or not this format — bake again).
+    /// baked, or not this format — bake again). Read through [`gizmo_core::vfs`], as every asset
+    /// is: from the disk on the desktop, from the mounted pack in the browser (it read the disk
+    /// alone until 2026-12-20, and a game in the browser came up unlit by its bake).
     #[must_use]
     pub fn load(dir: impl AsRef<Path>) -> Option<Self> {
-        let text = std::fs::read_to_string(dir.as_ref().join(Self::FILE)).ok()?;
+        let text = gizmo_core::vfs::read_to_string(dir.as_ref().join(Self::FILE)).ok()?;
         serde_json::from_str(&text).ok()
     }
 }
@@ -1615,9 +1617,18 @@ mod tests {
             },
         );
         list.save(&dir).unwrap();
-        assert_eq!(KeptLightmaps::load(&dir), Some(list));
+        assert_eq!(KeptLightmaps::load(&dir), Some(list.clone()));
         std::fs::write(dir.join(KeptLightmaps::FILE), "not json").unwrap();
         assert_eq!(KeptLightmaps::load(&dir), None);
         std::fs::remove_dir_all(&dir).ok();
+
+        // And from a mounted file, as a game in the browser has it (no disk there).
+        let packed = "gizmo-baked-list-packed/level";
+        assert_eq!(KeptLightmaps::load(packed), None);
+        gizmo_core::vfs::mount_file(
+            &format!("{packed}/{}", KeptLightmaps::FILE),
+            serde_json::to_vec(&list).unwrap(),
+        );
+        assert_eq!(KeptLightmaps::load(packed), Some(list));
     }
 }

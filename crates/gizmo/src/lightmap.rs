@@ -269,7 +269,7 @@ fn fnv1a(bytes: &[u8]) -> u64 {
     })
 }
 
-pub use gizmo_renderer::lightmap_bake::{KeptLightmap, KeptLightmaps};
+pub use crate::lightmap_kept::{wear_baked, KeptLightmap, KeptLightmaps};
 
 /// What a bake wrote, by name: each of `baked`'s receivers that has an
 /// [`EntityName`](gizmo_core::component::EntityName), with its picture, intensity and resolution,
@@ -305,32 +305,6 @@ pub fn keep_baked(world: &World, baked: &[BakedReceiver], stamp: &str) -> KeptLi
         }
     }
     kept
-}
-
-/// Puts a kept bake back on a world: every entity whose
-/// [`EntityName`](gizmo_core::component::EntityName) is in `baked` and that has a `MaterialDesc`
-/// gets its [`LightmapReceiver`] (at the resolution it was baked at, so its second UV set is laid
-/// out the same) and its material's lightmap and intensity. Returns how many. Compare
-/// [`KeptLightmaps::stamp`] first: these are the lightmaps of the level that was baked.
-pub fn wear_baked(world: &mut World, baked: &KeptLightmaps) -> usize {
-    let wearers: Vec<(Entity, KeptLightmap)> = world
-        .query::<(Entity, &gizmo_core::component::EntityName, &MaterialDesc)>()
-        .iter()
-        .filter_map(|(entity, name, _)| Some((entity, baked.receivers.get(&name.0)?.clone())))
-        .collect();
-    for (entity, lightmap) in &wearers {
-        if let Some(mut desc) = world.query_mut::<&mut MaterialDesc>().get_mut(*entity) {
-            desc.maps = desc
-                .maps
-                .clone()
-                .with_lightmap(lightmap.file.clone(), lightmap.intensity);
-        }
-        world.add_component(
-            *entity,
-            LightmapReceiver::new(lightmap.width, lightmap.height),
-        );
-    }
-    wearers.len()
 }
 
 #[cfg(test)]

@@ -118,6 +118,14 @@ pub use gizmo_renderer as renderer;
 pub use gizmo_renderer::property_animation::animatable_properties;
 #[cfg(all(feature = "render", not(target_arch = "wasm32")))]
 pub mod lightmap;
+/// In the browser: the running half of `lightmap` — wearing what a bake kept ([`lightmap_kept`]).
+/// Baking itself is a desktop job.
+#[cfg(all(feature = "render", target_arch = "wasm32"))]
+pub mod lightmap {
+    pub use crate::lightmap_kept::*;
+}
+#[cfg(feature = "render")]
+pub mod lightmap_kept;
 
 #[cfg(feature = "window")]
 pub use gizmo_window as window;

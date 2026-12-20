@@ -49,12 +49,25 @@ Loading Gizmo Engine… (requires WebGPU)</span>
   </div>
   <script type="module">
     const boot = document.getElementById('boot');
+    const bootText = document.getElementById('boot-text');
+    // A panic's own words go to console.error; what reaches `window.onerror` is only `unreachable`.
+    let panic = null;
+    const consoleError = console.error.bind(console);
+    console.error = (...args) => {
+      const text = String(args[0] ?? '');
+      if (panic === null && text.startsWith('panicked at')) {
+        panic = text.split('\n\nStack:')[0].split('\n').slice(1).join('\n').trim() || text;
+      }
+      consoleError(...args);
+    };
     const fail = (msg) => {
       // Sadece ilk hata gösterilir; sonrakiler bastırılır (panik ardıl olayları).
       if (boot.classList.contains('err')) return;
       boot.classList.add('err');
+      // An error can come after the first frame (the GPU device lost): the box is put back, over the canvas.
+      if (!boot.isConnected) document.body.appendChild(boot);
       // The TEXT node, not the div: `boot.textContent = …` would take the logo out with it.
-      document.getElementById('boot-text').textContent =
+      bootText.textContent =
         'Başlatılamadı. / Failed to start.\n' + msg +
         '\n\nWebGPU destekli güncel bir tarayıcı (Chrome/Edge) gerekir.' +
         '\nA current WebGPU-capable browser (Chrome/Edge) is required.';
@@ -64,7 +77,7 @@ Loading Gizmo Engine… (requires WebGPU)</span>
     // spawn_local içinde koşar ve başarısızlıkta PANİKLER (adapter/device yok).
     // O panik burada bir uncaught 'error'/'unhandledrejection' olarak yüzer —
     // await init()'in try/catch'i onu YAKALAMAZ. Bu yüzden global dinleyiciler:
-    window.addEventListener('error', (e) => fail(e.message || String(e.error || e)));
+    window.addEventListener('error', (e) => fail(panic || e.message || String(e.error || e)));
     window.addEventListener('unhandledrejection', (e) => fail(String(e.reason)));
 
     if (!navigator.gpu) {

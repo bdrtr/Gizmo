@@ -881,6 +881,11 @@ impl<State: 'static> App<State> {
             .as_mut()
             .expect("a frame comes after initialization");
         let side = gpu.sync();
+        // A device that is gone draws nothing, and the renderer cannot yet make another: stop
+        // here, saying so, rather than some frames on at whatever call happens to notice.
+        if let Some(lost) = side.renderer.device_lost() {
+            panic!("{}", device_lost_message(lost));
+        }
         // A stale swapchain the last draw found: configured here, where nothing
         // else submits — see `acquire_backbuffer`.
         if report.reconfigure {
@@ -1136,6 +1141,20 @@ fn present_generated(
     report
 }
 
+/// What the loop stops with when the GPU device is gone: the device's own words, and what a player
+/// can do about it where that is known.
+fn device_lost_message(lost: &gizmo_renderer::device_loss::DeviceLost) -> String {
+    let hint = if cfg!(target_arch = "wasm32") {
+        // (2026-12-20, Chrome on Linux: WebGPU with only a software adapter loses its device at the
+        // first frame shown)
+        " — the browser took the page's GPU away. Reload the page; if it happens at once, this \
+         browser has no hardware WebGPU here (a software adapter cannot show a page's canvas)"
+    } else {
+        " — the driver was reset or the GPU went away; start the game again"
+    };
+    format!("{lost}{hint}")
+}
+
 /// Acquire this frame's backbuffer, or `None` when the frame must be skipped.
 ///
 /// A free function of the renderer, because it runs in the draw — on a render thread, when there is
@@ -1366,6 +1385,27 @@ fn pointer_scale(world: &gizmo_core::World, window: &winit::window::Window) -> (
         info.width / physical.width as f32,
         info.height / physical.height as f32,
     )
+}
+
+#[cfg(test)]
+mod device_loss_tests {
+    /// What the loop stops with has the device's own words in it, and what to do next.
+    #[test]
+    fn a_lost_device_stops_the_loop_saying_why() {
+        let lost = gizmo_renderer::device_loss::DeviceLost {
+            destroyed: true,
+            message: "Device was destroyed.".into(),
+        };
+        let message = super::device_lost_message(&lost);
+        assert!(
+            message.starts_with("the GPU device was destroyed: Device was destroyed."),
+            "{message}"
+        );
+        assert!(
+            message.contains("again") || message.contains("Reload"),
+            "{message}"
+        );
+    }
 }
 
 #[cfg(test)]

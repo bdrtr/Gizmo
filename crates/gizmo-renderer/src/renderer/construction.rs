@@ -587,6 +587,7 @@ impl Renderer {
         let device_type = device.adapter_info().device_type;
 
         let mut renderer = Self {
+            device_loss: crate::device_loss::DeviceLossWatch::watch(&device),
             mesh_arena: crate::mesh_arena::MeshArena::new(&device, &queue),
             texture_pool: crate::texture_pool::TexturePool::new(
                 &device,
