@@ -172,6 +172,83 @@ pub struct NavMesh {
     cells: Vec<Cell>,
     poly_of: Vec<u32>,
     polys: Vec<Poly>,
+    /// Ways across that are not walked ([`NavMesh::add_link`]).
+    links: Vec<NavLink>,
+}
+
+/// A way between two points of the mesh that is **not walked**: a lift, a ladder, a jump down, a
+/// door that opens. The mesh knows walkable ground and nothing else, so two floors joined only by
+/// a lift were two meshes to it and no path crossed; a link tells it the crossing is there and
+/// what it costs, and [`NavMesh::find_route`] plans through it. How an agent gets across — stands
+/// on the lift until it arrives, plays a climb — is the game's: the route says which leg is a link.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NavLink {
+    /// Where it is entered: a point on (or within a step of) the mesh.
+    pub from: Vec3,
+    /// Where it lets out.
+    pub to: Vec3,
+    /// What crossing costs, in metres of walking: the wait and the ride, as a distance the planner
+    /// weighs against going round. [`NavLink::new`] takes the straight distance.
+    pub cost: f32,
+    /// Whether it can be taken from `to` back to `from`.
+    pub both_ways: bool,
+}
+
+impl NavLink {
+    /// A one-way link from `from` to `to`, costing the distance between them.
+    #[must_use]
+    pub fn new(from: Vec3, to: Vec3) -> Self {
+        Self {
+            from,
+            to,
+            cost: (to - from).length(),
+            both_ways: false,
+        }
+    }
+
+    /// Usable in both directions.
+    #[must_use]
+    pub fn both_ways(mut self) -> Self {
+        self.both_ways = true;
+        self
+    }
+
+    /// With this cost, in metres of walking (never less than zero).
+    #[must_use]
+    pub fn with_cost(mut self, cost: f32) -> Self {
+        self.cost = cost.max(0.0);
+        self
+    }
+}
+
+/// A link on a [`NavRoute`]: which one, and where on the route it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RouteLink {
+    /// Index into [`NavRoute::points`] of the point the link is entered at; the next point is where
+    /// it lets out.
+    pub at: usize,
+    /// Which link, as [`NavMesh::add_link`] numbered it.
+    pub link: usize,
+    /// Taken from its `to` to its `from`.
+    pub reversed: bool,
+}
+
+/// A route across the mesh and its links ([`NavMesh::find_route`]).
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct NavRoute {
+    /// The waypoints, start to end. Between two neighbours the agent walks a straight line —
+    /// except across a link.
+    pub points: Vec<Vec3>,
+    /// The legs that are links, in route order.
+    pub links: Vec<RouteLink>,
+}
+
+impl NavRoute {
+    /// The link that lets out at point `index` (the leg `index − 1 → index` is not walked), if any.
+    #[must_use]
+    pub fn link_into(&self, index: usize) -> Option<RouteLink> {
+        self.links.iter().copied().find(|l| l.at + 1 == index)
+    }
 }
 
 impl NavMesh {
@@ -224,6 +301,7 @@ impl NavMesh {
             cells: Vec::new(),
             poly_of: Vec::new(),
             polys: Vec::new(),
+            links: Vec::new(),
         };
         mesh.collect_cells(&field);
         mesh.link_cells();
@@ -252,6 +330,7 @@ impl NavMesh {
             cells: Vec::new(),
             poly_of: Vec::new(),
             polys: Vec::new(),
+            links: Vec::new(),
         }
     }
 
@@ -305,7 +384,140 @@ impl NavMesh {
             .is_some_and(|c| (self.cells[c as usize].y - point.y).abs() <= self.settings.max_climb)
     }
 
-    /// A path from `from` to `to`, both first moved to the nearest walkable point (within twice the
+    /// Adds a way across that is not walked (see [`NavLink`]) and returns its number. Links are kept
+    /// beside the mesh, not built into it: adding or removing one costs nothing.
+    pub fn add_link(&mut self, link: NavLink) -> usize {
+        self.links.push(link);
+        self.links.len() - 1
+    }
+
+    /// The links, in the order they were added.
+    #[must_use]
+    pub fn links(&self) -> &[NavLink] {
+        &self.links
+    }
+
+    /// Removes every link.
+    pub fn clear_links(&mut self) {
+        self.links.clear();
+    }
+
+    /// The cheapest route from `from` to `to` **walking and taking links**: each walked stretch is a
+    /// [`find_path`](Self::find_path), each link costs its [`NavLink::cost`], and the route says
+    /// which legs are links ([`NavRoute::links`]). With no links it is `find_path`'s path. `None`
+    /// when no combination connects the two.
+    ///
+    /// An agent that is *on* a link — riding the lift, off the mesh — has no route from where it
+    /// stands (`None`): it keeps the one it boarded with until it steps off.
+    ///
+    /// The plan is a shortest path over the start, the end and the links' ends, with a walking
+    /// search between each pair it tries: fine for the handful of lifts and ladders a level has,
+    /// not for hundreds.
+    pub fn find_route(&self, from: Vec3, to: Vec3) -> Option<NavRoute> {
+        if self.links.is_empty() {
+            return self.find_path(from, to).map(|points| NavRoute {
+                points,
+                links: Vec::new(),
+            });
+        }
+        // Nodes: 0 the start, 1 the end, then each link's `from` and `to`.
+        let place = |n: usize| match n {
+            0 => from,
+            1 => to,
+            n if n.is_multiple_of(2) => self.links[(n - 2) / 2].from,
+            n => self.links[(n - 2) / 2].to,
+        };
+        let count = 2 + self.links.len() * 2;
+        let mut walked: std::collections::HashMap<(usize, usize), Option<(f32, Vec<Vec3>)>> =
+            std::collections::HashMap::new();
+        let mut walk = |a: usize, b: usize| -> Option<(f32, Vec<Vec3>)> {
+            walked
+                .entry((a, b))
+                .or_insert_with(|| {
+                    let path = self.find_path(place(a), place(b))?;
+                    let length = path.windows(2).map(|w| (w[1] - w[0]).length()).sum();
+                    Some((length, path))
+                })
+                .clone()
+        };
+        // The link leg out of node `n`, if it is an end a link can be entered at.
+        let ride = |n: usize| -> Option<(usize, f32)> {
+            if n < 2 {
+                return None;
+            }
+            let link = &self.links[(n - 2) / 2];
+            if n.is_multiple_of(2) {
+                Some((n + 1, link.cost))
+            } else {
+                link.both_ways.then_some((n - 1, link.cost))
+            }
+        };
+        let mut best = vec![f32::INFINITY; count];
+        // How each node was reached: from which node, and whether by a link.
+        let mut came: Vec<Option<(usize, bool)>> = vec![None; count];
+        let mut done = vec![false; count];
+        best[0] = 0.0;
+        loop {
+            let u = (0..count)
+                .filter(|&n| !done[n] && best[n].is_finite())
+                .min_by(|&a, &b| best[a].total_cmp(&best[b]))?;
+            if u == 1 {
+                break;
+            }
+            done[u] = true;
+            if let Some((v, cost)) = ride(u) {
+                if best[u] + cost < best[v] {
+                    best[v] = best[u] + cost;
+                    came[v] = Some((u, true));
+                }
+            }
+            for v in 1..count {
+                if v == u || done[v] {
+                    continue;
+                }
+                // Walking is never shorter than the straight line: no search when that is no better.
+                if best[u] + (place(v) - place(u)).length() >= best[v] {
+                    continue;
+                }
+                if let Some((length, _)) = walk(u, v) {
+                    if best[u] + length < best[v] {
+                        best[v] = best[u] + length;
+                        came[v] = Some((u, false));
+                    }
+                }
+            }
+        }
+        // Back from the end, then forward.
+        let mut legs = Vec::new();
+        let mut at = 1;
+        while let Some((before, by_link)) = came[at] {
+            legs.push((before, at, by_link));
+            at = before;
+        }
+        legs.reverse();
+        let mut route = NavRoute::default();
+        for (a, b, by_link) in legs {
+            if by_link {
+                if route.points.is_empty() {
+                    route.points.push(place(a));
+                }
+                route.links.push(RouteLink {
+                    at: route.points.len() - 1,
+                    link: (a - 2) / 2,
+                    reversed: a % 2 == 1,
+                });
+                route.points.push(place(b));
+            } else {
+                let (_, path) = walk(a, b)?;
+                let skip = usize::from(!route.points.is_empty());
+                route.points.extend(path.into_iter().skip(skip));
+            }
+        }
+        Some(route)
+    }
+
+    /// A path from `from` to `to` **on foot** (links are [`find_route`](Self::find_route)'s), both
+    /// first moved to the nearest walkable point (within twice the
     /// agent's radius plus a cell). Waypoints run from the start to the end, each at the height of
     /// the floor it is on; a straight line between two neighbouring waypoints stays on walkable
     /// ground. `None` when either end is off the mesh or the two are not connected.
@@ -1570,6 +1782,90 @@ mod tests {
         assert!(
             !mesh.is_walkable(Vec3::new(-6.0, 0.0, 0.0)),
             "the wall's foot is not"
+        );
+    }
+
+    /// Two floors joined only by a link: on foot there is no path; the route takes the link, says
+    /// which leg it is, and takes it backwards only when it goes both ways. Where walking is
+    /// cheaper than a link, the link is left alone.
+    #[test]
+    fn a_route_takes_a_link_where_walking_cannot_or_costs_more() {
+        let quad = |x0: f32, x1: f32, z0: f32, z1: f32, y: f32| -> [Triangle; 2] {
+            let (a, b, c, d) = (
+                Vec3::new(x0, y, z0),
+                Vec3::new(x1, y, z0),
+                Vec3::new(x1, y, z1),
+                Vec3::new(x0, y, z1),
+            );
+            [[a, b, c], [a, c, d]]
+        };
+        // Ground, and a deck 4 m up beside it: no way between them on foot.
+        let mut triangles: Vec<Triangle> = quad(-10.0, 10.0, -10.0, 10.0, 0.0).to_vec();
+        triangles.extend(quad(12.0, 20.0, -4.0, 4.0, 4.0));
+        let mut mesh = NavMesh::build(&triangles, &NavMeshSettings::default()).unwrap();
+        let (below, above) = (Vec3::new(-6.0, 0.0, 0.0), Vec3::new(18.0, 4.0, 0.0));
+        assert!(
+            mesh.find_path(below, above).is_none(),
+            "the floors are joined on foot"
+        );
+        assert!(
+            mesh.find_route(below, above).is_none(),
+            "a route with no link"
+        );
+
+        let (foot, top) = (Vec3::new(9.0, 0.0, 0.0), Vec3::new(13.0, 4.0, 0.0));
+        let lift = mesh.add_link(NavLink::new(foot, top));
+        let route = mesh.find_route(below, above).expect("by the lift");
+        assert_eq!(route.links.len(), 1);
+        let leg = route.links[0];
+        assert_eq!((leg.link, leg.reversed), (lift, false));
+        assert!(
+            (route.points[leg.at] - foot).length() < 0.5,
+            "{:?}",
+            route.points
+        );
+        assert!(
+            (route.points[leg.at + 1] - top).length() < 0.5,
+            "{:?}",
+            route.points
+        );
+        assert_eq!(route.link_into(leg.at + 1), Some(leg));
+        assert_eq!(route.link_into(leg.at), None);
+        assert!((*route.points.first().unwrap() - below).length() < 0.5);
+        assert!((*route.points.last().unwrap() - above).length() < 0.5);
+        // One way: not back down it.
+        assert!(
+            mesh.find_route(above, below).is_none(),
+            "a one-way link was taken backwards"
+        );
+        assert!(
+            mesh.find_path(below, above).is_none(),
+            "find_path is on foot"
+        );
+
+        mesh.clear_links();
+        mesh.add_link(NavLink::new(foot, top).both_ways());
+        let down = mesh.find_route(above, below).expect("back down");
+        assert_eq!(down.links.len(), 1);
+        assert!(down.links[0].reversed);
+        assert!((down.points[down.links[0].at] - top).length() < 0.5);
+
+        // A link across ground that can be walked: taken when it is a shortcut, not when it costs more.
+        let (near, far) = (Vec3::new(-8.0, 0.0, -8.0), Vec3::new(8.0, 0.0, 8.0));
+        mesh.clear_links();
+        mesh.add_link(NavLink::new(near, far).with_cost(100.0));
+        let walked = mesh.find_route(near + Vec3::X, far - Vec3::X).unwrap();
+        assert!(
+            walked.links.is_empty(),
+            "a 100 m link was taken over a 20 m walk"
+        );
+        mesh.clear_links();
+        mesh.add_link(NavLink::new(near, far).with_cost(1.0));
+        let jumped = mesh.find_route(near + Vec3::X, far - Vec3::X).unwrap();
+        assert_eq!(
+            jumped.links.len(),
+            1,
+            "a 1 m link was not taken over a 20 m walk"
         );
     }
 }

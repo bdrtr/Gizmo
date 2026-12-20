@@ -50,6 +50,14 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Navmesh links: ways across that are not walked.** A `NavMesh` knew walkable ground and
+  nothing else, so two floors joined only by a lift, a ladder or a drop were two meshes and no
+  path crossed (Fenerci's guards could not follow the player up a lift). `NavMesh::add_link(
+  NavLink::new(from, to).both_ways().with_cost(metres))` says the crossing is there and what it
+  costs; `find_route(from, to)` plans over walking and links and returns a `NavRoute` whose
+  `links` say which legs are not walked (`link_into(index)`), so the game does the crossing — wait
+  on the lift, play the climb. `find_path` stays on foot. Test:
+  `a_route_takes_a_link_where_walking_cannot_or_costs_more`.
 - **`ballistics`: where to throw.** `gizmo_physics_core::ballistics::launch_velocity(from, to,
   speed, gravity, Arc::Low | Arc::High)` is the velocity that lands a projectile on a point at a
   given speed (`None` past its range), `launch_velocity_in(from, to, seconds, gravity)` the one
