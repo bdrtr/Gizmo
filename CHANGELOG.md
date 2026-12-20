@@ -50,6 +50,18 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A predicted player carries the game's own state, and an input the game's own buttons.**
+  `PredictedState::extra` (four numbers: a cooldown, a charge, a facing) travels back from the
+  server in `ServerMessage::PlayerState`, and the replay starts from it; `PlayerInput::buttons`
+  (bits, the game's to name) goes with the tick it was pressed on —
+  `ClientPredictor::add_input_with`. A replay runs the game's step from the acknowledged state, so
+  everything the step reads has to be in that state: with position and velocity alone, a dash on a
+  cooldown had nowhere to keep the cooldown and a reconciliation fired it again (in the test: 11 m
+  where the server had 6). An input was two axes and `jump`. `PredictedState::new(position,
+  velocity)` and `Default` for the games that need neither. `PROTOCOL_ID` 7 → 8: the payload's
+  layout changed. Found writing Tepiş (2026-12-21); `kovala` and the reference server pass the new
+  field through. Test: `a_cooldown_in_the_predicted_state_survives_reconciliation` (fails when the
+  replay drops the server's `extra`).
 - **A floored car leaves the line.** The wheel's spin solve took the car for standing still and
   found the force a wheel alone balances at, nearly `T/r`; the car then left faster than the
   wheels driving it (one tonne, four driven wheels: the car 0.17 m/s in the first step, the treads

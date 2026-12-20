@@ -65,6 +65,7 @@ fn step(s: &PredictedState, input: &PlayerInput) -> PredictedState {
     PredictedState {
         position: p,
         velocity: v,
+        ..Default::default()
     }
 }
 
@@ -132,6 +133,7 @@ impl Server {
                 state: PredictedState {
                     position: spawn,
                     velocity: [0.0; 3],
+                    ..Default::default()
                 },
                 last_input: 0,
             });
@@ -207,6 +209,7 @@ impl Server {
                     last_processed_input: p.last_input,
                     position: p.state.position,
                     velocity: p.state.velocity,
+                    extra: p.state.extra,
                 },
             );
         }
@@ -292,6 +295,7 @@ impl Client {
             me: PredictedState {
                 position: [0.0, 0.5, 0.0],
                 velocity: [0.0; 3],
+                ..Default::default()
             },
             others: HashMap::new(),
             it: 0,
@@ -311,11 +315,16 @@ impl Client {
                     last_processed_input,
                     position,
                     velocity,
+                    ..
                 } => {
                     let fresh = self.reconciled == 0;
                     let fixed = self.predictor.reconcile(
                         last_processed_input,
-                        PredictedState { position, velocity },
+                        PredictedState {
+                            position,
+                            velocity,
+                            ..Default::default()
+                        },
                         step,
                     );
                     // Kusursuz bir tahminin düzeltmesi sıfırdır; ilk durum tahminin başlangıcıdır.

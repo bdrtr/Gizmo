@@ -16,7 +16,10 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 /// Wire-level protocol version; client and server must agree on this to connect.
-pub const PROTOCOL_ID: u64 = 7;
+///
+/// 8 (2026-12-21): [`PlayerInput::buttons`] and [`ServerMessage::PlayerState`]'s `extra` changed
+/// the payload's layout; a build from before must not get as far as exchanging messages.
+pub const PROTOCOL_ID: u64 = 8;
 
 /// Position + rotation of a single networked entity, sent for interpolation.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -63,6 +66,13 @@ pub struct PlayerInput {
     /// reconciliation replays stored inputs verbatim, that detection must be a pure function
     /// of the state being replayed, or a correction will produce a second jump.
     pub jump: bool,
+    /// The game's own buttons, one a bit — a dash, a shot, a block: levels, like
+    /// [`jump`](Self::jump), and the game's to name. 0 from
+    /// [`ClientPredictor::add_input`](crate::client_server::prediction::ClientPredictor::add_input).
+    ///
+    /// An input was two axes and one button; a game with a second action had no way to send it
+    /// with the tick it belongs to, and so no way to predict it.
+    pub buttons: u32,
     /// Seconds of simulation this one input covers.
     ///
     /// It travels on the wire because reconciliation replays the *stored* step rather than
@@ -167,6 +177,10 @@ pub enum ServerMessage {
         position: [f32; 3],
         /// Its velocity at the same moment.
         velocity: [f32; 3],
+        /// The rest of the state the step runs on
+        /// ([`PredictedState::extra`](crate::client_server::prediction::PredictedState::extra)),
+        /// as the server has it.
+        extra: [f32; 4],
     },
     /// The game's own message — see [`ClientMessage::Custom`].
     Custom(Vec<u8>),
@@ -355,6 +369,7 @@ mod tests {
             move_x: 1.0,
             move_z: -0.5,
             jump: true,
+            buttons: 0b101,
             dt: 0.016,
         };
         let bytes = enc(&ClientMessage::Input(input));

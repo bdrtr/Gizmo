@@ -100,6 +100,7 @@ pub fn server_network_system(world: &World, dt: f32) {
                 last_processed_input: p.last_processed_input,
                 position: p.position,
                 velocity: p.velocity,
+                extra: [0.0; 4],
             },
         );
     }

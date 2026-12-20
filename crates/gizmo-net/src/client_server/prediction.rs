@@ -8,12 +8,32 @@ use super::protocol::{tick_is_newer, PlayerInput};
 use std::collections::VecDeque;
 
 /// The local state the client predicted (applied to the physics engine immediately).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct PredictedState {
     /// Predicted world-space position `[x, y, z]`.
     pub position: [f32; 3],
     /// Predicted linear velocity `[x, y, z]`.
     pub velocity: [f32; 3],
+    /// Whatever else the game's step reads and writes: a cooldown, a charge, a facing, whether a
+    /// button was down on the last tick. The server sends it back with the position
+    /// ([`ServerMessage::PlayerState`](super::protocol::ServerMessage::PlayerState)), and the
+    /// replay starts from the server's.
+    ///
+    /// A step is replayed from the acknowledged state, so everything it depends on has to be in
+    /// that state. Position and velocity were all there was: a dash on a cooldown had nowhere to
+    /// keep the cooldown, and a replay fired the dash a second time (Tepiş, 2026-12-21).
+    pub extra: [f32; 4],
+}
+
+impl PredictedState {
+    /// A state with a position and a velocity, and nothing in [`extra`](Self::extra).
+    pub fn new(position: [f32; 3], velocity: [f32; 3]) -> Self {
+        Self {
+            position,
+            velocity,
+            extra: [0.0; 4],
+        }
+    }
 }
 
 /// Tracks unacknowledged inputs so the client can reconcile against authoritative server state.
@@ -42,11 +62,25 @@ impl ClientPredictor {
 
     /// Produce a new input and add it to the queue.
     pub fn add_input(&mut self, move_x: f32, move_z: f32, jump: bool, dt: f32) -> PlayerInput {
+        self.add_input_with(move_x, move_z, jump, 0, dt)
+    }
+
+    /// [`add_input`](Self::add_input) with the game's own buttons
+    /// ([`PlayerInput::buttons`]).
+    pub fn add_input_with(
+        &mut self,
+        move_x: f32,
+        move_z: f32,
+        jump: bool,
+        buttons: u32,
+        dt: f32,
+    ) -> PlayerInput {
         let input = PlayerInput {
             tick: self.current_tick,
             move_x,
             move_z,
             jump,
+            buttons,
             dt,
         };
         self.pending_inputs.push_back(input);
@@ -107,6 +141,7 @@ mod tests {
                 state.position[2] + input.move_z * input.dt,
             ],
             velocity: state.velocity,
+            ..Default::default()
         }
     }
 
@@ -133,6 +168,7 @@ mod tests {
         let server_state = PredictedState {
             position: [10.0, 0.0, 0.0],
             velocity: [0.0; 3],
+            ..Default::default()
         };
         let corrected = p.reconcile(0, server_state, step);
 
@@ -152,6 +188,7 @@ mod tests {
         let server_state = PredictedState {
             position: [5.0, 0.0, 0.0],
             velocity: [0.0; 3],
+            ..Default::default()
         };
         // Sunucu son girdiyi (tick 1) işledi → tüm kuyruk onaylı.
         let corrected = p.reconcile(1, server_state, step);
@@ -178,6 +215,7 @@ mod tests {
         let server = PredictedState {
             position: [3.0, 4.0, 5.0],
             velocity: [1.0, 0.0, 0.0],
+            ..Default::default()
         };
         let corrected = p.reconcile(0, server, |_s, _i| panic!("boş kuyrukta replay olmamalı"));
         assert_eq!(corrected.position, [3.0, 4.0, 5.0]);
@@ -194,6 +232,7 @@ mod tests {
             PredictedState {
                 position: [s.position[0] * 2.0 + i.move_x, s.position[1], s.position[2]],
                 velocity: s.velocity,
+                ..Default::default()
             }
         }
         let mut p = ClientPredictor::new();
@@ -205,6 +244,7 @@ mod tests {
         let server = PredictedState {
             position: [0.0, 0.0, 0.0],
             velocity: [0.0; 3],
+            ..Default::default()
         };
         let corrected = p.reconcile(4, server, scale_step);
         assert_eq!(
@@ -229,6 +269,7 @@ mod tests {
         let server = PredictedState {
             position: [100.0, 0.0, 0.0],
             velocity: [0.0; 3],
+            ..Default::default()
         };
         let corrected = p.reconcile(u32::MAX - 1, server, step);
 
@@ -256,6 +297,7 @@ mod tests {
         let at = |x: f32| PredictedState {
             position: [x, 0.0, 0.0],
             velocity: [0.0; 3],
+            ..Default::default()
         };
         let paired = p.clone().reconcile(10, at(11.0), step);
         assert_eq!(paired.position[0], 20.0);
@@ -263,6 +305,45 @@ mod tests {
         assert_eq!(
             apart.position[0], 18.0,
             "the mismatch is what PlayerState exists to prevent"
+        );
+    }
+
+    /// **A cooldown carried in the predicted state survives a reconciliation.** A dash on a button,
+    /// with a cooldown: the client holds the button for ten ticks, the server acknowledges the
+    /// fourth with the state it had then — cooldown included — and the replay of the rest ends
+    /// where a straight run of all ten does. With nowhere to carry the cooldown the replay starts
+    /// with none, dashes again, and lands somewhere the server never put the player.
+    #[test]
+    fn a_cooldown_in_the_predicted_state_survives_reconciliation() {
+        const DASH: u32 = 1;
+        fn step(s: &PredictedState, i: &PlayerInput) -> PredictedState {
+            let mut next = s.clone();
+            next.extra[0] = (s.extra[0] - i.dt).max(0.0);
+            if i.buttons & DASH != 0 && next.extra[0] == 0.0 {
+                next.position[0] += 5.0;
+                next.extra[0] = 1.0;
+            }
+            next.position[0] += i.move_x * i.dt;
+            next
+        }
+        let mut predictor = ClientPredictor::new();
+        let mut predicted = PredictedState::default();
+        let mut at_ack = predicted.clone();
+        for tick in 0..10 {
+            let input = predictor.add_input_with(1.0, 0.0, false, DASH, 0.1);
+            predicted = step(&predicted, &input);
+            if tick == 3 {
+                at_ack = predicted.clone();
+            }
+        }
+        assert!(
+            (predicted.position[0] - 6.0).abs() < 1e-4 && at_ack.extra[0] > 0.5,
+            "one dash and ten steps: {predicted:?}; the cooldown is running at the ack: {at_ack:?}"
+        );
+        let replayed = predictor.reconcile(3, at_ack, step);
+        assert_eq!(
+            replayed, predicted,
+            "the replay ends where the prediction did"
         );
     }
 }
