@@ -50,6 +50,10 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A hand-written `MaterialDesc` may name only what it changes.** `"MaterialDesc":
+  "(albedo:(1.0,0.2,0.1,1.0))"` in a scene file now reads, the rest the default's (`#[serde(default)]`
+  on the struct). The first thirteen fields were required, so that line failed and the entity came
+  up without its material. Test: `a_description_with_only_its_colour_reads` (fails without it).
 - **`Color::to_srgb_hex()`** — the inverse of `Color::srgb_hex`, which had none (`to_hex` writes
   the linear channels, the inverse of `hex`): a colour read from a scene can be written back as the
   code it was authored with. Test: `an_srgb_hex_code_reads_back_as_written` (every 8-bit value).

@@ -641,7 +641,13 @@ impl MaterialMaps {
 ///
 /// The pair is kept in step by two systems in [`crate::material_sync`]: one writes a description
 /// for every live material, the other builds a material for every description that has none.
+///
+/// In a file, a field left out is the [`Default`]'s (`#[serde(default)]` on the struct): a scene
+/// written by hand says `"MaterialDesc": "(albedo:(1.0,0.2,0.1,1.0))"` and no more. The first
+/// thirteen fields used to be required, so that line failed to read and the entity came up without
+/// its material (2026-12-20).
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct MaterialDesc {
     /// See [`Material::albedo`].
     pub albedo: gizmo_math::Vec4,
@@ -1456,5 +1462,31 @@ mod baked_lit_shading_tests {
             src.contains("in.color.a * in.inst_albedo.a * tex.a"),
             "vertex alpha no longer reaches the fragment's output alpha"
         );
+    }
+}
+
+#[cfg(test)]
+mod hand_written_tests {
+    use super::MaterialDesc;
+
+    /// A description that names only its colour reads, the rest the default's; and a file that
+    /// names everything still reads as written.
+    #[test]
+    fn a_description_with_only_its_colour_reads() {
+        let red: MaterialDesc =
+            ron::from_str("(albedo:(1.0,0.2,0.1,1.0))").expect("a hand-written description");
+        let want = MaterialDesc {
+            albedo: gizmo_math::Vec4::new(1.0, 0.2, 0.1, 1.0),
+            ..Default::default()
+        };
+        assert_eq!(red, want);
+
+        let full = MaterialDesc {
+            roughness: 0.9,
+            reflectance: 0.08,
+            ..Default::default()
+        };
+        let text = ron::to_string(&full).expect("writes");
+        assert_eq!(ron::from_str::<MaterialDesc>(&text).expect("reads"), full);
     }
 }
