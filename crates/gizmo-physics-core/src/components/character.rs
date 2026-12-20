@@ -175,7 +175,8 @@ pub struct CharacterController {
     /// How high above the water's surface a ledge may be for a swimmer to **climb out onto it**,
     /// in metres (`0.0` by default: off). A swimmer pushing against a bank, a pool's rim or a
     /// boat's deck whose top is no higher than this — and any shelf under the water its feet do
-    /// not clear — is put on top of it, where there is room to stand. Without it the swim mode
+    /// not clear — is put on top of it, where there is room to stand. Not while it is swimming
+    /// downward: a diver is not hoisted onto the shelf beside it. Without it the swim mode
     /// has no way up: it does not climb steps, so a pool with a rim could only be left where its
     /// bottom rose to wading depth (a ramp, stairs), and a game had to build those into every
     /// shore (Fenerci's cistern).

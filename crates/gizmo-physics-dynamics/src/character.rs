@@ -752,7 +752,8 @@ fn climb_out(
     radius: f32,
     water_y: f32,
 ) -> Option<Vec3> {
-    if kcc.swim_climb <= 0.0 {
+    // Off; or diving — a swimmer on its way down is not hoisted onto the shelf beside it.
+    if kcc.swim_climb <= 0.0 || kcc.target_velocity.y < -0.1 {
         return None;
     }
     let ahead = Vec3::new(kcc.target_velocity.x, 0.0, kcc.target_velocity.z);
@@ -1495,6 +1496,38 @@ mod tests {
         assert!(
             off.x < 3.0 && swimming,
             "climbed with the setting off: {off:?}"
+        );
+
+        // Diving beside a shelf under the water: down it goes, not up onto the shelf.
+        let colliders = vec![(
+            BodyHandle::from_id(1),
+            Transform::new(Vec3::new(6.0, -6.5, 0.0)),
+            box_collider(5.0, 5.0, 5.0),
+        )];
+        let mut transform = Transform::new(Vec3::new(0.3, -1.0, 0.0));
+        let mut vel = Velocity::new(Vec3::ZERO);
+        let mut kcc = CharacterController {
+            target_velocity: Vec3::new(1.0, -2.0, 0.0),
+            swim_depth: 0.55,
+            swim_climb: 0.6,
+            ..Default::default()
+        };
+        for _ in 0..180 {
+            update_character(
+                BodyHandle::from_id(0),
+                &mut kcc,
+                &mut transform,
+                &mut vel,
+                &me,
+                &colliders,
+                Some(0.0),
+                1.0 / 60.0,
+            );
+        }
+        assert!(
+            transform.position.y < -3.0,
+            "a diving swimmer was put on the shelf beside it: {:?}",
+            transform.position
         );
     }
 

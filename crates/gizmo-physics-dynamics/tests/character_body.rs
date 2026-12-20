@@ -237,3 +237,77 @@ fn a_teleported_character_does_not_launch_what_it_lands_on() {
         at(&world, c)
     );
 }
+
+/// A character's body is where the character is **now**: after it has walked, and after it has
+/// been put somewhere, a ray and an overlap find it there and not where it was.
+#[test]
+fn queries_find_a_character_where_it_has_gone() {
+    let mut world = level();
+    let c = character(&mut world, Vec3::new(0.0, 0.7, 6.0), true);
+    for _ in 0..3 {
+        step(&mut world);
+    }
+    let me = BodyHandle::from_id(c.id());
+    let found_at = |world: &World, x: f32, z: f32| {
+        let pw = world.get_resource::<PhysicsWorld>().unwrap();
+        let ray = Ray::new(Vec3::new(x, 5.0, z), Vec3::NEG_Y);
+        let by_ray = pw
+            .raycast_filtered(&ray, 10.0, QueryFilter::default())
+            .is_some_and(|h| h.entity == me);
+        let over = Collider::box_collider(Vec3::new(0.5, 0.5, 0.5)).shape;
+        let by_overlap = pw
+            .overlap_shape(
+                &over,
+                Vec3::new(x, 0.7, z),
+                gizmo_math::Quat::IDENTITY,
+                QueryFilter::default(),
+            )
+            .contains(&me);
+        (by_ray, by_overlap)
+    };
+    assert_eq!(found_at(&world, 0.0, 6.0), (true, true), "where it started");
+    // Walks 3 m along +x.
+    world
+        .query_mut::<&mut CharacterController>()
+        .get_mut(c)
+        .unwrap()
+        .target_velocity = Vec3::new(3.0, 0.0, 0.0);
+    for _ in 0..60 {
+        step(&mut world);
+    }
+    world
+        .query_mut::<&mut CharacterController>()
+        .get_mut(c)
+        .unwrap()
+        .target_velocity = Vec3::ZERO;
+    for _ in 0..5 {
+        step(&mut world);
+    }
+    let x = at(&world, c).x;
+    assert!((x - 3.0).abs() < 0.2, "walked to {x}");
+    assert_eq!(found_at(&world, x, 6.0), (true, true), "where it walked to");
+    assert_eq!(
+        found_at(&world, 0.0, 6.0),
+        (false, false),
+        "where it walked from"
+    );
+    // Put somewhere else in one step.
+    world
+        .query_mut::<&mut Transform>()
+        .get_mut(c)
+        .unwrap()
+        .position = Vec3::new(-8.0, 0.7, -9.0);
+    for _ in 0..3 {
+        step(&mut world);
+    }
+    assert_eq!(
+        found_at(&world, -8.0, -9.0),
+        (true, true),
+        "where it was put"
+    );
+    assert_eq!(
+        found_at(&world, x, 6.0),
+        (false, false),
+        "where it was taken from"
+    );
+}

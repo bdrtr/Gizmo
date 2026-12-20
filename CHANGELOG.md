@@ -54,8 +54,8 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   climb, so a pool with a rim could only be left where its bottom rose to wading depth, and every
   shore needed stairs or a ramp built in. A swimmer pushing against a ledge whose top is no more
   than `swim_climb` above the water (0, off, by default), flat enough and with room to stand, is
-  put on top of it; a higher wall is still a wall. Test:
-  `a_swimmer_climbs_out_onto_a_bank_within_its_reach`.
+  put on top of it; a higher wall is still a wall, and a swimmer on its way down (diving) is not
+  hoisted onto the shelf beside it. Test: `a_swimmer_climbs_out_onto_a_bank_within_its_reach`.
 - **`CharacterController::crushed`: caught between a moving body and what is behind.** A body
   moving into a character pushes it out of the way; when there is no way, the body it is still
   inside (by more than 10 cm) is reported here each step, for the game to decide what a crusher
