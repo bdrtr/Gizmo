@@ -41,8 +41,10 @@ use gizmo_physics_rigid::world::{PhysicsWorld, QueryFilter};
 pub struct WheelGroundHit {
     /// Nearest qualifying hit along the strut ray.
     pub hit: RaycastHit,
-    /// `PhysicsMaterial::dynamic_friction` of the collider that was hit. Multiplied into the
-    /// tyre's friction circle alongside the weather factor.
+    /// The dynamic friction of the surface where the ray hit it
+    /// ([`Collider::dynamic_friction_at`]): the collider's material's, or on a heightfield that
+    /// carries friction per sample, the ground's at that point. Multiplied into the tyre's
+    /// friction circle alongside the weather factor.
     pub dynamic_friction: f32,
 }
 
@@ -126,7 +128,9 @@ impl WheelGroundQuery for ColliderListQuery<'_> {
                             normal,
                             distance: dist,
                         },
-                        dynamic_friction: other_col.material.dynamic_friction,
+                        // (at the point touched: a heightfield may carry its grip per sample)
+                        dynamic_friction: other_col
+                            .dynamic_friction_at(other_trans, ray.point_at(dist)),
                     });
                 }
             }
@@ -158,7 +162,8 @@ impl WheelGroundQuery for PhysicsWorld {
         let dynamic_friction = self
             .entity_index_map
             .get(&hit.entity.id())
-            .map(|&i| self.colliders[i].material.dynamic_friction)
+            // (at the point touched: a painted terrain is gravel here and grass there)
+            .map(|&i| self.colliders[i].dynamic_friction_at(&self.transforms[i], hit.point))
             .unwrap_or(PhysicsMaterial::ASPHALT.dynamic_friction);
         Some(WheelGroundHit {
             hit,
@@ -220,6 +225,49 @@ mod tests {
             );
         }
         (pw, bodies)
+    }
+
+    /// A wheel on a terrain that carries its grip per sample has the grip of the ground under it —
+    /// by either query. (It had the collider's one friction wherever it stood.)
+    #[test]
+    fn a_wheel_has_the_grip_of_the_ground_under_it() {
+        // 3 × 2 samples 10 m apart, flat at y = 0: grip 0.3 at x = -10, 0.9 at x = +10.
+        let terrain = Collider::heightfield(vec![0.0; 6], 2, 3, Vec3::new(10.0, 1.0, 10.0))
+            .with_heightfield_friction(vec![0.3, 0.6, 0.9, 0.3, 0.6, 0.9]);
+        let ground = (
+            BodyHandle::from_id(GROUND),
+            Transform::new(Vec3::ZERO),
+            terrain,
+        );
+        let mut world = PhysicsWorld::new();
+        world.add_body(
+            ground.0,
+            RigidBody::new_static(),
+            ground.1,
+            Velocity::default(),
+            ground.2.clone(),
+        );
+        let list = [ground];
+        let chassis = BodyHandle::from_id(CHASSIS);
+        for (x, want) in [(-10.0, 0.3), (0.0, 0.6), (10.0, 0.9), (5.0, 0.75)] {
+            let ray = Ray::new(Vec3::new(x, 1.0, 1.0), Vec3::NEG_Y);
+            let by_world = world
+                .cast_wheel_ray(&ray, 3.0, chassis)
+                .expect("the world's ray meets the terrain");
+            let by_list = ColliderListQuery::new(&list)
+                .cast_wheel_ray(&ray, 3.0, chassis)
+                .expect("the list's ray meets the terrain");
+            assert!(
+                (by_world.dynamic_friction - want).abs() < 1e-5,
+                "world at x = {x}: {}",
+                by_world.dynamic_friction
+            );
+            assert!(
+                (by_list.dynamic_friction - want).abs() < 1e-5,
+                "list at x = {x}: {}",
+                by_list.dynamic_friction
+            );
+        }
     }
 
     /// The filter contract the suspension model relies on: the chassis is invisible, triggers

@@ -486,12 +486,53 @@ impl Collider {
             cols,
             scale,
             local_aabb: gizmo_math::Aabb::new(Vec3::ZERO, Vec3::ZERO),
+            friction: None,
         };
         shape.local_aabb = shape.measure_local_aabb();
         Self {
             shape: ColliderShape::Heightfield(shape),
             ..Default::default()
         }
+    }
+
+    /// The same heightfield, with its ground's dynamic friction at each sample (row-major, one per
+    /// height) — grip that changes over the terrain: the gravel of a road, the grass beside it.
+    /// [`dynamic_friction_at`](Self::dynamic_friction_at) reads it; a wheel asks that where it
+    /// touches. Rigid-body contacts still use the collider's one material.
+    ///
+    /// A list of another length than the heights, or on a collider that is not a heightfield, is
+    /// left out with a warning — the collider keeps its material's friction everywhere.
+    #[must_use]
+    pub fn with_heightfield_friction(mut self, friction: Vec<f32>) -> Self {
+        match &mut self.shape {
+            ColliderShape::Heightfield(field) if friction.len() == field.heights.len() => {
+                field.friction = Some(std::sync::Arc::new(friction));
+            }
+            ColliderShape::Heightfield(field) => tracing::warn!(
+                samples = field.heights.len(),
+                friction = friction.len(),
+                "heightfield friction needs one value per height sample; left out"
+            ),
+            _ => {
+                tracing::warn!("with_heightfield_friction on a collider that is not a heightfield")
+            }
+        }
+        self
+    }
+
+    /// The dynamic friction of this collider's surface at a point in the world, the collider
+    /// standing at `transform`: its material's — except on a heightfield that carries friction per
+    /// sample ([`with_heightfield_friction`](Self::with_heightfield_friction)), where it is the
+    /// ground's at that point.
+    #[must_use]
+    pub fn dynamic_friction_at(&self, transform: &Transform, point: Vec3) -> f32 {
+        if let ColliderShape::Heightfield(field) = &self.shape {
+            let local = transform.rotation.inverse() * (point - transform.position);
+            if let Some(friction) = field.friction_at(local) {
+                return friction;
+            }
+        }
+        self.material.dynamic_friction
     }
 
     /// The convex hull of `points`, computed now via [`crate::quickhull`].
@@ -1369,9 +1410,47 @@ pub struct HeightfieldShape {
     /// recomputed on deserialize.
     #[serde(skip)]
     pub local_aabb: gizmo_math::Aabb,
+    /// The ground's dynamic friction at each sample, row-major like `heights` — or `None`: the
+    /// collider's material everywhere. Set with [`Collider::with_heightfield_friction`].
+    ///
+    /// A terrain is one collider and had one grip: gravel, grass and rock painted on it drove the
+    /// same. This is where the surface says otherwise — read by
+    /// [`Collider::dynamic_friction_at`], which a wheel asks where it touches.
+    pub friction: Option<std::sync::Arc<Vec<f32>>>,
 }
 
 impl HeightfieldShape {
+    /// The dynamic friction at a point of the field's own frame (`y` is not read), blended between
+    /// the four samples around it; `None` where the field carries none. Outside the field it is
+    /// the nearest edge's.
+    #[must_use]
+    pub fn friction_at(&self, local: Vec3) -> Option<f32> {
+        let friction = self.friction.as_ref()?;
+        if self.rows < 2 || self.cols < 2 || self.scale.x <= 0.0 || self.scale.z <= 0.0 {
+            return None;
+        }
+        let at = |v: f32, size: f32, n: u32| {
+            (v / size + (n - 1) as f32 * 0.5).clamp(0.0, (n - 1) as f32)
+        };
+        let (c, r) = (
+            at(local.x, self.scale.x, self.cols),
+            at(local.z, self.scale.z, self.rows),
+        );
+        let (c0, r0) = (
+            (c.floor() as u32).min(self.cols - 2),
+            (r.floor() as u32).min(self.rows - 2),
+        );
+        let (tc, tr) = (c - c0 as f32, r - r0 as f32);
+        let sample = |row: u32, col: u32| {
+            friction
+                .get((row as usize) * (self.cols as usize) + col as usize)
+                .copied()
+        };
+        let near = sample(r0, c0)? * (1.0 - tc) + sample(r0, c0 + 1)? * tc;
+        let far = sample(r0 + 1, c0)? * (1.0 - tc) + sample(r0 + 1, c0 + 1)? * tc;
+        Some(near * (1.0 - tr) + far * tr)
+    }
+
     /// The height at one sample, already multiplied by `scale.y`. Out-of-range indices give
     /// `0.0` rather than panicking — this is read on hot paths over data that may come from a
     /// file.
@@ -1474,6 +1553,9 @@ struct HeightfieldShapeData {
     rows: u32,
     cols: u32,
     scale: Vec3,
+    /// Absent from a file written before the field could carry it, and from one that has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    friction: Option<Vec<f32>>,
 }
 
 impl From<HeightfieldShapeData> for HeightfieldShape {
@@ -1484,6 +1566,7 @@ impl From<HeightfieldShapeData> for HeightfieldShape {
             cols: data.cols,
             scale: data.scale,
             local_aabb: gizmo_math::Aabb::new(Vec3::ZERO, Vec3::ZERO),
+            friction: data.friction.map(std::sync::Arc::new),
         };
         if shape.heights.len() != (shape.rows as usize) * (shape.cols as usize) {
             tracing::warn!(
@@ -1508,6 +1591,7 @@ impl From<HeightfieldShape> for HeightfieldShapeData {
             rows: shape.rows,
             cols: shape.cols,
             scale: shape.scale,
+            friction: shape.friction.map(|f| (*f).clone()),
         }
     }
 }
@@ -1616,6 +1700,52 @@ gizmo_core::impl_component!(Collider);
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A heightfield's grip is its ground's where it carries one — blended between samples, the
+    /// nearest edge's outside — and its material's where it does not; other shapes have their
+    /// material's everywhere. And it is in the file.
+    #[test]
+    fn a_heightfield_has_the_grip_of_the_ground_at_a_point() {
+        // 3 × 2 samples, 10 m apart: x ∈ {-10, 0, 10}, z ∈ {-5, 5}.
+        let plain = Collider::heightfield(vec![0.0; 6], 2, 3, Vec3::new(10.0, 1.0, 10.0));
+        let at = Transform::new(Vec3::new(100.0, 0.0, 0.0));
+        let material = plain.material.dynamic_friction;
+        assert_eq!(
+            plain.dynamic_friction_at(&at, Vec3::new(100.0, 0.0, 0.0)),
+            material
+        );
+
+        let painted = plain
+            .clone()
+            .with_heightfield_friction(vec![0.2, 0.4, 0.8, 0.2, 0.4, 0.8]);
+        let grip = |x: f32, z: f32| painted.dynamic_friction_at(&at, Vec3::new(100.0 + x, 3.0, z));
+        assert!((grip(-10.0, -5.0) - 0.2).abs() < 1e-6);
+        assert!((grip(0.0, 5.0) - 0.4).abs() < 1e-6);
+        assert!((grip(5.0, 0.0) - 0.6).abs() < 1e-6, "between 0.4 and 0.8");
+        assert!((grip(40.0, 0.0) - 0.8).abs() < 1e-6, "outside: the edge's");
+
+        // A list of the wrong length is left out; another shape has its material's grip.
+        let wrong = plain.clone().with_heightfield_friction(vec![0.1; 5]);
+        assert_eq!(wrong.dynamic_friction_at(&at, at.position), material);
+        let slab = Collider::box_collider(Vec3::ONE).with_heightfield_friction(vec![0.1]);
+        assert_eq!(slab.dynamic_friction_at(&at, at.position), material);
+
+        // Through what a file holds and back, the grip is still there; a field without one writes
+        // none (a file from before the field could carry it reads the same way).
+        let ColliderShape::Heightfield(field) = &painted.shape else {
+            panic!("a heightfield");
+        };
+        let data = HeightfieldShapeData::from(field.clone());
+        assert_eq!(
+            data.friction.as_deref(),
+            Some(&[0.2, 0.4, 0.8, 0.2, 0.4, 0.8][..])
+        );
+        assert_eq!(&HeightfieldShape::from(data), field);
+        let ColliderShape::Heightfield(bare) = &plain.shape else {
+            panic!("a heightfield");
+        };
+        assert_eq!(HeightfieldShapeData::from(bare.clone()).friction, None);
+    }
 
     /// The thickness a pair is judged fast against is the shape's own, however it is turned, and
     /// never more than half its thinnest width: a box exactly, a hull of the same box at most that

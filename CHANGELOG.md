@@ -50,6 +50,16 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A terrain grips by what is painted on it.** A wheel took the friction of the collider it
+  touched — one number per collider, so a painted terrain (one heightfield) drove the same on its
+  gravel, its grass and its rock; `GroundPaint` knew which layer was where and physics never asked
+  (Toz, 2026-12-20). A heightfield may now carry its ground's dynamic friction per sample
+  (`Collider::with_heightfield_friction`, saved with the shape), a wheel reads the surface where it
+  touches (`Collider::dynamic_friction_at`, through both wheel queries), and a painted field makes
+  such a collider from one friction per layer (`HeightField::collider_with_friction`). Rigid-body
+  contacts still use the collider's one material. Tests:
+  `a_heightfield_has_the_grip_of_the_ground_at_a_point`, `a_wheel_has_the_grip_of_the_ground_under_it`
+  (fails reading the material), `a_painted_fields_collider_grips_by_its_paint`.
 - **Gizmo Studio: what is typed into the editor is not typed into the game.** Under ▶, while a text
   field of the editor has the keyboard (the hierarchy's filter, an inspector field), the game has
   none (`EditorState::typing`, `Input::release_keyboard`, new): a name typed into the filter walked

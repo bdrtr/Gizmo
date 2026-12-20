@@ -193,6 +193,52 @@ impl HeightField {
     /// Rebuild it after an edit; a collider does not watch its field.
     #[must_use]
     pub fn collider(&self) -> Collider {
+        self.bare_collider()
+    }
+
+    /// [`collider`](Self::collider), with the ground's grip where it is painted: each sample's
+    /// dynamic friction is its layers' (`layer_friction`, one per layer of `paint`) weighed by the
+    /// paint — gravel on the road, grass beside it. A wheel reads the friction where it touches
+    /// (`Collider::dynamic_friction_at`); without this a terrain is one collider with one grip,
+    /// whatever is painted on it.
+    ///
+    /// # Panics
+    ///
+    /// When `paint` is on another grid than the field, or `layer_friction` is not one value per
+    /// layer of the paint.
+    #[must_use]
+    pub fn collider_with_friction(
+        &self,
+        paint: &crate::GroundPaint,
+        layer_friction: &[f32],
+    ) -> Collider {
+        assert_eq!(
+            paint.grid(),
+            &self.grid,
+            "the paint is on another grid than the field"
+        );
+        assert_eq!(
+            layer_friction.len(),
+            paint.layers() as usize,
+            "one friction per layer of the paint"
+        );
+        let friction = self
+            .grid
+            .all()
+            .samples()
+            .map(|(c, r)| {
+                paint
+                    .weights(c, r)
+                    .iter()
+                    .zip(layer_friction)
+                    .map(|(w, f)| w * f)
+                    .sum()
+            })
+            .collect();
+        self.bare_collider().with_heightfield_friction(friction)
+    }
+
+    fn bare_collider(&self) -> Collider {
         let cell = self.grid.cell();
         Collider::heightfield(
             self.heights.clone(),
@@ -232,6 +278,35 @@ mod tests {
         let grid = TerrainGrid::new(4, 3, Vec2::new(10.0, 10.0)).unwrap();
         let h = [0.0, 3.0, 1.2, 5.4, 1.8, 6.0, 0.6, 2.4, 4.8, 1.2, 4.2, 0.0];
         HeightField::from_samples(grid, h.to_vec()).unwrap()
+    }
+
+    /// A painted field's collider has, at each sample, the grip of what is painted there: a layer's
+    /// own where it is alone, the weighted mean where two meet.
+    #[test]
+    fn a_painted_fields_collider_grips_by_its_paint() {
+        let field = saddle();
+        let mut paint = crate::GroundPaint::new(*field.grid(), 2).unwrap();
+        paint.fill(0);
+        // Layer 1 fully on the first sample, half on the second.
+        paint.set_weights(0, 0, &[0.0, 1.0]);
+        paint.set_weights(1, 0, &[0.5, 0.5]);
+        let collider = field.collider_with_friction(&paint, &[0.5, 0.9]);
+        let at = |col: u32, row: u32| {
+            let p = field.position(col, row);
+            collider.dynamic_friction_at(&Transform::new(Vec3::ZERO), p)
+        };
+        assert!((at(0, 0) - 0.9).abs() < 1e-6);
+        assert!((at(1, 0) - 0.7).abs() < 1e-6);
+        assert!((at(2, 0) - 0.5).abs() < 1e-6);
+        assert!((at(3, 2) - 0.5).abs() < 1e-6);
+        // The surface itself is the plain collider's.
+        let same_surface = match (&collider.shape, &field.collider().shape) {
+            (ColliderShape::Heightfield(a), ColliderShape::Heightfield(b)) => {
+                (&a.heights, a.rows, a.cols) == (&b.heights, b.rows, b.cols)
+            }
+            _ => false,
+        };
+        assert!(same_surface);
     }
 
     /// Points inside every drawn triangle, by barycentric weights, and the triangle's own height there.
