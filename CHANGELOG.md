@@ -50,6 +50,29 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **The editor: the scene that is open is the one that loaded, and a load that fails destroys
+  nothing.** Three ways to lose a scene file, found opening a game's level in Gizmo Studio
+  (2026-12-20):
+  - Only the file dialog recorded which scene is open (`EditorState::scene_path`). A scene opened
+    from the asset browser, dropped on the viewport or from a menu left the path of the one before
+    it — and Ctrl+S, and the autosave, wrote the new scene over the old file. A loaded scene now
+    becomes the open one, with nothing unsaved.
+  - The open scene was cleared *before* the file was read: a missing or unparseable file left an
+    empty scene under the old path, for the next save to write over that file. The file is read and
+    parsed first; a load that fails leaves the open scene, its path and its unsaved flag as they were.
+  - Two pieces of code serviced the same requests, and in the studio the wrong one won: the app
+    loop's `editor_runtime::process_scene_requests` ran straight after the UI and took every save,
+    load and clear the toolbar, the menus and the asset browser asked for, so the studio's own
+    handling — which refuses them under ▶ (the world is then the play world) and records asset
+    identity — only ever saw Ctrl+S. A host now claims the requests with the
+    `editor_runtime::SceneRequestsHandledByHost` resource, and the studio does.
+
+  Also: "new scene" forgets the path in the app loop's handling too (the studio's did), and the
+  status bar no longer stays on "loading". Tests: `a_loaded_scene_is_the_one_a_save_writes`
+  (studio), `the_open_scene_is_the_one_that_loaded`, `a_host_that_handles_scene_requests_keeps_them`
+  (app) — each fails without its fix.
+- **`gizmo-studio path/to/level.scene` opens that scene** (`gizmo_studio::run_opening`,
+  `app::scene_argument`). The studio could open a scene only from inside it.
 - **A hand-written `MaterialDesc` may name only what it changes.** `"MaterialDesc":
   "(albedo:(1.0,0.2,0.1,1.0))"` in a scene file now reads, the rest the default's (`#[serde(default)]`
   on the struct). The first thirteen fields were required, so that line failed and the entity came

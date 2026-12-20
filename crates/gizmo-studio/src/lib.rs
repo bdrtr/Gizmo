@@ -45,7 +45,7 @@ pub mod pie;
 // The studio as a library call, on a game or on its own: see its module docs.
 pub mod app;
 
-pub use app::run;
+pub use app::{run, run_opening};
 
 pub use state::{DebugAssets, StudioGame, StudioState};
 pub use studio_input::*;

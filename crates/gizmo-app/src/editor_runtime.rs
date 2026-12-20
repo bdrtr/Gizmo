@@ -221,7 +221,28 @@ pub fn process_component_requests(world: &mut World) {
     });
 }
 
+/// A host that services the editor's scene requests itself puts this in the world, and
+/// [`process_scene_requests`] leaves them alone.
+///
+/// Gizmo Studio is that host: its own handling refuses a save, a load and a clear while ▶ is down
+/// (the world is then the play world — saving it wrote the running game over the scene file) and
+/// records asset identity. Without this resource the loop's handling here ran first, straight after
+/// the UI, and took every request the toolbar, the menus and the asset browser made — so the
+/// studio's handling only ever saw Ctrl+S, and what it guards against was unguarded everywhere else.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SceneRequestsHandledByHost;
+
+/// Whether the scene file at `path` reads and parses — asked before the open scene is cleared for it.
+fn scene_reads(path: &str) -> Result<(), String> {
+    let text = gizmo_core::vfs::read_to_string(path).map_err(|e| e.to_string())?;
+    gizmo_scene::scene::SceneData::from_ron_str(&text)
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
 /// Services the editor's scene save / load / clear requests for this frame.
+///
+/// Does nothing where the host does it ([`SceneRequestsHandledByHost`]).
 ///
 /// Polls the async file-dialog channel and promotes a chosen path into a
 /// save/load request, then drains the `EditorState` scene requests, performing
@@ -229,6 +250,9 @@ pub fn process_component_requests(world: &mut World) {
 /// and despawning the previous scene's non-editor entities on clear/load.
 #[tracing::instrument(skip_all, name = "editor_scene_requests")]
 pub fn process_scene_requests(world: &mut World) {
+    if world.get_resource::<SceneRequestsHandledByHost>().is_some() {
+        return;
+    }
     // --- EDITOR SCENE REQUESTS ---
     // 1. Poll the file-dialog channel and promote result to save/load request.
     let maybe_dialog_result = {
@@ -309,6 +333,24 @@ pub fn process_scene_requests(world: &mut World) {
     }
 
     // 4. Clear + Load
+    // A scene that does not read is not opened, and the open one stays: it used to be cleared
+    // first, which left an empty scene under the old scene's path for the next save to write.
+    let load_req = load_req.filter(|path| match scene_reads(path) {
+        Ok(()) => true,
+        Err(e) => {
+            tracing::warn!(scene = %path, error = %e, "[Editor] scene load failed; the open scene stays");
+            if let Some(mut ed) = world.get_resource_mut::<gizmo_editor::EditorState>() {
+                ed.status_message = format!("Sahne yüklenemedi: {path} ({e})");
+            }
+            false
+        }
+    });
+    if clear_req {
+        // A new scene has no file yet: a save must ask where, not write over the last one's.
+        if let Some(mut ed) = world.get_resource_mut::<gizmo_editor::EditorState>() {
+            ed.scene_path = String::new();
+        }
+    }
     if clear_req || load_req.is_some() {
         let editor_entities: std::collections::HashSet<u32> = {
             let names = world.query::<&gizmo_core::EntityName>();
@@ -359,14 +401,118 @@ pub fn process_scene_requests(world: &mut World) {
             }
             world.insert_resource(asset_manager);
             if let Some(mut ed) = world.get_resource_mut::<gizmo_editor::EditorState>() {
-                ed.status_message = if ok {
-                    format!("Yüklendi: {}", path)
+                if ok {
+                    // The open scene is this one now, whoever asked for it: only the file dialog
+                    // used to say so, and a scene opened from the asset browser was saved over
+                    // the file of the one before it.
+                    ed.scene_path = path.clone();
+                    ed.has_unsaved_changes = false;
+                    ed.status_message = format!("Yüklendi: {}", path);
                 } else {
-                    format!("Sahne yüklenemedi: {}", path)
-                };
-                ed.has_unsaved_changes = false;
+                    ed.status_message = format!("Sahne yüklenemedi: {}", path);
+                }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod scene_request_tests {
+    use super::*;
+    use gizmo_core::EntityName;
+    use gizmo_editor::EditorState;
+
+    fn editor_world() -> World {
+        let mut world = World::new();
+        world.insert_resource(EditorState::default());
+        world.insert_resource(gizmo_renderer::asset::AssetManager::new());
+        world
+    }
+
+    fn names(world: &World) -> Vec<String> {
+        let mut names: Vec<String> = world
+            .query::<&EntityName>()
+            .iter()
+            .map(|n| n.0.clone())
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn temp(name: &str) -> String {
+        std::env::temp_dir()
+            .join(format!("gizmo_app_{}_{name}", std::process::id()))
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    fn ask(world: &mut World, f: impl FnOnce(&mut EditorState)) {
+        f(&mut world.get_resource_mut::<EditorState>().unwrap());
+        process_scene_requests(world);
+    }
+
+    /// A scene that loads becomes the open one, whoever asked; one that does not load leaves the
+    /// open scene whole; a new scene has no file.
+    #[test]
+    fn the_open_scene_is_the_one_that_loaded() {
+        let mut world = editor_world();
+        let (first, second) = (temp("first.scene"), temp("second.scene"));
+        let a = world.spawn();
+        world.add_component(a, EntityName("A".into()));
+        ask(&mut world, |ed| ed.scene.save_request = Some(first.clone()));
+        let b = world.spawn();
+        world.add_component(b, EntityName("B".into()));
+        ask(&mut world, |ed| {
+            ed.scene.save_request = Some(second.clone())
+        });
+
+        // As the file dialog leaves it after the first, then the second opened from the browser.
+        ask(&mut world, |ed| {
+            ed.scene_path = first.clone();
+            ed.has_unsaved_changes = true;
+            ed.scene.load_request = Some(second.clone());
+        });
+        {
+            let ed = world.get_resource::<EditorState>().unwrap();
+            assert_eq!(ed.scene_path, second);
+            assert!(!ed.has_unsaved_changes);
+        }
+        assert_eq!(names(&world), ["A", "B"]);
+
+        let broken = temp("broken.scene");
+        std::fs::write(&broken, "this is not a scene").unwrap();
+        for bad in [temp("not_there.scene"), broken.clone()] {
+            ask(&mut world, |ed| {
+                ed.has_unsaved_changes = true;
+                ed.scene.load_request = Some(bad);
+            });
+            let ed = world.get_resource::<EditorState>().unwrap();
+            assert_eq!(ed.scene_path, second, "a failed load leaves the path");
+            assert!(ed.has_unsaved_changes, "and what was unsaved still is");
+            drop(ed);
+            assert_eq!(names(&world), ["A", "B"], "and the open scene");
+        }
+
+        ask(&mut world, |ed| ed.scene.clear_request = true);
+        assert_eq!(world.get_resource::<EditorState>().unwrap().scene_path, "");
+        assert!(names(&world).is_empty());
+        for f in [first, second, broken] {
+            let _ = std::fs::remove_file(f);
+        }
+    }
+
+    /// Where the host handles the requests, they are left for it.
+    #[test]
+    fn a_host_that_handles_scene_requests_keeps_them() {
+        let mut world = editor_world();
+        world.insert_resource(SceneRequestsHandledByHost);
+        ask(&mut world, |ed| {
+            ed.scene.load_request = Some("levels/cave.scene".into());
+            ed.scene.clear_request = true;
+        });
+        let ed = world.get_resource::<EditorState>().unwrap();
+        assert_eq!(ed.scene.load_request.as_deref(), Some("levels/cave.scene"));
+        assert!(ed.scene.clear_request);
     }
 }
 

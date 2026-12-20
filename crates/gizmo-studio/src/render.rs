@@ -356,6 +356,25 @@ fn load_scene(
     path: String,
     scene_registry: &gizmo::scene::registry::SceneRegistry,
 ) {
+    // Read before anything is removed. The open scene used to be cleared first, so a file that was
+    // missing or did not parse left an empty scene under the old scene's path — and the next
+    // Ctrl+S (or the autosave) wrote that emptiness over the file.
+    let readable = gizmo::core::vfs::read_to_string(&path)
+        .map_err(|e| e.to_string())
+        .and_then(|text| {
+            gizmo::scene::SceneData::from_ron_str(&text)
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        });
+    if let Err(e) = readable {
+        if let Some(mut ed) = world.get_resource_mut::<EditorState>() {
+            ed.status_message = format!("Sahne yüklenemedi: {path}");
+            ed.log_error(&format!(
+                "Sahne yüklenemedi: {e} — açık sahne olduğu gibi duruyor"
+            ));
+        }
+        return;
+    }
     let protected_ids = collect_protected_ids(world, editor_camera);
     despawn_non_protected(world, &protected_ids);
     let load_result = with_asset_identity(world, |world, identity| match identity {
@@ -367,7 +386,17 @@ fn load_scene(
     if let Some(mut ed) = world.get_resource_mut::<EditorState>() {
         ed.clear_selection();
         match load_result {
-            Ok(_) => ed.log_info("Sahne yüklendi."),
+            Ok(_) => {
+                // The scene that is open is now this one, and nothing in it is unsaved. Only the
+                // file dialog used to say so (`scene_path`): a scene opened from the asset browser,
+                // dropped on the viewport or named on the command line left the path of the one
+                // before it, and Ctrl+S — and the autosave — wrote the new scene over the old file.
+                // (the status bar too: it was left saying "loading" for good)
+                ed.status_message = format!("Yüklendi: {path}");
+                ed.scene_path = path;
+                ed.has_unsaved_changes = false;
+                ed.log_info("Sahne yüklendi.");
+            }
             Err(e) => ed.log_error(&format!("Sahne yüklenemedi: {}", e)),
         }
     }
@@ -844,6 +873,66 @@ mod file_request_tests {
             world.is_alive(camera),
             "the editor's camera is protected from a load"
         );
+    }
+
+    /// A scene that loads becomes the open one — whoever asked for it: Ctrl+S saves to its file,
+    /// not to the file of the scene that was open before. One that does not load changes nothing.
+    #[test]
+    fn a_loaded_scene_is_the_one_a_save_writes() {
+        let mut world = editor_world();
+        let camera = world.spawn();
+        let registry = gizmo::scene_registry_for(&world);
+        named(&mut world, "A", gizmo::math::Vec3::ZERO);
+        let first = temp_file("open_first.scene");
+        save_scene(&mut world, first.clone(), &registry);
+        let second = temp_file("open_second.scene");
+        named(&mut world, "B", gizmo::math::Vec3::ZERO);
+        save_scene(&mut world, second.clone(), &registry);
+
+        // As the file dialog leaves it after opening the first…
+        {
+            let mut ed = world.get_resource_mut::<EditorState>().unwrap();
+            ed.scene_path = first.clone();
+            ed.has_unsaved_changes = true;
+        }
+        // …and the second opened any other way (the asset browser, a drop, the command line).
+        load_scene(&mut world, camera, second.clone(), &registry);
+        {
+            let ed = world.get_resource::<EditorState>().unwrap();
+            assert_eq!(
+                ed.scene_path, second,
+                "the open scene is the one that loaded"
+            );
+            assert!(
+                ed.status_message.starts_with("Yüklendi"),
+                "{}",
+                ed.status_message
+            );
+            assert!(
+                !ed.has_unsaved_changes,
+                "a scene just loaded has nothing unsaved"
+            );
+        }
+
+        // A file that is not there, and one that is not a scene: the open scene stays, whole.
+        let broken = temp_file("open_broken.scene");
+        std::fs::write(&broken, "this is not a scene").unwrap();
+        for bad in [temp_file("not_there.scene"), broken.clone()] {
+            load_scene(&mut world, camera, bad, &registry);
+            assert_eq!(
+                world.get_resource::<EditorState>().unwrap().scene_path,
+                second,
+                "a load that failed leaves the open scene's path"
+            );
+            assert_eq!(
+                names(&world),
+                ["A", "B"],
+                "a load that failed leaves the open scene"
+            );
+        }
+        let _ = std::fs::remove_file(&broken);
+        let _ = std::fs::remove_file(&first);
+        let _ = std::fs::remove_file(&second);
     }
 
     /// A prefab dropped from the asset browser lands at the drop, and the one it was saved from

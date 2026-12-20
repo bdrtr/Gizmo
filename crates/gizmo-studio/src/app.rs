@@ -24,6 +24,29 @@ pub const LOGO: &[u8] = include_bytes!("../../../media/logo.png");
 ///
 /// What the windowed app's `run` reports: no window, no GPU.
 pub fn run(game: Option<StudioGame>) -> Result<(), gizmo::app::AppError> {
+    run_opening(game, None)
+}
+
+/// The scene a command line asks the studio to open: its first argument that is not an option
+/// (`gizmo-studio levels/cellar.scene`). The program's own name is not among `args`.
+#[must_use]
+pub fn scene_argument(args: impl IntoIterator<Item = String>) -> Option<String> {
+    args.into_iter()
+        .find(|a| !a.starts_with('-') && !a.is_empty())
+}
+
+/// [`run`], with `scene` open when the window comes up — what a file manager's "open with", or a
+/// path on the command line, asks for. Until this the studio could open a scene only from inside
+/// (the file dialog, the asset browser), so a scene could not be handed to it. A path that does
+/// not load is said in the editor's log, and the studio opens empty.
+///
+/// # Errors
+///
+/// What the windowed app's `run` reports: no window, no GPU.
+pub fn run_opening(
+    game: Option<StudioGame>,
+    scene: Option<String>,
+) -> Result<(), gizmo::app::AppError> {
     let title = game.as_ref().map_or_else(
         || "Gizmo Studio".to_string(),
         |g| format!("Gizmo Studio — {}", g.name),
@@ -46,6 +69,15 @@ pub fn run(game: Option<StudioGame>) -> Result<(), gizmo::app::AppError> {
         if let Some(game) = &game {
             (game.register)(world);
             state.game = Some(game.clone());
+        }
+        // The studio services scene requests itself (`render::render_studio`: not under ▶, with
+        // asset identity); the app loop's own handling would take them first.
+        world.insert_resource(gizmo::app::editor_runtime::SceneRequestsHandledByHost);
+        // Asked for like any other open: the first frame's file requests load it.
+        if let Some(scene) = &scene {
+            if let Some(mut ed) = world.get_resource_mut::<EditorState>() {
+                ed.request_scene_load(scene.clone());
+            }
         }
         state
     });
@@ -189,6 +221,22 @@ mod main_tests {
         assert!(
             ai < close,
             "the AI call drifted out of the gated block — it reads as gated and is not"
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::scene_argument;
+
+    #[test]
+    fn the_first_argument_that_is_not_an_option_is_the_scene() {
+        let args = |list: &[&str]| scene_argument(list.iter().map(|s| (*s).to_string()));
+        assert_eq!(args(&[]), None);
+        assert_eq!(args(&["--verbose"]), None);
+        assert_eq!(
+            args(&["--verbose", "levels/cellar.scene", "other.scene"]).as_deref(),
+            Some("levels/cellar.scene")
         );
     }
 }
