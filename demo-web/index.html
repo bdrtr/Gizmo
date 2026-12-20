@@ -78,7 +78,13 @@ Loading Gizmo Engine… (requires WebGPU)</span>
     // O panik burada bir uncaught 'error'/'unhandledrejection' olarak yüzer —
     // await init()'in try/catch'i onu YAKALAMAZ. Bu yüzden global dinleyiciler:
     window.addEventListener('error', (e) => fail(panic || e.message || String(e.error || e)));
-    window.addEventListener('unhandledrejection', (e) => fail(String(e.reason)));
+    // Not every rejected promise ends the game: the browser may refuse pointer lock (the window not
+    // focused, or just after Esc) and the game goes on (Fenerci, 2026-12-20: the refusal covered a
+    // running game with this box). Only a panic, or the wasm stopping, is fatal.
+    window.addEventListener('unhandledrejection', (e) => {
+      if (panic !== null || e.reason instanceof WebAssembly.RuntimeError) fail(panic || String(e.reason));
+      else console.warn('gizmo: a rejected request (the game goes on):', e.reason);
+    });
 
     if (!navigator.gpu) {
       fail('Tarayıcıda WebGPU (navigator.gpu) yok. / No WebGPU (navigator.gpu) in this browser.');
