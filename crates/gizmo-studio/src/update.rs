@@ -36,7 +36,8 @@ pub fn update_studio(world: &mut World, state: &mut StudioState, dt: f32, input:
     if start && state.session.is_none() {
         crate::pie::start_play(world, state);
         let count = world.iter_alive_entities().len();
-        let no_camera = game_camera_missing(world, state.game_camera);
+        // (a hooked game makes its camera in its setup, which runs at the next render hook)
+        let no_camera = state.game.is_none() && game_camera_missing(world, state.game_camera);
         if let Some(mut ed) = world.get_resource_mut::<EditorState>() {
             ed.log_info(&format!(
                 "▶ Play: oyun kendi dünyasında başladı ({count} varlık)."

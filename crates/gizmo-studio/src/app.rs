@@ -35,6 +35,14 @@ pub fn scene_argument(args: impl IntoIterator<Item = String>) -> Option<String> 
         .find(|a| !a.starts_with('-') && !a.is_empty())
 }
 
+/// The frames `GIZMO_PLAY_AT_FRAME` names: numbers separated by commas; what is not a number is
+/// left out.
+fn play_frames(value: Option<&str>) -> Vec<u32> {
+    value
+        .map(|v| v.split(',').filter_map(|n| n.trim().parse().ok()).collect())
+        .unwrap_or_default()
+}
+
 /// [`run`], with `scene` open when the window comes up — what a file manager's "open with", or a
 /// path on the command line, asks for. Until this the studio could open a scene only from inside
 /// (the file dialog, the asset browser), so a scene could not be handed to it. A path that does
@@ -82,7 +90,18 @@ pub fn run_opening(
         state
     });
 
-    app = app.set_update(|world, state, dt, input| {
+    // `GIZMO_PLAY_AT_FRAME=40` — or `40,200`: the ▶ button is pressed at each of those frames, as a
+    // click presses it (▶ at the first, ⏹ at the second) — for an unattended look at a game under ▶
+    // and at the editor after ⏹ (with `GIZMO_SCREENSHOT`), which until this needed a hand on the mouse.
+    let presses = play_frames(std::env::var("GIZMO_PLAY_AT_FRAME").ok().as_deref());
+    let frames = std::sync::atomic::AtomicU32::new(0);
+    app = app.set_update(move |world, state, dt, input| {
+        let frame = frames.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if presses.contains(&frame) {
+            if let Some(mut ed) = world.get_resource_mut::<EditorState>() {
+                ed.toggle_play();
+            }
+        }
         // Not unconditional: while ▶ is down `PlayLoop` owns the frame and stepping here as well
         // ran the simulation at ~2x wall-clock (and left ⏸ painting a pause overlay over falling
         // bodies). See `systems::simulation::editor_owns_the_physics_step`.
@@ -228,6 +247,14 @@ mod main_tests {
 #[cfg(test)]
 mod tests {
     use super::scene_argument;
+
+    #[test]
+    fn play_frames_reads_frame_numbers_and_nothing_else() {
+        assert!(super::play_frames(None).is_empty());
+        assert_eq!(super::play_frames(Some("40")), [40]);
+        assert_eq!(super::play_frames(Some(" 40, 200 ")), [40, 200]);
+        assert_eq!(super::play_frames(Some("yes,7")), [7]);
+    }
 
     #[test]
     fn the_first_argument_that_is_not_an_option_is_the_scene() {

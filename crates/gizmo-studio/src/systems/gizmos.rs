@@ -1,6 +1,22 @@
 use crate::state::DebugAssets;
 use gizmo::prelude::*;
 
+/// The gizmos to make this frame: those the scene's cameras and lights lack — and none under ▶.
+///
+/// A gizmo carries a box collider, so that a click picks it. Under ▶ the world is the game's, and a
+/// game's own camera (or a light it makes in code) got a gizmo there too: an invisible 0.8 m box
+/// riding on the camera, in the game's physics. A third-person camera that sweeps for walls behind
+/// the player found that box — its own — moved closer, the box came with it, and the camera ended
+/// 0.3 m from the player's back (Fenerci under ▶, 2026-12-20). Nothing is picked under ▶ and the
+/// gizmos are hidden there anyway.
+fn gizmos_to_make(is_playing: bool, wanted: Vec<(Entity, String)>) -> Vec<(Entity, String)> {
+    if is_playing {
+        Vec::new()
+    } else {
+        wanted
+    }
+}
+
 /// Updates the editor's own gizmos for this frame: the transform handles on the selection and
 /// the outline drawn around it.
 pub fn update_editor_gizmos(world: &mut World, state: &crate::state::StudioState) {
@@ -114,6 +130,7 @@ pub fn update_editor_gizmos(world: &mut World, state: &crate::state::StudioState
         }
     }
 
+    let to_spawn = gizmos_to_make(is_playing, to_spawn);
     if to_spawn.is_empty() {
         return;
     }
@@ -194,5 +211,20 @@ pub fn update_editor_gizmos(world: &mut World, state: &crate::state::StudioState
                 world.add_component(ent, gizmo::core::component::Children(vec![gizmo_ent]));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Under ▶ no gizmo is made — its picking box would be in the game's physics.
+    #[test]
+    fn no_gizmo_is_made_under_play() {
+        let mut world = World::new();
+        let camera = world.spawn();
+        let wanted = vec![(camera, "Editor Gizmo - Camera".to_string())];
+        assert_eq!(gizmos_to_make(false, wanted.clone()), wanted);
+        assert!(gizmos_to_make(true, wanted).is_empty());
     }
 }

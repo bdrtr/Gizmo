@@ -50,6 +50,20 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Gizmo Studio: a game hooked into it plays and stops cleanly.** Three things found playing a
+  third-person game (Fenerci) under ▶, 2026-12-20:
+  - **No editor gizmo is made under ▶.** A camera's or a light's gizmo carries a box collider for
+    picking; under ▶ the game's own camera got one — an invisible 0.8 m box riding on it, in the
+    game's physics. A camera that sweeps for walls behind the player found its own box, moved in,
+    the box followed, and it ended 0.3 m from the player's back. Test: `no_gizmo_is_made_under_play`.
+  - **⏹ gives the editor its look back.** The renderer is one for the edited and the play world, and
+    a game's fog, sky, bloom or tone curve stayed on the editor's view after ⏹.
+    `Renderer::look()` / `set_look()` (`renderer::look::RendererLook`) take and put back what a
+    game sets as plain values; the studio takes it before the game's setup and puts it back after
+    ⏹. Tests: `a_look_put_back_is_the_look_that_was_taken`, `stop_hands_the_editors_look_back`.
+  - `GIZMO_PLAY_AT_FRAME=40` (or `40,200`): the ▶ button pressed at those frames — an unattended
+    look at a game under ▶ and at the editor after ⏹, with `GIZMO_SCREENSHOT`.
+  And ▶ no longer warns of a missing camera where a hooked game is about to make one.
 - **The editor has File › Quit.** There was no way out in the editor itself: a window opened
   borderless (`GIZMO_MONITOR`, a desktop without title bars) has no close button, and the studio
   could only be killed. With unsaved changes the first choice arms it and says so; the second quits.

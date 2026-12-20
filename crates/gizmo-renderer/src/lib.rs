@@ -161,6 +161,7 @@ pub mod lightmap_uv;
 pub mod local_exposure;
 /// The shadow maps point, spot and rectangle lights cast through: one array, layers by rank.
 pub mod local_shadows;
+pub mod look;
 pub mod luminance;
 pub mod mesh_arena;
 pub mod mesh_sync;

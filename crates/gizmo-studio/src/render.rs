@@ -90,6 +90,11 @@ pub fn render_studio(
         duplicates: duplicate_reqs,
     } = take_file_requests(world, state.session.is_some());
 
+    // After ⏹: the look the editor had before the game dressed the renderer.
+    if let Some(crate::pie::RestoreLook(look)) = world.remove_resource::<crate::pie::RestoreLook>()
+    {
+        renderer.set_look(&look);
+    }
     run_game_setup(world, state, renderer);
 
     // Yeni istekleri loader'a aktar
@@ -205,6 +210,8 @@ fn run_game_setup(
             .remove_resource::<crate::pie::GameSetupPending>()
             .is_some()
         {
+            // The game dresses the renderer from here on; ⏹ gives the editor its look back.
+            world.insert_resource(crate::pie::LookBeforePlay(renderer.look()));
             (game.setup)(world, renderer);
         }
         if let Some(settings) = game.render_settings.as_ref() {

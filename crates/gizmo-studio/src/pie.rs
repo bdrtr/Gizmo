@@ -50,6 +50,14 @@ pub struct PlaySession {
     kept: Option<gizmo::editor::editor_state::EditedWorldState>,
 }
 
+/// The renderer's look as it was before a hooked game's setup dressed it — in the play world while
+/// ▶ runs. The renderer is one for both worlds, and ⏹ left the game's fog and sky on the editor's
+/// view; ⏹ hands this to the edited world ([`RestoreLook`]) for the next render hook to put back.
+pub struct LookBeforePlay(pub gizmo::renderer::look::RendererLook);
+
+/// In the edited world after ⏹, until the next render hook has put the look back on the renderer.
+pub struct RestoreLook(pub gizmo::renderer::look::RendererLook);
+
 /// In the play world until the next render hook has run the game's setup on it (the setup needs the
 /// renderer, which the update hook does not have). The game's frame waits for it.
 pub struct GameSetupPending;
@@ -138,6 +146,10 @@ pub fn stop_play(world: &mut World, state: &mut StudioState) {
         return;
     };
     world.move_resources_to(&mut session.edited, |t| session.moved.contains(&t));
+    // The look the editor had goes back with the edited world (the render hook puts it on).
+    if let Some(LookBeforePlay(look)) = world.remove_resource::<LookBeforePlay>() {
+        session.edited.insert_resource(RestoreLook(look));
+    }
     std::mem::swap(world, &mut session.edited);
     if let (Some(kept), Some(mut ed)) =
         (session.kept.take(), world.get_resource_mut::<EditorState>())
@@ -336,6 +348,35 @@ mod tests {
                 .is_some_and(|ed| ed.selection.primary == Some(crates[1])),
             "the selection is back"
         );
+    }
+
+    /// ⏹ hands the look the renderer had before the game dressed it to the edited world, for the
+    /// render hook to put back; where no game dressed it, nothing is handed.
+    #[test]
+    fn stop_hands_the_editors_look_back() {
+        let look = gizmo::renderer::look::RendererLook {
+            bloom_intensity: 0.25,
+            ..Default::default()
+        };
+        for dressed in [true, false] {
+            let mut world = World::new();
+            world.insert_resource(EditorState::new());
+            let editor_camera = world.spawn();
+            world.add_component(editor_camera, EntityName("Editor Camera".into()));
+            let mut state = studio_state(editor_camera, editor_camera);
+
+            start_play(&mut world, &mut state);
+            if dressed {
+                world.insert_resource(LookBeforePlay(look.clone()));
+            }
+            stop_play(&mut world, &mut state);
+            assert_eq!(
+                world.get_resource::<RestoreLook>().map(|r| r.0.clone()),
+                dressed.then(|| look.clone()),
+                "dressed: {dressed}"
+            );
+            assert!(world.get_resource::<LookBeforePlay>().is_none());
+        }
     }
 
     /// **▶ plays at the edited world's substep rate.** The play world is built afresh, and it was
