@@ -67,6 +67,7 @@ pub fn handle_simulation(
             input,
             editor_state.game_view_pointer.map(|p| (p.x, p.y)),
             holds_cursor,
+            editor_state.typing,
         );
         let window = GameWindow::enter(world);
         // A game hooked into the studio runs its own frame — the one its binary runs — once its
@@ -190,10 +191,21 @@ fn step_hooked_game(world: &mut World, state: &mut StudioState, dt: f32, input: 
 /// The pointer used to be the window's: a game's UI, laid out to the window, was hit by a pointer
 /// in window pixels while drawn into a panel of another size and place, so a button in the Game
 /// panel answered a click somewhere else on screen, or nowhere.
-fn game_view_input(input: &Input, pointer: Option<(f32, f32)>, holds_cursor: bool) -> Input {
+///
+/// And while a text field of the editor has the keyboard (`typing`), the game has none: the keys
+/// typed into the hierarchy's filter or an inspector field were the game's keys too.
+fn game_view_input(
+    input: &Input,
+    pointer: Option<(f32, f32)>,
+    holds_cursor: bool,
+    typing: bool,
+) -> Input {
     let mut game = input.clone();
     if pointer.is_none() && !holds_cursor {
         game.release_mouse();
+    }
+    if typing {
+        game.release_keyboard();
     }
     let (x, y) = pointer.unwrap_or((-1.0e6, -1.0e6));
     game.set_mouse_position(x, y);
@@ -327,13 +339,15 @@ mod tests {
         input.set_mouse_position(812.0, 433.0);
         input.on_mouse_button_pressed(0);
         input.on_mouse_delta(4.0, -2.0);
-        let over = game_view_input(&input, Some((30.0, 20.0)), false);
+        input.on_key_pressed(87);
+        let over = game_view_input(&input, Some((30.0, 20.0)), false, false);
+        assert!(over.is_key_pressed(87), "the keys are the game's");
         assert_eq!(over.mouse_position(), (30.0, 20.0));
         assert!(
             over.is_mouse_button_pressed(0) && over.is_mouse_button_just_pressed(0),
             "over the panel the buttons are the window's"
         );
-        let elsewhere = game_view_input(&input, None, false);
+        let elsewhere = game_view_input(&input, None, false, false);
         let (x, y) = elsewhere.mouse_position();
         assert!(x < -1.0e5 && y < -1.0e5, "far off any UI: {x}, {y}");
         // A click on another panel is not a click in the game, nor is the motion its.
@@ -343,9 +357,13 @@ mod tests {
         );
         assert_eq!(elsewhere.mouse_delta(), (0.0, 0.0));
         // …unless the game holds the cursor (mouse look): then the mouse is its, wherever.
-        let looking = game_view_input(&input, None, true);
+        let looking = game_view_input(&input, None, true, false);
         assert!(looking.is_mouse_button_pressed(0));
         assert_eq!(looking.mouse_delta(), (4.0, -2.0));
+        // While the editor is typed into, the keys are not the game's; the mouse over the panel is.
+        let typing = game_view_input(&input, Some((30.0, 20.0)), false, true);
+        assert!(!typing.is_key_pressed(87) && !typing.is_key_just_pressed(87));
+        assert!(typing.is_mouse_button_pressed(0));
     }
 
     /// For its step the play world's window is the Game panel's render target — what its UI is laid

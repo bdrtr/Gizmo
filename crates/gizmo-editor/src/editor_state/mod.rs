@@ -193,6 +193,10 @@ pub struct EditorState {
     pub scene_texture_id: Option<egui::TextureId>,
     /// The egui texture the game view paints.
     pub game_texture_id: Option<egui::TextureId>,
+    /// A text field of the editor has the keyboard this frame (egui wants the keys) — set by
+    /// [`draw_editor`](crate::draw_editor). Under ▶ the host keeps those keys from the game: a name
+    /// typed into the hierarchy's filter walked the player about.
+    pub typing: bool,
     /// File › Quit was chosen: the host closes the application (`AppExit`) and clears this.
     pub quit_request: bool,
     /// File › Quit was chosen once with unsaved changes; choosing it again quits.
@@ -420,6 +424,7 @@ impl EditorState {
             scene_texture_id: None,
             game_texture_id: None,
             game_camera_missing: false,
+            typing: false,
             quit_request: false,
             quit_armed: false,
 

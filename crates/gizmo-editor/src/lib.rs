@@ -142,6 +142,7 @@ pub fn draw_editor(ui: &mut egui::Ui, world: &World, state: &mut EditorState) {
     state.timeline_hovered = false;
 
     let ctx = ui.ctx().clone();
+    state.typing = ctx.egui_wants_keyboard_input();
     // ==== The tool keys, Q W E R — bound here and nowhere else ====
     // Not while egui takes text; not while the right button flies the camera, where Q, E and W are
     // down, up and forward; and not in play, where the keys are the game's. They were bound three

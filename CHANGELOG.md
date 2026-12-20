@@ -50,6 +50,11 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Gizmo Studio: what is typed into the editor is not typed into the game.** Under ▶, while a text
+  field of the editor has the keyboard (the hierarchy's filter, an inspector field), the game has
+  none (`EditorState::typing`, `Input::release_keyboard`, new): a name typed into the filter walked
+  the player about. Tests: `the_game_sees_the_pointer_over_its_panel_and_only_that`,
+  `releasing_the_keyboard_leaves_the_mouse`.
 - **Gizmo Studio: a click on another panel is not a click in the game.** Under ▶ a game was given
   the window's mouse with only the position moved away when the pointer was off the Game panel: its
   UI was not hit, but its buttons, motion and wheel were the game's all the same — a click on the

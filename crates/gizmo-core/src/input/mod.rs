@@ -465,6 +465,20 @@ impl Input {
         self.keys_just_released.contains(&key)
     }
 
+    /// Takes the keyboard away for this frame: its keys released (the release edge is reported),
+    /// their press and repeat edges cancelled, the typed text gone. The mouse and the pads are left.
+    ///
+    /// For a view that does not have the keyboard — a game under an editor's ▶ while a text field of
+    /// the editor is typed into.
+    pub fn release_keyboard(&mut self) {
+        for k in self.keys_pressed.drain() {
+            self.keys_just_released.insert(k);
+        }
+        self.keys_just_pressed.clear();
+        self.keys_repeated.clear();
+        self.typed.clear();
+    }
+
     /// Takes the mouse away for this frame: its buttons released (the release edge is reported),
     /// their press edges cancelled, no motion and no wheel. The keyboard and the pads are left.
     ///
@@ -787,6 +801,20 @@ mod tests {
         assert_eq!(input.mouse_delta(), (0.0, 0.0));
         assert_eq!(input.mouse_scroll(), 0.0);
         assert!(input.is_key_pressed(87) && input.is_key_just_pressed(87));
+    }
+
+    /// Taking the keyboard away releases its keys and what was typed, and leaves the mouse.
+    #[test]
+    fn releasing_the_keyboard_leaves_the_mouse() {
+        let mut input = Input::new();
+        input.on_key_pressed(87);
+        input.on_text("w");
+        input.on_mouse_button_pressed(0);
+        input.release_keyboard();
+        assert!(!input.is_key_pressed(87) && !input.is_key_just_pressed(87));
+        assert!(input.is_key_just_released(87));
+        assert!(input.typed_text().is_empty());
+        assert!(input.is_mouse_button_pressed(0) && input.is_mouse_button_just_pressed(0));
     }
 
     /// Typed text accumulates in order within a frame, drops control characters, keeps
