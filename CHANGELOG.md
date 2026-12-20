@@ -50,6 +50,13 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **The Game panel says when the scene has no camera.** It showed its render target all the same
+  — black, nothing being drawn into it — in edit mode and after ▶ alike, and the placeholder that
+  explains was only for a panel with no texture, which the studio never is (a game's level opened
+  in the studio, its camera made in code: ▶ gave a black screen, 2026-12-20). The host reports
+  `EditorState::game_camera_missing`; the panel then names the reason and what to do, and ▶ on
+  such a scene warns in the console. Tests: `a_scene_without_a_camera_is_said_not_shown_black`,
+  `a_game_camera_that_is_gone_or_bare_is_missing`.
 - **The editor: the scene that is open is the one that loaded, and a load that fails destroys
   nothing.** Three ways to lose a scene file, found opening a game's level in Gizmo Studio
   (2026-12-20):

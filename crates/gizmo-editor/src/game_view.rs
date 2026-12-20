@@ -1,5 +1,16 @@
 use crate::EditorState;
 
+/// What the game view says where the scene has no camera.
+const NO_CAMERA: &str =
+    "Oyun görünümü bir kameradan çizilir; bu sahnede yok, ▶ Başlat da eklemez.\n\
+     Hiyerarşide + › Işık & Kamera › Kamera ile ekleyin. Oyununuz kamerayı kodda kuruyorsa\n\
+     sahne burada önizlenemez: oyunu kendi içinden çalıştırın.";
+
+/// Whether the panel shows the game's picture: there is a texture and a camera to fill it.
+fn shows_the_game(has_texture: bool, camera_missing: bool) -> bool {
+    has_texture && !camera_missing
+}
+
 /// Draws the game view tab: what the game camera renders. A fight's HUD is the game's own
 /// (`gizmo::systems::fight_hud`), in the picture.
 pub fn ui_game_view(ui: &mut egui::Ui, state: &mut EditorState) {
@@ -19,7 +30,7 @@ pub fn ui_game_view(ui: &mut egui::Ui, state: &mut EditorState) {
     //
     // The two conditions were exact opposites: rendered only when not playing, displayed only
     // when playing.
-    if state.game_texture_id.is_some() {
+    if shows_the_game(state.game_texture_id.is_some(), state.game_camera_missing) {
         if is_playing {
             ui.input_mut(|i| i.events.clear());
         }
@@ -62,24 +73,36 @@ pub fn ui_game_view(ui: &mut egui::Ui, state: &mut EditorState) {
             }
         }
     } else {
-        // No texture at all — no game camera in the scene, or the first frame before the render
-        // target exists. This is the only case with nothing to show, so it is the only case that
-        // gets the placeholder and the shortcut list.
+        // Nothing to show: no game camera in the scene, or the first frame before the render
+        // target exists. The only case that gets the placeholder and the shortcut list — and, with
+        // no camera, the reason: starting the game does not make one.
         ui.vertical_centered(|ui| {
             ui.add_space(30.0);
-            ui.label(
-                egui::RichText::new("▶ Oyunu Başlat")
-                    .size(26.0)
-                    .color(egui::Color32::from_white_alpha(60)),
-            );
-
-            ui.label(
-                egui::RichText::new(
-                    "Sahnede bir oyun kamerası yok, ya da ilk kare henüz çizilmedi.\nToolbar'daki ▶ Başlat butonuna basarak simülasyonu çalıştırın.",
-                )
-                .size(14.0)
-                .color(egui::Color32::from_white_alpha(40)),
-            );
+            if state.game_camera_missing {
+                ui.label(
+                    egui::RichText::new("Sahnede kamera yok")
+                        .size(26.0)
+                        .color(egui::Color32::from_rgb(230, 170, 80)),
+                );
+                ui.label(
+                    egui::RichText::new(NO_CAMERA)
+                        .size(14.0)
+                        .color(egui::Color32::from_white_alpha(150)),
+                );
+            } else {
+                ui.label(
+                    egui::RichText::new("▶ Oyunu Başlat")
+                        .size(26.0)
+                        .color(egui::Color32::from_white_alpha(60)),
+                );
+                ui.label(
+                    egui::RichText::new(
+                        "İlk kare henüz çizilmedi.\nToolbar'daki ▶ Başlat butonuna basarak simülasyonu çalıştırın.",
+                    )
+                    .size(14.0)
+                    .color(egui::Color32::from_white_alpha(40)),
+                );
+            }
         });
 
         ui.separator();
@@ -118,5 +141,19 @@ pub fn ui_game_view(ui: &mut egui::Ui, state: &mut EditorState) {
                     ui.end_row();
                 }
             });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shows_the_game;
+
+    /// A texture nothing is drawn into is not the game's picture: with no camera the panel says so
+    /// instead of showing it, black.
+    #[test]
+    fn a_scene_without_a_camera_is_said_not_shown_black() {
+        assert!(shows_the_game(true, false));
+        assert!(!shows_the_game(true, true));
+        assert!(!shows_the_game(false, false));
     }
 }

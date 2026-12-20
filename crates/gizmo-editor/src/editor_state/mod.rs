@@ -193,6 +193,10 @@ pub struct EditorState {
     pub scene_texture_id: Option<egui::TextureId>,
     /// The egui texture the game view paints.
     pub game_texture_id: Option<egui::TextureId>,
+    /// The scene has no camera for the game view to be drawn from — set by the host each frame.
+    /// The panel has a texture all the same (the host's render target), which nothing is drawn
+    /// into: it showed that, black, and said nothing, in edit mode and after ▶ alike.
+    pub game_camera_missing: bool,
     /// The dock layout: which tabs exist and how they are arranged. Persisted between sessions.
     pub dock_state: egui_dock::DockState<EditorTab>,
 
@@ -411,6 +415,7 @@ impl EditorState {
             game_view_pointer: None,
             scene_texture_id: None,
             game_texture_id: None,
+            game_camera_missing: false,
 
             dock_state: Self::load_layout().unwrap_or_else(create_default_dock_state),
 

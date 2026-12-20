@@ -2,6 +2,12 @@ use crate::state::StudioState;
 use gizmo::editor::EditorState;
 use gizmo::prelude::*;
 
+/// Whether the entity the Game view is drawn from has no camera on it (or is gone): a scene opened
+/// without one, or one whose camera was deleted.
+pub(crate) fn game_camera_missing(world: &World, game_camera: Entity) -> bool {
+    world.query::<&Camera>().get(game_camera).is_none()
+}
+
 /// The studio's per-frame update: input and picking, camera, shortcuts, scene operations, play
 /// mode, gizmos and the housekeeping timers, in that order.
 pub fn update_studio(world: &mut World, state: &mut StudioState, dt: f32, input: &Input) {
@@ -30,11 +36,22 @@ pub fn update_studio(world: &mut World, state: &mut StudioState, dt: f32, input:
     if start && state.session.is_none() {
         crate::pie::start_play(world, state);
         let count = world.iter_alive_entities().len();
+        let no_camera = game_camera_missing(world, state.game_camera);
         if let Some(mut ed) = world.get_resource_mut::<EditorState>() {
             ed.log_info(&format!(
                 "▶ Play: oyun kendi dünyasında başladı ({count} varlık)."
             ));
+            if no_camera {
+                ed.log_warning(
+                    "▶ Play: sahnede kamera yok — oyun çalışıyor ama görünümü çizilemiyor.",
+                );
+            }
         }
+    }
+    // The Game panel is told when there is nothing to draw it from (it showed a black texture).
+    let no_camera = game_camera_missing(world, state.game_camera);
+    if let Some(mut ed) = world.get_resource_mut::<EditorState>() {
+        ed.game_camera_missing = no_camera;
     }
 
     let mut look_delta = None;
@@ -115,4 +132,23 @@ pub fn copy_dir_all(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_game_camera_that_is_gone_or_bare_is_missing() {
+        let mut world = World::new();
+        let camera = world.spawn();
+        assert!(
+            game_camera_missing(&world, camera),
+            "an entity with no Camera"
+        );
+        world.add_component(camera, Camera::new(1.0, 0.1, 100.0, true));
+        assert!(!game_camera_missing(&world, camera));
+        world.despawn(camera);
+        assert!(game_camera_missing(&world, camera), "a despawned one");
+    }
 }
