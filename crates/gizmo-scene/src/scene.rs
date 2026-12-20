@@ -995,7 +995,9 @@ impl SceneData {
         registry: &gizmo_core::registry::ComponentRegistry,
         identity: &dyn AssetIdentity,
     ) -> Result<(), SceneError> {
-        let string_data = fs::read_to_string(file_path).map_err(|e| {
+        // (through the virtual file system: a scene in the pack a browser or an APK mounted
+        // loads as one on disk does — it read the disk alone until 2026-12-20)
+        let string_data = gizmo_core::vfs::read_to_string(file_path).map_err(|e| {
             // `InvalidData` here means the bytes are not UTF-8, which for a text format is not
             // an I/O problem at all — it is a file written by something else. Say which, or the
             // caller shows "I/O error" for a file that is sitting right there and readable.
@@ -1566,7 +1568,9 @@ impl SceneData {
         registry: &gizmo_core::registry::ComponentRegistry,
         identity: &dyn AssetIdentity,
     ) -> Result<Option<Entity>, SceneError> {
-        let string_data = fs::read_to_string(file_path).map_err(|e| {
+        // (through the virtual file system: a scene in the pack a browser or an APK mounted
+        // loads as one on disk does — it read the disk alone until 2026-12-20)
+        let string_data = gizmo_core::vfs::read_to_string(file_path).map_err(|e| {
             // Same reasoning as `load_into`: not-UTF-8 is a wrong-format report, not an I/O one.
             // The repository shipped exactly such a prefab (`prefab_8.prefab`, binary), and its
             // failure read as "scene file I/O error" for a file that was present and readable.
@@ -2650,6 +2654,48 @@ mod tests {
             matches!(err, SceneError::Io(_)),
             "missing file must be an Io error"
         );
+    }
+
+    /// A scene (and a prefab) in a mounted pack — the browser's and an APK's only file system —
+    /// loads as one on disk does.
+    #[test]
+    fn a_scene_in_a_mounted_pack_loads() {
+        let registry = crate::registry::default_scene_registry();
+        let scene = "gizmo-scene-mounted/level.scene";
+        gizmo_core::vfs::mount_file(
+            scene,
+            br#"(version: 1, entities: [(original_id: 1, name: Some("crate"), mesh_source: Some("cube"), material_source: None)])"#
+                .to_vec(),
+        );
+        let mut world = World::new();
+        SceneData::load_into(scene, &mut world, &registry).expect("the mounted scene loads");
+        let names: Vec<String> = world
+            .query::<&EntityName>()
+            .iter()
+            .map(|n| n.0.clone())
+            .collect();
+        assert_eq!(names, ["crate"]);
+
+        let prefab = "gizmo-scene-mounted/thing.prefab";
+        let text = PrefabData {
+            version: CURRENT_SCENE_VERSION,
+            root_id: 1,
+            joints: Vec::new(),
+            entities: SceneData::from_ron_str(
+                r#"(version: 1, entities: [(original_id: 1, name: Some("thing"), mesh_source: None, material_source: None)])"#,
+            )
+            .expect("the scene parses")
+            .entities,
+        };
+        gizmo_core::vfs::mount_file(
+            prefab,
+            ron::ser::to_string(&text)
+                .expect("the prefab writes")
+                .into_bytes(),
+        );
+        let root = SceneData::load_prefab(prefab, None, &mut world, &registry)
+            .expect("the mounted prefab loads");
+        assert!(root.is_some());
     }
 
     // Error path: a file that exists but contains garbage RON must surface as

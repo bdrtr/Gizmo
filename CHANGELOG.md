@@ -50,6 +50,11 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A scene or a prefab in a mounted pack loads.** `SceneData::load_into*` and `load_prefab*` read
+  the file through `gizmo_core::vfs` — the pack a browser or an APK mounted, the disk on the
+  desktop. They read with `std::fs`, so a game that keeps a level in a scene file could not load it
+  in the browser, where every other loader of the engine already could. Test:
+  `a_scene_in_a_mounted_pack_loads` (fails with `std::fs`).
 - **`AnimationClip::new(name, tracks)`.** The struct is `#[non_exhaustive]` and had no constructor,
   so a game keying a clip in code (a cutscene's camera move) had to start from `default()` and
   assign the fields. Doctest on the function.
