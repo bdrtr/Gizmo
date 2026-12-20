@@ -803,6 +803,29 @@ pub struct AnimationClip {
 }
 
 impl AnimationClip {
+    /// A clip of `tracks`, named `name` — how code outside this crate makes one: the struct is
+    /// `#[non_exhaustive]`, so a literal is refused there, and until this a game keying a camera
+    /// move in code had to start from `default()` and assign the fields (Fenerci's cutscene,
+    /// 2026-12-20).
+    ///
+    /// ```
+    /// use gizmo_animation::clip::{AnimationClip, Keyframes, Track};
+    /// use gizmo_math::Vec3;
+    ///
+    /// let rise = Track::new("", vec![0.0, 2.0], Keyframes::Translation(vec![Vec3::ZERO, Vec3::Y]))?;
+    /// let clip = AnimationClip::new("rise", vec![rise]);
+    /// assert_eq!(clip.name, "rise");
+    /// assert_eq!(clip.duration(), 2.0);
+    /// # Ok::<(), gizmo_animation::clip::TrackError>(())
+    /// ```
+    #[must_use]
+    pub fn new(name: impl Into<String>, tracks: Vec<Track>) -> Self {
+        Self {
+            name: name.into(),
+            tracks,
+        }
+    }
+
     /// Returns the length of the longest track, in seconds.
     pub fn duration(&self) -> f32 {
         self.tracks.iter().map(|t| t.duration()).fold(0.0, f32::max)

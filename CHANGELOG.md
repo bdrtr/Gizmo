@@ -50,6 +50,9 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`AnimationClip::new(name, tracks)`.** The struct is `#[non_exhaustive]` and had no constructor,
+  so a game keying a clip in code (a cutscene's camera move) had to start from `default()` and
+  assign the fields. Doctest on the function.
 - **A lost GPU device is noticed, and said.** `Renderer::device_lost()` (new module
   `gizmo::renderer::device_loss`) reports what the GPU said when it took the device away, and the
   windowed loop asks before each frame and stops with it. Until now nobody asked: a game went on
