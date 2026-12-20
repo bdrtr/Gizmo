@@ -146,6 +146,14 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A body moving into a character pushes it out of the way.** The character controller stops a
+  character at what it walks into, but saw the scene as a snapshot: a kinematic wall, door or
+  cart moving *into* a standing character went straight through it (Fenerci's sliding cover:
+  0.65 m into the player, who did not move). Before each step a character overlapping a body
+  that has a velocity is moved out of it, sideways, by the overlap; bodies at rest push nothing,
+  other characters do not push, and a floor rising under the feet is still the ground snap's.
+  Tests (`tests/character_shoved.rs`): `a_wall_sliding_into_a_character_pushes_it_along`,
+  `a_wall_that_stops_short_moves_nothing`, `a_body_at_rest_pushes_nothing`.
 - **A character can be in the physics world: `CharacterController` + a kinematic `RigidBody`.**
   A character was a collider the rigid-body world left out, so a thrown stone flew through a guard
   and no world query saw a character (Fenerci, phase 4). Giving it `RigidBody::new_kinematic()`

@@ -235,6 +235,7 @@ pub fn character_controller_system(world: &World, dt: f32) {
         .map(|(_, t, c)| c.compute_aabb(t.position, t.rotation))
         .collect();
     let carried = platform_carry(world, &all_colliders, &boxes, dt);
+    let shoved = moving_body_shoves(world, &all_colliders, &boxes);
 
     // Yüzme modu için sahnenin PhysicsWorld'ünden fluid-zone batık sorgusu (yoksa hiç su → kara).
     // Copy olmayan bir referans; aşağıdaki unsafe component query'siyle çakışmaz (resource ayrı
@@ -263,6 +264,9 @@ pub fn character_controller_system(world: &World, dt: f32) {
         for (entity, mut kcc, mut transform, mut vel, collider) in query.iter_mut() {
             if let Some((_, carry)) = carried.iter().find(|(c, _)| *c == entity.id()) {
                 transform.position += *carry;
+            }
+            if let Some((_, shove)) = shoved.iter().find(|(c, _)| *c == entity.id()) {
+                transform.position += *shove;
             }
             let water_surface_y = phys
                 .as_ref()
@@ -333,6 +337,83 @@ fn push_bodies(world: &World, pushes: &[(BodyHandle, gizmo_math::Vec3, f32, f32)
         vel.linear += dir * (force * inv_mass * dt).min(room);
         rb.wake_up();
     }
+}
+
+/// How far each character is pushed out of the moving bodies that have come into it:
+/// `(character id, offset)`.
+///
+/// **A moving wall went through a character standing in its way.** The controller stops a
+/// character at whatever it walks into, but it sees the scene as a snapshot: a body that moves
+/// *into* the character — a sliding door, a kinematic crusher, a cart — was never the character's
+/// move to stop, so nothing answered it and the two simply overlapped (Fenerci's sliding cover,
+/// 2026-12-20: 0.65 m into the player, who did not move). Before each step, a character
+/// overlapping a body that has a velocity is moved out of it, sideways, by the overlap; its own
+/// step then runs from there, so a character pushed against a wall is stopped by the wall (and is
+/// then inside the pusher: being crushed is the game's to notice and decide).
+///
+/// Only bodies in motion push, so standing geometry costs nothing here and a character is not
+/// popped out of scenery it was spawned in. Other characters do not push (each stops at the other
+/// in its own step). A push is horizontal: a floor rising under the feet is the ground snap's and
+/// `platform_carry`'s, not this.
+fn moving_body_shoves(
+    world: &World,
+    colliders: &[(BodyHandle, Transform, Collider)],
+    boxes: &[gizmo_math::Aabb],
+) -> Vec<(u32, gizmo_math::Vec3)> {
+    use gizmo_math::Vec3;
+    let velocities = world.query::<&Velocity>();
+    let walkers = world.query::<&CharacterController>();
+    // The bodies in motion that are not characters: usually none, and then there is nothing to do.
+    let movers: Vec<usize> = colliders
+        .iter()
+        .enumerate()
+        .filter(|(_, (handle, _, c))| {
+            !c.is_trigger
+                && velocities.entity(handle.id()).is_some_and(|e| {
+                    walkers.get(e).is_none()
+                        && velocities
+                            .get(e)
+                            .is_some_and(|v| v.linear.length_squared() > 1.0e-8)
+                })
+        })
+        .map(|(i, _)| i)
+        .collect();
+    let mut out = Vec::new();
+    if movers.is_empty() {
+        return out;
+    }
+    let characters = world.query_filtered::<(Entity, &CharacterController, &Transform, &Collider), Without<IsDeleted>>();
+    for (entity, _, transform, collider) in characters.iter() {
+        let own = collider.compute_aabb(transform.position, transform.rotation);
+        let mut shove = Vec3::ZERO;
+        for &i in &movers {
+            let (handle, t, c) = &colliders[i];
+            if handle.id() == entity.id() || !own.intersects(boxes[i]) {
+                continue;
+            }
+            let Some(contact) = gizmo_physics_core::NarrowPhase::test_collision(
+                &collider.shape,
+                transform.position + shove,
+                transform.rotation,
+                &c.shape,
+                t.position,
+                t.rotation,
+            ) else {
+                continue;
+            };
+            // The normal runs from the character to the body: out of it is the other way.
+            let away = Vec3::new(-contact.normal.x, 0.0, -contact.normal.z);
+            // Mostly above or below: not a sideways push.
+            if away.length_squared() < 0.25 {
+                continue;
+            }
+            shove += away.normalize() * contact.penetration.max(0.0);
+        }
+        if shove != Vec3::ZERO {
+            out.push((entity.id(), shove));
+        }
+    }
+    out
 }
 
 /// How far each grounded character's floor carries it this step: `(character id, offset)`.
