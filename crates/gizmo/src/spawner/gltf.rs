@@ -11,6 +11,10 @@ impl<'a> Commands<'a> {
 
     /// Loads a GLTF/GLB file and spawns it inside the world.
     /// The animation and skeleton hierarchy are created automatically.
+    ///
+    /// This needs the renderer, which a game's update does not have. From there, spawn an entity
+    /// with a `Transform` and a [`GltfModel`](gizmo_renderer::gltf_model::GltfModel) naming the
+    /// file: the next frame builds the model under it (see that module's docs).
     pub fn spawn_gltf(
         &mut self,
         pos: Vec3,

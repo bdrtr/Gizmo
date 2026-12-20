@@ -9,6 +9,19 @@
 //! back from a file its skeletons and its clips again, read from that file. The player's state (the
 //! clip chosen, where it is in it, its speed) is the player's own and is saved with it.
 //!
+//! # A model asked for by name
+//!
+//! A [`GltfModel`] on an entity with **nothing under it** is a request: the frame builds the
+//! file's nodes, meshes and materials under that entity (`gizmo`'s `build_requested_gltf_models`,
+//! just before the resolver), and the resolver then gives it its skeletons and clips — to the
+//! `AnimationPlayer` or `AnimationStateMachine` the game put on the root, if it put one. This is
+//! how code that holds only the `World` places a model: a game's update has no renderer, and the
+//! spawner (`Commands::spawn_gltf`) needs one.
+//!
+//! ```ignore
+//! world.spawn_bundle((Transform::new(at), GltfModel::new("assets/guard.glb"), machine));
+//! ```
+//!
 //! # Clips edited in the editor
 //!
 //! The editor's timeline edits an entity's own copy of its clips, never the file. Those edits are
