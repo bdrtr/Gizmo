@@ -165,6 +165,13 @@ pub struct CharacterController {
     pub water_drag: f32,
     /// How fast the swim thrust approaches `target_velocity` (water responsiveness).
     pub swim_acceleration: f32,
+    /// How far below the water's surface the character's **centre** floats, in metres (`0.0` by
+    /// default). Buoyancy lifts it to that line and it cannot swim above it. At `0` the centre
+    /// rides on the surface — the upper half of the body out of the water, standing waist-deep
+    /// in a lake of any depth; a swimmer with only its head out wants about half its height less
+    /// a head (Fenerci: 0.55 for a 1.8 m character).
+    #[serde(default)]
+    pub swim_depth: f32,
     /// Runtime: is the character currently inside a water volume (swim mode active). Not serialised.
     #[serde(skip)]
     pub is_submerged: bool,
@@ -205,6 +212,7 @@ impl Default for CharacterController {
             buoyancy: 2.0,
             water_drag: 2.0,
             swim_acceleration: 8.0,
+            swim_depth: 0.0,
             is_submerged: false,
             triggers: Vec::new(),
         }

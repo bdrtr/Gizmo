@@ -204,12 +204,26 @@ fn step_character(
     // height under it that pushed the feet into the lake bed (measured in `dunya`: 0.95 m into
     // the shore, "stuck inside the map"). `WADE_DEPTH` above one half means the swim mode is only
     // ever used where the feet clear the bottom.
+    //
+    // A character that floats deeper (`swim_depth`) has its feet deeper too: where they touch
+    // bottom is where it stands, so the wading depth follows — never less than the depth of a
+    // floating swimmer's feet. Without that a swimmer with only its head out could not come
+    // ashore at all: its feet met the rising bottom below the depth it was allowed to wade at.
     const WADE_DEPTH: f32 = 0.7;
+    let wade_depth = (height * WADE_DEPTH).max(height * 0.5 + kcc.swim_depth.max(0.0) + 0.05);
+    let in_water = water_surface_y.is_some();
     let water_surface_y = water_surface_y.filter(|surface_y| {
         let ground_near = ground_dist <= radius + 0.6;
         let ground_y = foot_pos.y - ground_dist;
-        !(ground_near && surface_y - ground_y < height * WADE_DEPTH)
+        !(ground_near && surface_y - ground_y < wade_depth)
     });
+    // A swimmer that has just found its feet: what is left of the buoyancy's upward speed (a few
+    // micrometres a second, once it floats) would keep the land step from settling it on the
+    // ground — the snap is for a character that is not rising — and it stood sunk into the step
+    // it had drifted over, unable to climb the next.
+    if in_water && water_surface_y.is_none() && kcc.is_submerged {
+        vel.linear.y = vel.linear.y.min(0.0);
+    }
 
     // ── SU / YÜZME ──────────────────────────────────────────
     // Karakter bir su hacmindeyse (merkez zone içinde → water_surface_y = Some) buoyant 6DOF
@@ -739,6 +753,8 @@ fn swim_step(
     surface_y: f32,
     dt: f32,
 ) {
+    // The line the centre floats at: the surface, or `swim_depth` below it.
+    let surface_y = surface_y - kcc.swim_depth.max(0.0);
     // 1) Kaldırma: yalnız yüzeyin ALTINDAYKEN yukarı net ivme → yüzeyde kapanır (suda yüzersin,
     //    havaya fırlamazsın). Drag ile terminal yükseliş hızına oturur.
     if transform.position.y < surface_y - 0.05 {
@@ -1172,6 +1188,52 @@ mod tests {
         );
     }
 
+    /// A character floats with its centre `swim_depth` below the surface: it rises to that line
+    /// and stays, and swimming upward does not take it past; at 0 the centre rides the surface,
+    /// as it always did.
+    #[test]
+    fn a_swimmer_floats_at_its_swim_depth() {
+        let float = |swim_depth: f32, upward: f32| {
+            let colliders: Vec<(BodyHandle, Transform, Collider)> = vec![];
+            // From 2 m down: with no input a swimmer rises at about 0.2 m/s.
+            let mut transform = Transform::new(Vec3::new(0.0, -2.0, 0.0));
+            let mut vel = Velocity::new(Vec3::ZERO);
+            let mut kcc = CharacterController {
+                swim_depth,
+                target_velocity: Vec3::Y * upward,
+                ..Default::default()
+            };
+            for _ in 0..900 {
+                update_character(
+                    BodyHandle::from_id(0),
+                    &mut kcc,
+                    &mut transform,
+                    &mut vel,
+                    &box_collider(0.3, 0.9, 0.3),
+                    &colliders,
+                    Some(0.0),
+                    1.0 / 60.0,
+                );
+            }
+            transform.position.y
+        };
+        let deep = float(0.55, 0.0);
+        assert!(
+            (deep + 0.55).abs() < 0.1,
+            "floats at {deep}, 0.55 m under was asked"
+        );
+        let pushed = float(0.55, 3.0);
+        assert!(
+            pushed <= -0.55 + 1e-3,
+            "swam above its float line: {pushed}"
+        );
+        let old = float(0.0, 0.0);
+        assert!(
+            old.abs() < 0.1,
+            "with no depth the centre rides the surface: {old}"
+        );
+    }
+
     /// W2: a submerged character swims in 3D along target_velocity (forward + up/down).
     #[test]
     fn submerged_character_swims_in_3d_target_direction() {
@@ -1251,12 +1313,117 @@ mod tests {
         );
     }
 
+    /// **A swimmer with only its head out comes ashore up steps.** Its feet float deeper than the
+    /// old wading depth, so on a stepped bottom they met a riser while the step above was still
+    /// "too deep to wade": it swam against the stairs for ever (Fenerci's cistern, 2026-12-20).
+    /// The wading depth follows the depth the feet float at.
+    #[test]
+    fn a_deep_floating_swimmer_comes_ashore_up_steps() {
+        // Steps 0.25 m high and 0.5 m deep from 3 m under the surface (y = 0) to 0.5 m above it.
+        let colliders: Vec<(BodyHandle, Transform, Collider)> = (0..15)
+            .map(|i| {
+                let top = -3.0 + 0.25 * i as f32;
+                let height = top + 4.0;
+                (
+                    BodyHandle::from_id(1 + i),
+                    Transform::new(Vec3::new(0.25 + 0.5 * i as f32, top - height * 0.5, 0.0)),
+                    box_collider(0.25, height * 0.5, 3.0),
+                )
+            })
+            .chain(std::iter::once((
+                // The landing at the top.
+                BodyHandle::from_id(99),
+                Transform::new(Vec3::new(11.5, -1.5, 0.0)),
+                box_collider(4.0, 2.0, 3.0),
+            )))
+            .collect();
+        for swim_depth in [0.0, 0.55] {
+            let mut transform = Transform::new(Vec3::new(-3.0, -1.0, 0.0));
+            let mut vel = Velocity::new(Vec3::ZERO);
+            let mut kcc = CharacterController {
+                target_velocity: Vec3::new(2.5, 0.0, 0.0),
+                swim_depth,
+                ..Default::default()
+            };
+            for _ in 0..(60 * 12) {
+                let water = (transform.position.y < 0.0).then_some(0.0);
+                if transform.position.x > 9.0 {
+                    kcc.target_velocity = Vec3::ZERO;
+                }
+                update_character(
+                    BodyHandle::from_id(0),
+                    &mut kcc,
+                    &mut transform,
+                    &mut vel,
+                    &box_collider(0.3, 0.9, 0.3),
+                    &colliders,
+                    water,
+                    1.0 / 60.0,
+                );
+            }
+            assert!(
+                transform.position.x > 8.0 && !kcc.is_submerged,
+                "swim_depth {swim_depth}: still in the water at {:?}",
+                transform.position
+            );
+        }
+    }
+
+    /// **A swimmer that floats deep stands on a shelf its feet reach.** The wading depth follows
+    /// the depth the feet float at: over a shelf a little shallower than that, the swimmer wades
+    /// (and stands on it) instead of swimming with its feet sunk into it.
+    #[test]
+    fn a_deep_floating_swimmer_stands_on_a_shelf_its_feet_reach() {
+        let me = box_collider(0.3, 0.9, 0.3);
+        let (height, _) = super::character_dims(&me);
+        let swim_depth = 0.55;
+        // 8 cm shallower than where the feet float.
+        let shelf_top = -(height * 0.5 + swim_depth) + 0.08;
+        let colliders = vec![(
+            BodyHandle::from_id(1),
+            Transform::new(Vec3::new(0.0, shelf_top - 1.0, 0.0)),
+            box_collider(10.0, 1.0, 10.0),
+        )];
+        let mut transform = Transform::new(Vec3::new(0.0, shelf_top + height * 0.5 + 0.2, 0.0));
+        let mut vel = Velocity::new(Vec3::ZERO);
+        let mut kcc = CharacterController {
+            swim_depth,
+            ..Default::default()
+        };
+        for _ in 0..600 {
+            let water = (transform.position.y < 0.0).then_some(0.0);
+            update_character(
+                BodyHandle::from_id(0),
+                &mut kcc,
+                &mut transform,
+                &mut vel,
+                &me,
+                &colliders,
+                water,
+                1.0 / 60.0,
+            );
+        }
+        let feet = transform.position.y - height * 0.5;
+        assert!(
+            feet >= shelf_top - 0.02 && !kcc.is_submerged && kcc.is_grounded,
+            "feet at {feet}, the shelf's top at {shelf_top}; swimming {}",
+            kcc.is_submerged
+        );
+    }
+
     /// **A swimmer walks out of the lake.** A shore whose bottom climbs gently out of the water:
     /// swimming toward it, the character used to stay in swim mode — its centre in the water,
     /// held at the surface — and pushed against the slope for ever (`dunya`'s player was stuck in
     /// a lake). Where the water over the ground drops under chest height it wades, and walks out.
     #[test]
     fn a_swimmer_walks_out_of_the_water_up_a_shore() {
+        // Floating at the surface, and with only the head out (`swim_depth`).
+        for swim_depth in [0.0, 0.55] {
+            walks_out_up_a_shore(swim_depth);
+        }
+    }
+
+    fn walks_out_up_a_shore(swim_depth: f32) {
         let entity = BodyHandle::from_id(0);
         let collider = box_collider(0.3, 0.9, 0.3);
         // The lake bed, rising 1 in 5 toward +X: its top crosses the surface (y = 0) near x = 2.5.
@@ -1269,6 +1436,7 @@ mod tests {
         let mut vel = Velocity::new(Vec3::ZERO);
         let mut kcc = CharacterController {
             target_velocity: Vec3::new(3.0, 0.0, 0.0),
+            swim_depth,
             ..Default::default()
         };
         let dt = 1.0 / 60.0;

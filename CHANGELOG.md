@@ -153,6 +153,16 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A swimmer floats where the game says, and comes ashore from there.** The character
+  controller floated a swimmer with its **centre** on the surface — the upper half of the body out
+  of the water in a lake of any depth — and nothing set it. `CharacterController::swim_depth` is
+  how far below the surface the centre floats (0, as before, by default); the wading depth follows
+  the depth the feet then float at, so the swimmer stands on a shelf its feet reach instead of
+  swimming sunk into it. And a swimmer that finds its feet is settled on the ground: what was left
+  of the buoyancy's upward speed kept the land step's snap from running, and it stood sunk into
+  the step it had drifted over, unable to climb the next (Fenerci's cistern stairs). Tests:
+  `a_swimmer_floats_at_its_swim_depth`, `a_deep_floating_swimmer_comes_ashore_up_steps`,
+  `a_deep_floating_swimmer_stands_on_a_shelf_its_feet_reach`.
 - **A body moving into a character pushes it out of the way.** The character controller stops a
   character at what it walks into, but saw the scene as a snapshot: a kinematic wall, door or
   cart moving *into* a standing character went straight through it (Fenerci's sliding cover:
