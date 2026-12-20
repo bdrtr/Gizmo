@@ -221,6 +221,16 @@ pub fn process_component_requests(world: &mut World) {
     });
 }
 
+/// File › Quit in the editor: closes the application, as a game's own quit does (`AppExit`).
+pub fn process_quit_request(world: &mut World) {
+    let quit = world
+        .get_resource_mut::<gizmo_editor::EditorState>()
+        .is_some_and(|mut ed| std::mem::take(&mut ed.quit_request));
+    if quit {
+        world.insert_resource(gizmo_core::window::AppExit);
+    }
+}
+
 /// A host that services the editor's scene requests itself puts this in the world, and
 /// [`process_scene_requests`] leaves them alone.
 ///
@@ -499,6 +509,25 @@ mod scene_request_tests {
         for f in [first, second, broken] {
             let _ = std::fs::remove_file(f);
         }
+    }
+
+    /// File › Quit closes the application, once.
+    #[test]
+    fn the_editors_quit_closes_the_application() {
+        let mut world = editor_world();
+        process_quit_request(&mut world);
+        assert!(world
+            .get_resource::<gizmo_core::window::AppExit>()
+            .is_none());
+        world
+            .get_resource_mut::<EditorState>()
+            .unwrap()
+            .quit_request = true;
+        process_quit_request(&mut world);
+        assert!(world
+            .get_resource::<gizmo_core::window::AppExit>()
+            .is_some());
+        assert!(!world.get_resource::<EditorState>().unwrap().quit_request);
     }
 
     /// Where the host handles the requests, they are left for it.

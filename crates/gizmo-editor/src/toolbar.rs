@@ -61,6 +61,27 @@ fn draw_menu_bar(ui: &mut egui::Ui, state: &mut EditorState) {
                             egui::TextEdit::singleline(&mut state.scene_path).desired_width(180.0),
                         );
                     });
+                    // The way out. There was none in the editor itself: a window opened borderless
+                    // (`GIZMO_MONITOR`, a kiosk, a tiling desktop without title bars) has no close
+                    // button, and the studio could only be killed (2026-12-20).
+                    ui.separator();
+                    let label = if state.quit_armed {
+                        "Çıkış — kaydedilmemiş değişiklikler atılsın"
+                    } else {
+                        "Çıkış"
+                    };
+                    if ui.button(label).clicked() {
+                        let (quit, armed) = quit_step(state.has_unsaved_changes, state.quit_armed);
+                        state.quit_request = quit;
+                        state.quit_armed = armed;
+                        if armed {
+                            state.status_message =
+                                "Kaydedilmemiş değişiklikler var — çıkmak için yeniden Çıkış"
+                                    .into();
+                        } else {
+                            ui.close();
+                        }
+                    }
                 });
 
                 ui.menu_button("Edit", |ui| {
@@ -447,4 +468,35 @@ fn draw_wordmark(ui: &mut egui::Ui) {
             .strong()
             .color(TEXT_BRIGHT),
     );
+}
+
+/// One choice of File › Quit: whether to quit now, and whether it is armed for a second choice.
+/// With unsaved changes the first choice only arms it — the label then says what quitting throws
+/// away — and the second quits.
+fn quit_step(unsaved: bool, armed: bool) -> (bool, bool) {
+    if unsaved && !armed {
+        (false, true)
+    } else {
+        (true, false)
+    }
+}
+
+#[cfg(test)]
+mod quit_tests {
+    use super::quit_step;
+
+    #[test]
+    fn quitting_with_unsaved_changes_takes_two_choices() {
+        assert_eq!(
+            quit_step(false, false),
+            (true, false),
+            "nothing unsaved: at once"
+        );
+        assert_eq!(
+            quit_step(true, false),
+            (false, true),
+            "unsaved: armed, not quit"
+        );
+        assert_eq!(quit_step(true, true), (true, false), "chosen again: quit");
+    }
 }

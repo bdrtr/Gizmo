@@ -193,6 +193,10 @@ pub struct EditorState {
     pub scene_texture_id: Option<egui::TextureId>,
     /// The egui texture the game view paints.
     pub game_texture_id: Option<egui::TextureId>,
+    /// File › Quit was chosen: the host closes the application (`AppExit`) and clears this.
+    pub quit_request: bool,
+    /// File › Quit was chosen once with unsaved changes; choosing it again quits.
+    pub quit_armed: bool,
     /// The scene has no camera for the game view to be drawn from — set by the host each frame.
     /// The panel has a texture all the same (the host's render target), which nothing is drawn
     /// into: it showed that, black, and said nothing, in edit mode and after ▶ alike.
@@ -416,6 +420,8 @@ impl EditorState {
             scene_texture_id: None,
             game_texture_id: None,
             game_camera_missing: false,
+            quit_request: false,
+            quit_armed: false,
 
             dock_state: Self::load_layout().unwrap_or_else(create_default_dock_state),
 

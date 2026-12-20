@@ -50,6 +50,10 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **The editor has File › Quit.** There was no way out in the editor itself: a window opened
+  borderless (`GIZMO_MONITOR`, a desktop without title bars) has no close button, and the studio
+  could only be killed. With unsaved changes the first choice arms it and says so; the second quits.
+  Tests: `quitting_with_unsaved_changes_takes_two_choices`, `the_editors_quit_closes_the_application`.
 - **The Game panel says when the scene has no camera.** It showed its render target all the same
   — black, nothing being drawn into it — in edit mode and after ▶ alike, and the placeholder that
   explains was only for a panel with no texture, which the studio never is (a game's level opened

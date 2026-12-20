@@ -662,6 +662,7 @@ impl<State: 'static> App<State> {
         {
             crate::editor_runtime::process_component_requests(&mut self.world);
             crate::editor_runtime::process_scene_requests(&mut self.world);
+            crate::editor_runtime::process_quit_request(&mut self.world);
         }
 
         self.simulate(window, current_window, state, dt, measured_dt);
