@@ -807,7 +807,12 @@ fn step_grounded_wheel(
     // 6.3 Tekerlek angular_velocity entegrasyonu (Semi-implicit Euler)
     let (solved_force, solved_spin) = solve_spin(wheel, &tyre, effective_inertia, dt);
 
-    traction_control(wheel, vehicle_entity, &tyre);
+    traction_control(
+        wheel,
+        vehicle_entity,
+        &tyre,
+        step.tuning.traction_control_slip,
+    );
 
     lock_braked_wheel(wheel, brake_input, effective_inertia, dt);
 
@@ -1039,10 +1044,25 @@ fn solve_spin(wheel: &mut Wheel, tyre: &Tyre, effective_inertia: f32, dt: f32) -
 /// with the wheel turned, a rear-driven car still power-oversteers. Only DRIVEN wheels are held,
 /// so the front's steering and the brake/ABS path (`drive_torque ≈ 0`) are untouched; the
 /// allowed ω grows with `ref_vel`, so the car accelerates normally.
-fn traction_control(wheel: &mut Wheel, vehicle_entity: BodyHandle, tyre: &Tyre) {
+///
+/// `target` is the vehicle's ([`VehicleTuning::traction_control_slip`]); `None`, or a figure that
+/// is not a positive number, leaves the wheel alone.
+///
+/// The slip is allowed against the speed of the contact, whichever way it moves
+/// (`hypot(v_long, v_lat)`), not against `ref_vel` — the speed along the wheel — alone: driving
+/// straight the two are the same, and in a slide the second is nearly nothing, which held a
+/// sideways car's driven wheels still under full throttle.
+fn traction_control(
+    wheel: &mut Wheel,
+    vehicle_entity: BodyHandle,
+    tyre: &Tyre,
+    target: Option<f32>,
+) {
+    let Some(target) = target.filter(|t| t.is_finite() && *t > 0.0) else {
+        return;
+    };
     if wheel.drive_torque.abs() > 1.0 && wheel.radius > 1e-4 {
-        const TC_TARGET_SLIP: f32 = 0.2; // ~Pacejka tepe slip'i
-        let spin_margin = TC_TARGET_SLIP * tyre.ref_vel;
+        let spin_margin = target * tyre.ref_vel.max(tyre.v_long.hypot(tyre.v_lat));
         let hi = (tyre.v_long + spin_margin) / wheel.radius;
         let lo = (tyre.v_long - spin_margin) / wheel.radius;
         let pre_clamp_ω = wheel.angular_velocity;
@@ -1284,6 +1304,46 @@ mod tests {
             );
         }
         (rb, t, vel, vc)
+    }
+
+    /// Traction control holds a driven wheel's spin against the speed of its contact: driving
+    /// straight that is what it always was; in a slide the wheel may spin (it was held to 0.1 m/s
+    /// while the car went sideways at 15); another target is the vehicle's to choose, and `None`
+    /// leaves the wheel alone.
+    #[test]
+    fn a_sliding_cars_driven_wheels_may_spin() {
+        let tyre = |v_long: f32, v_lat: f32| Tyre {
+            forward: Vec3::NEG_Z,
+            right: Vec3::X,
+            v_long,
+            v_lat,
+            ref_vel: v_long.abs().max(0.5),
+            slip_angle: 0.0,
+            normal_load: 3000.0,
+            fx_weight: 1.0,
+            grip: 1.0,
+        };
+        let held = |tyre: &Tyre, target: Option<f32>| {
+            let mut wheel = Wheel {
+                radius: 0.4,
+                drive_torque: 300.0,
+                angular_velocity: 500.0,
+                ..Default::default()
+            };
+            traction_control(&mut wheel, BodyHandle::from_id(1), tyre, target);
+            wheel.angular_velocity * wheel.radius
+        };
+        // Straight at 20 m/s: 20 % over the road speed, as before.
+        assert!((held(&tyre(20.0, 0.0), Some(0.2)) - 24.0).abs() < 1e-3);
+        // Sideways at 15 m/s: 20 % of that, not of the half metre a second along the wheel.
+        let sliding = held(&tyre(0.0, 15.0), Some(0.2));
+        assert!((sliding - 3.0).abs() < 1e-3, "{sliding} m/s");
+        // The vehicle's own target; and none at all.
+        assert!((held(&tyre(20.0, 0.0), Some(0.05)) - 21.0).abs() < 1e-3);
+        assert!((held(&tyre(20.0, 0.0), None) - 200.0).abs() < 1e-3);
+        assert!((held(&tyre(20.0, 0.0), Some(f32::NAN)) - 200.0).abs() < 1e-3);
+        // The default is what the model had built in.
+        assert_eq!(VehicleTuning::default().traction_control_slip, Some(0.2));
     }
 
     /// **The traction weight takes cornering grip at the limit, and only there** (#24): with the

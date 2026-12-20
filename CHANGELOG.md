@@ -50,6 +50,19 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A vehicle's traction control is its own to set, and it lets a sliding car's wheels turn.**
+  `VehicleTuning::traction_control_slip`: `Some(0.2)` (the default) is what the model had built in
+  for every car, another figure holds the driven wheels at that slip, `None` switches it off. And
+  the slip is allowed against the speed of the tyre's contact whichever way it moves, not the speed
+  along the wheel alone: a car going sideways at 15 m/s had its driven wheels held to 0.1 m/s under
+  full throttle — "as if stuck", said the player (Toz, 2026-12-20). Driving straight nothing
+  changes. Test: `a_sliding_cars_driven_wheels_may_spin` (fails against the speed along the wheel).
+
+  Measured on Toz's car (900 kg, four-wheel drive, 420 N·m), which is why the switch exists — the
+  default was not changed, and these are open: with the control on, throttle and steering held
+  for a second at 80 km/h leave the car sliding at 39° (110 km/h: 53°), off at 4° (8°); and with
+  it on a lower target chokes the launch (0.1: 1 km/h after a second of full throttle; 0.2:
+  26 km/h; off: 27) — standing still the wheel is allowed `target × 0.5` m/s of spin.
 - **A terrain grips by what is painted on it.** A wheel took the friction of the collider it
   touched — one number per collider, so a painted terrain (one heightfield) drove the same on its
   gravel, its grass and its rock; `GroundPaint` knew which layer was where and physics never asked

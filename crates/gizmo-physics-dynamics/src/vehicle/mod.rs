@@ -740,6 +740,23 @@ pub struct VehicleTuning {
     /// it slows a car, it never pushes one backwards. Empty (the default): none, and the engine
     /// only ever drives.
     pub engine_brake_curve: Vec<(f32, f32)>,
+    /// Traction control: the slip ratio a **driven** wheel's spin is held within while it is
+    /// driven — `Some(0.2)` (the default) holds it near the tyre curve's peak, so a floored car
+    /// neither sits spinning its wheels nor loses its cornering grip to wheelspin. `None` switches
+    /// it off: the wheel spins as its torque and the tyre decide (burnouts, power slides — and a
+    /// car that can spin itself around on the throttle). A lower figure keeps more sideways grip
+    /// under power; a higher one lets the tail come out.
+    ///
+    /// It was a constant inside the model, 0.2 for every car. The slip is allowed against the
+    /// speed of the tyre's contact, whichever way it is moving — it was against the speed *along*
+    /// the wheel alone, which in a slide is nearly nothing: a car going sideways at 15 m/s had its
+    /// driven wheels held to 0.1 m/s under full throttle, as if stuck (Toz, 2026-12-20).
+    #[serde(default = "default_traction_control_slip")]
+    pub traction_control_slip: Option<f32>,
+}
+
+fn default_traction_control_slip() -> Option<f32> {
+    Some(0.2)
 }
 
 impl Default for VehicleTuning {
@@ -771,6 +788,7 @@ impl Default for VehicleTuning {
             fuel_cut_brake_share: 1.0,
             overrun_share: 1.0,
             engine_brake_curve: Vec::new(),
+            traction_control_slip: default_traction_control_slip(),
         }
     }
 }
