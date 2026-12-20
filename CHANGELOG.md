@@ -50,6 +50,9 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`Color::to_srgb_hex()`** — the inverse of `Color::srgb_hex`, which had none (`to_hex` writes
+  the linear channels, the inverse of `hex`): a colour read from a scene can be written back as the
+  code it was authored with. Test: `an_srgb_hex_code_reads_back_as_written` (every 8-bit value).
 - **A scene or a prefab in a mounted pack loads.** `SceneData::load_into*` and `load_prefab*` read
   the file through `gizmo_core::vfs` — the pack a browser or an APK mounted, the disk on the
   desktop. They read with `std::fs`, so a game that keeps a level in a scene file could not load it

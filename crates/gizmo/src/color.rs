@@ -119,6 +119,36 @@ impl Color {
         Self::srgb(raw.0.x, raw.0.y, raw.0.z).with_alpha(raw.0.w)
     }
 
+    /// The hex code [`srgb_hex`](Self::srgb_hex) reads this colour from — `#RRGGBB`, or
+    /// `#RRGGBBAA` when it is not opaque: what a colour picker shows. [`to_hex`](Self::to_hex)
+    /// writes the stored (linear) channels as they are, so it is the inverse of
+    /// [`hex`](Self::hex) only; `srgb_hex` had none, and a colour read from a scene could not be
+    /// written back as the code it was authored with.
+    ///
+    /// ```
+    /// # use gizmo::color::Color;
+    /// assert_eq!(Color::srgb_hex("#6E6A64").to_srgb_hex(), "#6E6A64");
+    /// ```
+    #[must_use]
+    pub fn to_srgb_hex(self) -> String {
+        let encode = |c: f32| {
+            let c = c.clamp(0.0, 1.0);
+            let s = if c <= 0.003_130_8 {
+                c * 12.92
+            } else {
+                1.055 * c.powf(1.0 / 2.4) - 0.055
+            };
+            (s * 255.0).round() as u8
+        };
+        let (r, g, b) = (encode(self.0.x), encode(self.0.y), encode(self.0.z));
+        if self.0.w < 0.999 {
+            let a = (self.0.w.clamp(0.0, 1.0) * 255.0).round() as u8;
+            format!("#{r:02X}{g:02X}{b:02X}{a:02X}")
+        } else {
+            format!("#{r:02X}{g:02X}{b:02X}")
+        }
+    }
+
     /// Converts the color to Hex format and returns it. Example: "#FF5733"
     pub fn to_hex(self) -> String {
         let r = (self.0.x.clamp(0.0, 1.0) * 255.0).round() as u8;
@@ -207,6 +237,16 @@ mod tests {
     }
 
     use super::*;
+
+    /// Every 8-bit sRGB channel comes back as it went in.
+    #[test]
+    fn an_srgb_hex_code_reads_back_as_written() {
+        for v in 0..=255u8 {
+            let code = format!("#{v:02X}{:02X}{:02X}", 255 - v, v / 2);
+            assert_eq!(Color::srgb_hex(&code).to_srgb_hex(), code);
+        }
+        assert_eq!(Color::srgb_hex("#10203080").to_srgb_hex(), "#10203080");
+    }
 
     fn approx(a: f32, b: f32) {
         assert!((a - b).abs() < 1e-6, "{a} != {b}");
