@@ -50,6 +50,13 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Gizmo Studio: a click on another panel is not a click in the game.** Under ▶ a game was given
+  the window's mouse with only the position moved away when the pointer was off the Game panel: its
+  UI was not hit, but its buttons, motion and wheel were the game's all the same — a click on the
+  inspector fired the game's weapon, or locked the cursor in a game that takes it for mouse look
+  on a click. Off the panel the game now has no mouse (`Input::release_mouse`, new), unless it
+  already holds the cursor. Tests: `the_game_sees_the_pointer_over_its_panel_and_only_that`,
+  `releasing_the_mouse_leaves_the_keyboard`.
 - **Gizmo Studio: a game hooked into it plays and stops cleanly.** Three things found playing a
   third-person game (Fenerci) under ▶, 2026-12-20:
   - **No editor gizmo is made under ▶.** A camera's or a light's gizmo carries a box collider for

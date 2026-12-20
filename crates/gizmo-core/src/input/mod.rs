@@ -465,6 +465,23 @@ impl Input {
         self.keys_just_released.contains(&key)
     }
 
+    /// Takes the mouse away for this frame: its buttons released (the release edge is reported),
+    /// their press edges cancelled, no motion and no wheel. The keyboard and the pads are left.
+    ///
+    /// What [`release_all`](Self::release_all) does on a focus loss, for the mouse alone — for a
+    /// view that the pointer is not over (a game drawn into one panel of an editor must not be
+    /// clicked through another).
+    pub fn release_mouse(&mut self) {
+        for b in self.mouse_buttons_pressed.drain() {
+            self.mouse_buttons_just_released.insert(b);
+        }
+        self.mouse_buttons_just_pressed.clear();
+        self.mouse_delta = (0.0, 0.0);
+        self.mouse_scroll_delta = 0.0;
+        self.mouse_scroll_x = 0.0;
+        self.mouse_scroll_px = (0.0, 0.0);
+    }
+
     // ==================== FARE GİRDİSİ ====================
 
     /// Call when a mouse button is pressed (0=Left, 1=Right, 2=Middle)
@@ -753,6 +770,24 @@ fn distance(a: (f32, f32), b: (f32, f32)) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Taking the mouse away releases its buttons (a release edge, no press edge), stills it, and
+    /// leaves the keyboard.
+    #[test]
+    fn releasing_the_mouse_leaves_the_keyboard() {
+        let mut input = Input::new();
+        input.on_key_pressed(87);
+        input.on_mouse_button_pressed(0);
+        input.on_mouse_delta(3.0, 1.0);
+        input.on_mouse_scroll(2.0);
+        input.release_mouse();
+        assert!(!input.is_mouse_button_pressed(0));
+        assert!(!input.is_mouse_button_just_pressed(0));
+        assert!(input.is_mouse_button_just_released(0));
+        assert_eq!(input.mouse_delta(), (0.0, 0.0));
+        assert_eq!(input.mouse_scroll(), 0.0);
+        assert!(input.is_key_pressed(87) && input.is_key_just_pressed(87));
+    }
 
     /// Typed text accumulates in order within a frame, drops control characters, keeps
     /// non-ASCII letters, and is gone next frame.

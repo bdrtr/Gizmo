@@ -59,7 +59,15 @@ pub fn handle_simulation(
         // The game is drawn into the Game panel, so for its step it sees the panel: its window is
         // the panel's render target, and its pointer the one over the panel, in that target's
         // pixels (`game_view_input`, `GameWindow`).
-        let input = game_view_input(input, editor_state.game_view_pointer.map(|p| (p.x, p.y)));
+        // (a game that holds the cursor — mouse look — has the mouse wherever the pointer is)
+        let holds_cursor = world
+            .get_resource::<gizmo::core::window::CursorOptions>()
+            .is_some_and(|c| c.grab != gizmo::core::window::CursorGrab::None);
+        let input = game_view_input(
+            input,
+            editor_state.game_view_pointer.map(|p| (p.x, p.y)),
+            holds_cursor,
+        );
         let window = GameWindow::enter(world);
         // A game hooked into the studio runs its own frame — the one its binary runs — once its
         // setup has run on the play world (`crate::pie::GameSetupPending`, the render hook's).
@@ -173,13 +181,20 @@ fn step_hooked_game(world: &mut World, state: &mut StudioState, dt: f32, input: 
 /// The input a game sees in the Game panel: the window's, its pointer moved into the panel's frame
 /// (`EditorState::game_view_pointer`, the panel's render-target pixels), or far outside it when the
 /// pointer is not over the panel — so a game's UI is neither hovered nor clicked through another
-/// panel.
+/// panel. Elsewhere the game has no mouse at all: only the position used to be taken away, so a
+/// click on the inspector or the hierarchy was a click in the game too — a shot fired, or, in a
+/// game that takes the cursor for mouse look on a click, the cursor locked under the editor
+/// (Fenerci under ▶, 2026-12-20). A game that already holds the cursor (`holds_cursor`) keeps the
+/// mouse wherever the pointer is: the pointer is hidden and locked then, and it is the game's.
 ///
 /// The pointer used to be the window's: a game's UI, laid out to the window, was hit by a pointer
 /// in window pixels while drawn into a panel of another size and place, so a button in the Game
 /// panel answered a click somewhere else on screen, or nowhere.
-fn game_view_input(input: &Input, pointer: Option<(f32, f32)>) -> Input {
+fn game_view_input(input: &Input, pointer: Option<(f32, f32)>, holds_cursor: bool) -> Input {
     let mut game = input.clone();
+    if pointer.is_none() && !holds_cursor {
+        game.release_mouse();
+    }
     let (x, y) = pointer.unwrap_or((-1.0e6, -1.0e6));
     game.set_mouse_position(x, y);
     game
@@ -311,15 +326,26 @@ mod tests {
         let mut input = Input::default();
         input.set_mouse_position(812.0, 433.0);
         input.on_mouse_button_pressed(0);
-        let over = game_view_input(&input, Some((30.0, 20.0)));
+        input.on_mouse_delta(4.0, -2.0);
+        let over = game_view_input(&input, Some((30.0, 20.0)), false);
         assert_eq!(over.mouse_position(), (30.0, 20.0));
         assert!(
-            over.is_mouse_button_pressed(0),
-            "the buttons are the window's"
+            over.is_mouse_button_pressed(0) && over.is_mouse_button_just_pressed(0),
+            "over the panel the buttons are the window's"
         );
-        let elsewhere = game_view_input(&input, None);
+        let elsewhere = game_view_input(&input, None, false);
         let (x, y) = elsewhere.mouse_position();
         assert!(x < -1.0e5 && y < -1.0e5, "far off any UI: {x}, {y}");
+        // A click on another panel is not a click in the game, nor is the motion its.
+        assert!(
+            !elsewhere.is_mouse_button_pressed(0) && !elsewhere.is_mouse_button_just_pressed(0),
+            "a click elsewhere is not the game's"
+        );
+        assert_eq!(elsewhere.mouse_delta(), (0.0, 0.0));
+        // …unless the game holds the cursor (mouse look): then the mouse is its, wherever.
+        let looking = game_view_input(&input, None, true);
+        assert!(looking.is_mouse_button_pressed(0));
+        assert_eq!(looking.mouse_delta(), (4.0, -2.0));
     }
 
     /// For its step the play world's window is the Game panel's render target — what its UI is laid
