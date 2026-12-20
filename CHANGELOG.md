@@ -50,6 +50,11 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`Tween::with_dwell(seconds)`: a rest at the end of each pass.** A ping-pong turned round the
+  instant it arrived and a loop jumped back at once, so a platform that waits at its stops or a
+  sliding door that stays open a moment needed a state machine in the game. A repeating tween now
+  rests at the end of every pass (a ping-pong at both ends); saved with the scene. Test:
+  `a_repeating_tween_rests_at_the_end_of_each_pass`.
 - **Navmesh links: ways across that are not walked.** A `NavMesh` knew walkable ground and
   nothing else, so two floors joined only by a lift, a ladder or a drop were two meshes and no
   path crossed (Fenerci's guards could not follow the player up a lift). `NavMesh::add_link(

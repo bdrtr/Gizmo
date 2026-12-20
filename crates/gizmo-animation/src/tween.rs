@@ -96,6 +96,9 @@ pub struct Tween {
     repeat: Repeat,
     finished: bool,
     delay: f32,
+    /// Seconds a repeating tween rests at the end of each pass ([`with_dwell`](Self::with_dwell)).
+    #[serde(default)]
+    dwell: f32,
 }
 
 impl Tween {
@@ -109,6 +112,7 @@ impl Tween {
             repeat: Repeat::Once,
             finished: false,
             delay: 0.0,
+            dwell: 0.0,
         }
     }
 
@@ -209,6 +213,31 @@ impl Tween {
         self
     }
 
+    /// Rests for `seconds` at the end of every pass of a repeating tween: a platform that waits at
+    /// each stop, a door that stays open a moment, a searchlight that lingers where it turns. A
+    /// [`Repeat::PingPong`] rests at both ends, a [`Repeat::Loop`] at the far one before it jumps
+    /// back; a [`Repeat::Once`] has nothing after its end to wait for. Without it a ping-pong
+    /// turned round the instant it arrived, and a lift nobody could board needed a state machine
+    /// in the game.
+    #[must_use]
+    pub fn with_dwell(mut self, seconds: f32) -> Self {
+        self.dwell = seconds.max(0.0);
+        self
+    }
+
+    /// Where along the path the tween is, `0..=1` before easing, and whether it has finished —
+    /// [`Repeat::position`], with each pass of a repeating tween followed by its rest.
+    fn place(&self) -> (f32, bool) {
+        if self.dwell <= 0.0 || self.repeat == Repeat::Once || self.duration <= 0.0 {
+            return self.repeat.position(self.elapsed, self.duration);
+        }
+        let period = self.duration + self.dwell;
+        let pass = (self.elapsed / period).floor();
+        let within = ((self.elapsed - pass * period) / self.duration).min(1.0);
+        let back = self.repeat == Repeat::PingPong && (pass as i64) % 2 == 1;
+        (if back { 1.0 - within } else { within }, false)
+    }
+
     /// Whether a [`Repeat::Once`] tween has reached its end. A repeating one never finishes.
     #[must_use]
     pub fn is_finished(&self) -> bool {
@@ -248,7 +277,7 @@ impl Tween {
         });
         self.elapsed += dt;
         // Where along the path, before easing.
-        let (t, finished) = self.repeat.position(self.elapsed, self.duration);
+        let (t, finished) = self.place();
         self.finished = finished;
         let e = self.ease.apply(t);
         // At the end of a single pass, land exactly — no float residue from the lerp.
@@ -431,5 +460,56 @@ mod tests {
         );
         tween_system(&mut world, 0.5);
         assert!((world.query::<&Transform>().get(e).unwrap().position.y - 1.0).abs() < 1e-5);
+    }
+
+    /// A repeating tween with a dwell rests at the end of each pass: a ping-pong at both ends, a
+    /// loop at the far end before it jumps back; with none it turns round at once, as before.
+    #[test]
+    fn a_repeating_tween_rests_at_the_end_of_each_pass() {
+        let x_at = |tween: &Tween, seconds: f32| {
+            let mut tween = tween.clone();
+            let mut transform = Transform::new(Vec3::ZERO);
+            // In frames, as a game runs it.
+            let frames = (seconds * 100.0).round() as usize;
+            for _ in 0..frames {
+                tween.advance(0.01, &mut transform);
+            }
+            transform.position.x
+        };
+        let there = Tween::to_position(Vec3::new(10.0, 0.0, 0.0), 1.0);
+        let ping = there.clone().repeating(Repeat::PingPong).with_dwell(0.5);
+        for (t, x) in [
+            (0.5, 5.0),
+            (1.0, 10.0),
+            (1.3, 10.0), // resting at the far end
+            (2.0, 5.0),  // 0.5 s into the way back
+            (2.5, 0.0),
+            (2.9, 0.0), // resting at the start
+            (3.5, 5.0),
+        ] {
+            assert!(
+                (x_at(&ping, t) - x).abs() < 0.11,
+                "ping-pong at {t} s: {}",
+                x_at(&ping, t)
+            );
+        }
+        let looped = there.clone().repeating(Repeat::Loop).with_dwell(0.5);
+        assert!(
+            (x_at(&looped, 1.3) - 10.0).abs() < 0.11,
+            "a loop rests at its end"
+        );
+        assert!((x_at(&looped, 2.0) - 5.0).abs() < 0.11, "then starts again");
+        // No dwell: round at once.
+        let plain = there.clone().repeating(Repeat::PingPong);
+        assert!(
+            (x_at(&plain, 1.3) - 7.0).abs() < 0.11,
+            "{}",
+            x_at(&plain, 1.3)
+        );
+        // A single pass has no rest to take, and still finishes.
+        let mut once = there.with_dwell(0.5);
+        let mut transform = Transform::new(Vec3::ZERO);
+        once.advance(1.2, &mut transform);
+        assert!(once.is_finished());
     }
 }
