@@ -109,3 +109,78 @@ fn a_body_at_rest_pushes_nothing() {
     }
     assert!(x(&world, c).abs() < 1e-3, "pushed to {}", x(&world, c));
 }
+
+/// A character pushed against a wall by a moving body is caught in it, and says so; one pushed
+/// across open ground never is, and the report goes when the body stops crushing.
+#[test]
+fn a_character_squeezed_against_a_wall_is_reported_crushed() {
+    let crushed_by = |world: &World, c: Entity| {
+        world
+            .query::<&CharacterController>()
+            .get(c)
+            .and_then(|k| k.crushed)
+    };
+    // Open ground: pushed along for four seconds, never caught.
+    let mut world = level();
+    let c = character(&mut world, Vec3::new(0.0, 0.7, 0.0));
+    let w = wall(&mut world, Vec3::new(-3.0, 1.0, 0.0));
+    let mut ever = false;
+    for i in 0..240 {
+        world
+            .query_mut::<&mut KinematicTarget>()
+            .get_mut(w)
+            .unwrap()
+            .position = Vec3::new(-3.0 + 1.5 * (i + 1) as f32 * DT, 1.0, 0.0);
+        gizmo_physics_dynamics::character_controller_system(&world, DT);
+        gizmo_physics_rigid::system::physics_step_system(&world, DT);
+        world.apply_commands();
+        ever |= crushed_by(&world, c).is_some();
+    }
+    assert!(
+        !ever,
+        "a character pushed across open ground was reported crushed"
+    );
+
+    // A static wall a metre behind the character: the mover closes the gap.
+    let mut world = level();
+    let c = character(&mut world, Vec3::new(0.0, 0.7, 0.0));
+    let w = wall(&mut world, Vec3::new(-3.0, 1.0, 0.0));
+    let stop = world.spawn();
+    world.add_component(stop, Transform::new(Vec3::new(1.3, 1.0, 0.0)));
+    world.add_component(stop, Collider::box_collider(WALL_HALF));
+    let mut caught_at = None;
+    for i in 0..240 {
+        // Up to x = 0.5: its face 0.2 m short of the wall, less than the character is wide.
+        let x = (-3.0 + 1.5 * (i + 1) as f32 * DT).min(0.5);
+        world
+            .query_mut::<&mut KinematicTarget>()
+            .get_mut(w)
+            .unwrap()
+            .position = Vec3::new(x, 1.0, 0.0);
+        gizmo_physics_dynamics::character_controller_system(&world, DT);
+        gizmo_physics_rigid::system::physics_step_system(&world, DT);
+        world.apply_commands();
+        if caught_at.is_none() && crushed_by(&world, c).is_some() {
+            caught_at = Some(x);
+        }
+    }
+    let by = crushed_by(&world, c);
+    assert!(
+        caught_at.is_some(),
+        "squeezed against a wall and not reported"
+    );
+    assert!(
+        caught_at.unwrap() > 0.0,
+        "reported before the gap closed: mover at {:?}",
+        caught_at
+    );
+    // And it was not pushed into the wall behind it: its far side is at the wall's face.
+    let far_side = x(&world, c) + RADIUS;
+    assert!(
+        far_side <= 1.3 - WALL_HALF.x + 0.05,
+        "pushed {:.2} m into the wall behind it",
+        far_side - (1.3 - WALL_HALF.x)
+    );
+    // The mover has stopped (no velocity): nothing is pushing any more.
+    assert_eq!(by, None, "still reported once the mover is at rest");
+}

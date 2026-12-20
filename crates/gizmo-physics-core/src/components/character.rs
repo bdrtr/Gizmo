@@ -172,6 +172,22 @@ pub struct CharacterController {
     /// a head (Fenerci: 0.55 for a 1.8 m character).
     #[serde(default)]
     pub swim_depth: f32,
+    /// How high above the water's surface a ledge may be for a swimmer to **climb out onto it**,
+    /// in metres (`0.0` by default: off). A swimmer pushing against a bank, a pool's rim or a
+    /// boat's deck whose top is no higher than this — and any shelf under the water its feet do
+    /// not clear — is put on top of it, where there is room to stand. Without it the swim mode
+    /// has no way up: it does not climb steps, so a pool with a rim could only be left where its
+    /// bottom rose to wading depth (a ramp, stairs), and a game had to build those into every
+    /// shore (Fenerci's cistern).
+    #[serde(default)]
+    pub swim_climb: f32,
+    /// The moving body this character is **caught in**: one that has pushed it as far as it could
+    /// be pushed — against a wall, into a corner — and is still inside it by more than a hand's
+    /// width. `None` when nothing is crushing it. An **output**, rewritten every step
+    /// (`#[serde(skip)]`): the step moves a character out of the way of a moving body, and when
+    /// there is no way it says so here, for the game to decide what a crusher does.
+    #[serde(skip)]
+    pub crushed: Option<crate::BodyHandle>,
     /// Runtime: is the character currently inside a water volume (swim mode active). Not serialised.
     #[serde(skip)]
     pub is_submerged: bool,
@@ -213,6 +229,8 @@ impl Default for CharacterController {
             water_drag: 2.0,
             swim_acceleration: 8.0,
             swim_depth: 0.0,
+            swim_climb: 0.0,
+            crushed: None,
             is_submerged: false,
             triggers: Vec::new(),
         }

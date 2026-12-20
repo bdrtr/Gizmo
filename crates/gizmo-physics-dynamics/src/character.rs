@@ -739,6 +739,68 @@ fn record_triggers(
     }
 }
 
+/// Where a swimmer pushing against a ledge stands once it has climbed onto it, if there is such
+/// a ledge: one ahead of where it is swimming, whose top is above its feet and no more than
+/// [`CharacterController::swim_climb`] above the water, flat enough to stand on, with room for
+/// the character above it. `None` when it is not pushing anywhere, the setting is off, or there is
+/// no such ledge within reach (a wall goes up past the reach; open water has nothing ahead).
+fn climb_out(
+    kcc: &CharacterController,
+    at: Vec3,
+    near_colliders: &[&(BodyHandle, Transform, Collider)],
+    height: f32,
+    radius: f32,
+    water_y: f32,
+) -> Option<Vec3> {
+    if kcc.swim_climb <= 0.0 {
+        return None;
+    }
+    let ahead = Vec3::new(kcc.target_velocity.x, 0.0, kcc.target_velocity.z);
+    if ahead.length_squared() < 1.0e-4 {
+        return None;
+    }
+    let ahead = ahead.normalize();
+    let feet = at.y - height * 0.5;
+    let reach_top = water_y + kcc.swim_climb;
+    // Straight down onto the ledge, from just above the highest top it may have.
+    let over = at + ahead * (radius + 0.3);
+    let probe = Ray::new(Vec3::new(over.x, reach_top + 0.05, over.z), Vec3::NEG_Y);
+    let mut top: Option<(f32, Vec3)> = None;
+    for (_, ct, c) in near_colliders {
+        if c.is_trigger {
+            continue;
+        }
+        if let Some((d, n)) = Raycast::ray_shape(&probe, &c.shape, ct) {
+            if d >= 0.0 && top.is_none_or(|(best, _)| d < best) {
+                top = Some((d, n));
+            }
+        }
+    }
+    let (d, normal) = top?;
+    let top_y = reach_top + 0.05 - d;
+    // A ledge, not the bottom it is already over; and one it can stand on.
+    if top_y <= feet + 0.05 || normal.y < kcc.max_slope_angle.cos() {
+        return None;
+    }
+    // Room to stand: nothing over the ledge within the character's height.
+    let head = Ray::new(Vec3::new(over.x, top_y + 0.05, over.z), Vec3::Y);
+    let blocked = near_colliders.iter().any(|(_, ct, c)| {
+        !c.is_trigger
+            && Raycast::ray_shape(&head, &c.shape, ct).is_some_and(|(d, _)| d >= 0.0 && d < height)
+    });
+    if blocked {
+        return None;
+    }
+    // Only when the ledge is what stops it: something solid between here and there, below the top.
+    let chest = Ray::new(Vec3::new(at.x, (feet + top_y) * 0.5, at.z), ahead);
+    let stopped = near_colliders.iter().any(|(_, ct, c)| {
+        !c.is_trigger
+            && Raycast::ray_shape(&chest, &c.shape, ct)
+                .is_some_and(|(d, _)| d >= 0.0 && d < radius + 0.35)
+    });
+    stopped.then(|| Vec3::new(over.x, top_y + height * 0.5 + 0.02, over.z))
+}
+
 /// Buoyant underwater movement plus wall/terrain sliding (NO step-climb). `surface_y` is the
 /// water surface's world Y. Called instead of the on-land `update_character` while submerged.
 #[allow(clippy::too_many_arguments)]
@@ -753,7 +815,9 @@ fn swim_step(
     surface_y: f32,
     dt: f32,
 ) {
-    // The line the centre floats at: the surface, or `swim_depth` below it.
+    // The water's own surface, and the line the centre floats at: the surface, or `swim_depth`
+    // below it.
+    let water_y = surface_y;
     let surface_y = surface_y - kcc.swim_depth.max(0.0);
     // 1) Kaldırma: yalnız yüzeyin ALTINDAYKEN yukarı net ivme → yüzeyde kapanır (suda yüzersin,
     //    havaya fırlamazsın). Drag ile terminal yükseliş hızına oturur.
@@ -808,6 +872,13 @@ fn swim_step(
             current += delta;
             break;
         }
+    }
+
+    // Out of the water onto a ledge the swimmer is pushing against (`swim_climb`).
+    if let Some(up) = climb_out(kcc, current, near_colliders, height, radius, water_y) {
+        transform.position = up;
+        vel.linear.y = 0.0;
+        return;
     }
 
     // 5) Yüzey tavanı: merkez su yüzeyini aşmasın (yüzeyde sekmeden yüzer). Suyu terk etmek için
@@ -1367,6 +1438,64 @@ mod tests {
                 transform.position
             );
         }
+    }
+
+    /// **A swimmer climbs out onto a bank it is pushing against** (`swim_climb`): a pool with a rim
+    /// half a metre above the water is left by swimming at the rim, not only where there are
+    /// stairs; a wall higher than the reach is still a wall, and with the setting off nothing
+    /// changes.
+    #[test]
+    fn a_swimmer_climbs_out_onto_a_bank_within_its_reach() {
+        let me = box_collider(0.3, 0.9, 0.3);
+        let (height, _) = super::character_dims(&me);
+        // Water to y = 0; a bank on +X whose top is `rim` above it.
+        let swim_at_bank = |rim: f32, swim_climb: f32| {
+            let colliders = vec![(
+                BodyHandle::from_id(1),
+                Transform::new(Vec3::new(8.0, rim - 5.0, 0.0)),
+                box_collider(5.0, 5.0, 5.0),
+            )];
+            let mut transform = Transform::new(Vec3::new(0.0, -1.0, 0.0));
+            let mut vel = Velocity::new(Vec3::ZERO);
+            let mut kcc = CharacterController {
+                target_velocity: Vec3::new(2.5, 0.0, 0.0),
+                swim_depth: 0.55,
+                swim_climb,
+                ..Default::default()
+            };
+            for _ in 0..600 {
+                let water = (transform.position.y < 0.0).then_some(0.0);
+                if transform.position.x > 5.0 {
+                    kcc.target_velocity = Vec3::ZERO;
+                }
+                update_character(
+                    BodyHandle::from_id(0),
+                    &mut kcc,
+                    &mut transform,
+                    &mut vel,
+                    &me,
+                    &colliders,
+                    water,
+                    1.0 / 60.0,
+                );
+            }
+            (transform.position, kcc.is_submerged)
+        };
+        let (out, swimming) = swim_at_bank(0.5, 0.6);
+        assert!(
+            out.x > 3.0 && !swimming && (out.y - (0.5 + height * 0.5)).abs() < 0.1,
+            "still in the water at {out:?}"
+        );
+        let (walled, swimming) = swim_at_bank(1.5, 0.6);
+        assert!(
+            walled.x < 3.0 && swimming,
+            "climbed a 1.5 m wall: {walled:?}"
+        );
+        let (off, swimming) = swim_at_bank(0.5, 0.0);
+        assert!(
+            off.x < 3.0 && swimming,
+            "climbed with the setting off: {off:?}"
+        );
     }
 
     /// **A swimmer that floats deep stands on a shelf its feet reach.** The wading depth follows

@@ -50,6 +50,16 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`CharacterController::swim_climb`: out of the water onto a ledge.** The swim mode does not
+  climb, so a pool with a rim could only be left where its bottom rose to wading depth, and every
+  shore needed stairs or a ramp built in. A swimmer pushing against a ledge whose top is no more
+  than `swim_climb` above the water (0, off, by default), flat enough and with room to stand, is
+  put on top of it; a higher wall is still a wall. Test:
+  `a_swimmer_climbs_out_onto_a_bank_within_its_reach`.
+- **`CharacterController::crushed`: caught between a moving body and what is behind.** A body
+  moving into a character pushes it out of the way; when there is no way, the body it is still
+  inside (by more than 10 cm) is reported here each step, for the game to decide what a crusher
+  does. Test: `a_character_squeezed_against_a_wall_is_reported_crushed`.
 - **`ReverbZone`: a place with its own acoustics.** A box around an entity inside which the game
   is heard through a `Reverb`, coming up over the first `fade` metres inside its faces; the
   spatial system sets the mix's reverb while the listener is in one and takes it off on the way
@@ -153,6 +163,10 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A moving body no longer pushes a character into the wall behind it.** The push took no
+  notice of standing geometry: a character between a sliding wall and a fixed one was moved
+  into the fixed one. It now stops where the character's own walking would. Same test as
+  `crushed` above.
 - **A swimmer floats where the game says, and comes ashore from there.** The character
   controller floated a swimmer with its **centre** on the surface — the upper half of the body out
   of the water in a lake of any depth — and nothing set it. `CharacterController::swim_depth` is

@@ -265,7 +265,8 @@ pub fn character_controller_system(world: &World, dt: f32) {
             if let Some((_, carry)) = carried.iter().find(|(c, _)| *c == entity.id()) {
                 transform.position += *carry;
             }
-            if let Some((_, shove)) = shoved.iter().find(|(c, _)| *c == entity.id()) {
+            let pushers = shoved.iter().find(|(c, ..)| *c == entity.id());
+            if let Some((_, shove, _)) = pushers {
                 transform.position += *shove;
             }
             let water_surface_y = phys
@@ -286,6 +287,25 @@ pub fn character_controller_system(world: &World, dt: f32) {
                 dt,
                 &mut hits,
             );
+            // Caught: pushed out of a moving body's way, stopped by what was behind it, and still
+            // inside the body by more than a hand's width.
+            kcc.crushed = pushers.and_then(|(_, _, by)| {
+                by.iter()
+                    .copied()
+                    .find(|&i| {
+                        let (_, t, c) = &all_colliders[i];
+                        gizmo_physics_core::NarrowPhase::test_collision(
+                            &collider.shape,
+                            transform.position,
+                            transform.rotation,
+                            &c.shape,
+                            t.position,
+                            t.rotation,
+                        )
+                        .is_some_and(|contact| contact.penetration > CRUSH_DEPTH)
+                    })
+                    .map(|i| all_colliders[i].0)
+            });
             if kcc.push_force > 0.0 && walk_speed > 0.0 {
                 pushes.extend(
                     hits.iter()
@@ -349,17 +369,22 @@ fn push_bodies(world: &World, pushes: &[(BodyHandle, gizmo_math::Vec3, f32, f32)
 /// 2026-12-20: 0.65 m into the player, who did not move). Before each step, a character
 /// overlapping a body that has a velocity is moved out of it, sideways, by the overlap; its own
 /// step then runs from there, so a character pushed against a wall is stopped by the wall (and is
-/// then inside the pusher: being crushed is the game's to notice and decide).
+/// then inside the pusher, which [`CharacterController::crushed`] reports: what a crusher does is
+/// the game's to decide).
 ///
 /// Only bodies in motion push, so standing geometry costs nothing here and a character is not
 /// popped out of scenery it was spawned in. Other characters do not push (each stops at the other
 /// in its own step). A push is horizontal: a floor rising under the feet is the ground snap's and
 /// `platform_carry`'s, not this.
+/// How far a moving body may still be inside a character it has pushed for the character to count
+/// as caught in it ([`CharacterController::crushed`]): past the step's own slack, a real squeeze.
+const CRUSH_DEPTH: f32 = 0.1;
+
 fn moving_body_shoves(
     world: &World,
     colliders: &[(BodyHandle, Transform, Collider)],
     boxes: &[gizmo_math::Aabb],
-) -> Vec<(u32, gizmo_math::Vec3)> {
+) -> Vec<(u32, gizmo_math::Vec3, Vec<usize>)> {
     use gizmo_math::Vec3;
     let velocities = world.query::<&Velocity>();
     let walkers = world.query::<&CharacterController>();
@@ -386,6 +411,8 @@ fn moving_body_shoves(
     for (entity, _, transform, collider) in characters.iter() {
         let own = collider.compute_aabb(transform.position, transform.rotation);
         let mut shove = Vec3::ZERO;
+        // The bodies pushing it, by their place in `colliders`.
+        let mut by = Vec::new();
         for &i in &movers {
             let (handle, t, c) = &colliders[i];
             if handle.id() == entity.id() || !own.intersects(boxes[i]) {
@@ -408,9 +435,45 @@ fn moving_body_shoves(
                 continue;
             }
             shove += away.normalize() * contact.penetration.max(0.0);
+            by.push(i);
         }
-        if shove != Vec3::ZERO {
-            out.push((entity.id(), shove));
+        if !by.is_empty() {
+            // Only as far as there is room: what stands behind the character stops the push, as it
+            // stops its own walking. It used to be pushed into the wall behind it.
+            let distance = shove.length();
+            if distance > 1.0e-5 {
+                let dir = shove / distance;
+                let (height, radius) = crate::character::character_dims(collider);
+                let swept = gizmo_math::Aabb {
+                    min: (Vec3::from(own.min) + shove.min(Vec3::ZERO)).into(),
+                    max: (Vec3::from(own.max) + shove.max(Vec3::ZERO)).into(),
+                };
+                let mut room = distance;
+                for (i, (handle, t, c)) in colliders.iter().enumerate() {
+                    if handle.id() == entity.id()
+                        || c.is_trigger
+                        || movers.contains(&i)
+                        || !swept.intersects(boxes[i])
+                    {
+                        continue;
+                    }
+                    for h in [-height * 0.5 + radius, 0.0, height * 0.5 - radius] {
+                        let ray = gizmo_physics_core::raycast::Ray::new(
+                            transform.position + Vec3::Y * h,
+                            dir,
+                        );
+                        if let Some((d, _)) =
+                            gizmo_physics_core::raycast::Raycast::ray_shape(&ray, &c.shape, t)
+                        {
+                            if d >= 0.0 {
+                                room = room.min((d - radius).max(0.0));
+                            }
+                        }
+                    }
+                }
+                shove = dir * room;
+            }
+            out.push((entity.id(), shove, by));
         }
     }
     out
