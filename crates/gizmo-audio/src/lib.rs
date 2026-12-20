@@ -1792,6 +1792,70 @@ pub struct AudioListener;
 
 gizmo_core::impl_component!(AudioListener);
 
+/// A place with its own acoustics: a box around the entity's `Transform` inside which the game is
+/// heard through `reverb` — a hall, a cave, a stairwell. The spatial system
+/// (`gizmo::systems::audio`) sets the mix's reverb while the listener is inside one and takes it
+/// off again when it leaves, fading over the last `fade` metres to the box's faces so the space
+/// does not snap on at a doorway. Where zones overlap, the one the listener is deepest into is
+/// heard.
+///
+/// Before it a game set [`AudioManager::set_reverb`] itself from wherever it knew the player was;
+/// a level designer placing "this corridor echoes" had nothing to place. A game that sets the
+/// reverb by hand still can: with no zone in the world, and the listener in none, the system
+/// leaves the reverb alone. [`ActiveReverbZone`] says which zone, if any, is being heard.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ReverbZone {
+    /// Half the box's size on each of the entity's own axes, metres.
+    pub half_extents: [f32; 3],
+    /// What the inside sounds like.
+    pub reverb: reverb::Reverb,
+    /// Metres inside the faces over which the reverb comes up to full (`0` switches at the face).
+    pub fade: f32,
+}
+
+impl ReverbZone {
+    /// A zone of this half-size and sound, fading in over the first metre inside.
+    #[must_use]
+    pub fn new(half_extents: [f32; 3], reverb: reverb::Reverb) -> Self {
+        Self {
+            half_extents,
+            reverb,
+            fade: 1.0,
+        }
+    }
+
+    /// Fading in over `metres` inside the faces.
+    #[must_use]
+    pub fn with_fade(mut self, metres: f32) -> Self {
+        self.fade = metres.max(0.0);
+        self
+    }
+
+    /// How much of the zone a point is heard through, `0..=1`: 0 outside, 1 once `fade` metres
+    /// in. `local` is the point in the zone's own space (the entity's position and rotation taken
+    /// out).
+    #[must_use]
+    pub fn weight(&self, local: [f32; 3]) -> f32 {
+        let depth = (0..3)
+            .map(|i| self.half_extents[i] - local[i].abs())
+            .fold(f32::INFINITY, f32::min);
+        if depth <= 0.0 {
+            0.0
+        } else if self.fade <= 0.0 {
+            1.0
+        } else {
+            (depth / self.fade).min(1.0)
+        }
+    }
+}
+
+gizmo_core::impl_component!(ReverbZone);
+
+/// The [`ReverbZone`] the listener is in, as the spatial system last found it — a resource it
+/// keeps. `None` in the open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ActiveReverbZone(pub Option<u32>);
+
 pub mod host;
 
 #[cfg(test)]

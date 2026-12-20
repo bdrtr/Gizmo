@@ -50,6 +50,13 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`ReverbZone`: a place with its own acoustics.** A box around an entity inside which the game
+  is heard through a `Reverb`, coming up over the first `fade` metres inside its faces; the
+  spatial system sets the mix's reverb while the listener is in one and takes it off on the way
+  out (`ActiveReverbZone` says which). A game could only call `AudioManager::set_reverb` itself;
+  a level had nothing to place. With no zone heard, a reverb set by hand is left alone. `Reverb`
+  is now serializable, and `ReverbZone` is saved in scenes. Test:
+  `a_reverb_zone_is_heard_from_inside_it`.
 - **`Tween::with_dwell(seconds)`: a rest at the end of each pass.** A ping-pong turned round the
   instant it arrived and a loop jumped back at once, so a platform that waits at its stops or a
   sliding door that stays open a moment needed a state machine in the game. A repeating tween now

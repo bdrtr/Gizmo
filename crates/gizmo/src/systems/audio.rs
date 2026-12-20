@@ -169,7 +169,45 @@ pub fn game_audio_frame(world: &mut World) {
     spatial(world);
 }
 
+/// The space the listener is in: with the ears inside a [`ReverbZone`](gizmo_audio::ReverbZone)
+/// the mix's reverb is that zone's, its wet part scaled by how far in they are; on leaving the
+/// last zone it is taken off. The zone heard is kept in
+/// [`ActiveReverbZone`](gizmo_audio::ActiveReverbZone). With no zone heard now or last frame the
+/// reverb is not touched, so a game that sets it by hand keeps it.
+fn reverb_zones(world: &mut World) {
+    use gizmo_audio::{ActiveReverbZone, ReverbZone};
+    let ear = listener(world).position;
+    let heard: Option<(u32, gizmo_audio::reverb::Reverb)> = {
+        let zones = world.query::<(Entity, &ReverbZone, &Transform)>();
+        zones
+            .iter()
+            .filter_map(|(entity, zone, transform)| {
+                let local = transform.rotation.inverse() * (ear - transform.position);
+                let weight = zone.weight(local.to_array());
+                (weight > 0.0).then_some((entity.id(), zone.reverb, weight))
+            })
+            .max_by(|a, b| a.2.total_cmp(&b.2))
+            .map(|(id, mut reverb, weight)| {
+                reverb.wet *= weight;
+                (id, reverb)
+            })
+    };
+    let was = world
+        .get_resource::<ActiveReverbZone>()
+        .map_or(ActiveReverbZone(None), |a| *a);
+    if heard.is_none() && was.0.is_none() {
+        return;
+    }
+    if let Some(mut audio) = world.get_resource_mut::<AudioManager>() {
+        audio.set_reverb(heard.map(|(_, reverb)| reverb));
+    }
+    world.insert_resource(ActiveReverbZone(heard.map(|(id, _)| id)));
+}
+
 fn spatial(world: &mut World) {
+    if world.get_resource::<AudioManager>().is_some() {
+        reverb_zones(world);
+    }
     let audio_opt = world.get_resource_mut::<AudioManager>();
     let mut audio = match audio_opt {
         Some(m) => m,
@@ -642,5 +680,54 @@ mod tests {
         run.frame(1.0 / 60.0, |_, _, _, _| {});
         let heard = mix.pull(2048).iter().fold(0.0f32, |m, s| m.max(s.abs()));
         assert!(heard > 0.01, "nothing was heard: peak {heard}");
+    }
+
+    /// The mix takes a zone's reverb while the ears are inside it, comes up to full over its fade,
+    /// and loses it on the way out; where the listener has never been in a zone, a reverb set by
+    /// hand is left alone.
+    #[test]
+    fn a_reverb_zone_is_heard_from_inside_it() {
+        use gizmo_audio::reverb::Reverb;
+        use gizmo_audio::{ActiveReverbZone, ReverbZone};
+        let (audio, _mix) = AudioManager::offline(2, 44_100);
+        let mut world = World::new();
+        world.insert_resource(audio);
+        let ears = world.spawn_bundle((Transform::new(Vec3::new(20.0, 0.0, 0.0)), AudioListener));
+        let hall = Reverb::hall();
+        let zone = world.spawn_bundle((
+            Transform::new(Vec3::ZERO),
+            ReverbZone::new([4.0, 3.0, 4.0], hall).with_fade(2.0),
+        ));
+        let hear_at = |world: &mut World, x: f32| {
+            world
+                .query_mut::<&mut Transform>()
+                .get_mut(ears)
+                .unwrap()
+                .position = Vec3::new(x, 0.0, 0.0);
+            audio_spatial_system(world, 1.0 / 60.0);
+            (
+                world.get_resource::<AudioManager>().unwrap().reverb(),
+                world.get_resource::<ActiveReverbZone>().map(|a| a.0),
+            )
+        };
+        // In the open, and a reverb the game set itself: not touched.
+        let by_hand = Reverb::room();
+        world
+            .get_resource_mut::<AudioManager>()
+            .unwrap()
+            .set_reverb(Some(by_hand));
+        assert_eq!(hear_at(&mut world, 20.0).0, Some(by_hand));
+        // A metre in: half way up the two-metre fade.
+        let (heard, active) = hear_at(&mut world, 3.0);
+        let heard = heard.expect("inside the zone");
+        assert_eq!(active, Some(Some(zone.id())));
+        assert!((heard.wet - hall.wet * 0.5).abs() < 1e-4, "{}", heard.wet);
+        assert_eq!(heard.room, hall.room);
+        // Deep inside: all of it.
+        assert_eq!(hear_at(&mut world, 0.0).0, Some(hall));
+        // Out again: the open air.
+        let (heard, active) = hear_at(&mut world, 9.0);
+        assert_eq!(heard, None);
+        assert_eq!(active, Some(None));
     }
 }

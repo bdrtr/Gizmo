@@ -239,6 +239,10 @@ pub fn full_scene_registry() -> SceneRegistry {
         tracing::warn!(error = ?e, "[Scene] AudioSource registration failed");
     }
     #[cfg(feature = "audio")]
+    if let Err(e) = reg.register_serializable::<gizmo_audio::ReverbZone>("ReverbZone") {
+        tracing::warn!(error = ?e, "[Scene] ReverbZone registration failed");
+    }
+    #[cfg(feature = "audio")]
     if let Err(e) = reg.register_serializable::<gizmo_audio::AudioListener>("AudioListener") {
         tracing::warn!(error = ?e, "[Scene] AudioListener registration failed");
     }
