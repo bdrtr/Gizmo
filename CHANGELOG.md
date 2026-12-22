@@ -354,6 +354,15 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A sprite sheet plays in a frame that is not drawn.** `SpriteAnimation` was advanced by the draw
+  path alone (`prepare_frame`), so in a headless frame (`HeadlessFrames`, a game's `--test`) it
+  stood on its first frame for good, and what a game waits on `SpriteAnimation::finished` for — an
+  explosion to remove when its sheet has played, a blow to land on a swing's last frame — never
+  came. It is now one of the frame clocks (`advance_frame_clocks`), with tweens, typewriters, the
+  screen fade and the skeletal state machines that had the same gap until 2026-12-20; a drawn
+  frame advances it once, as before. Found writing Kazma (2026-12-22). Test:
+  `a_sprite_animation_plays_in_headless_frames` (fails with the call taken out: frame 0, not
+  finished).
 - **A tile is drawn from its own texels: the cells beside it in the tileset do not show along its
   edges.** A bilinear sample at the edge of a part of an image — a tile, a frame of a sheet — is
   half the texel beyond it. Drawn larger than it is, or at its own size off whole pixels, every

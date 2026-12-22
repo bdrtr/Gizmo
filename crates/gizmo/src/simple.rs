@@ -2976,6 +2976,40 @@ mod headless_frames_tests {
         assert_eq!(seen, [(true, true), (false, true), (false, true)]);
     }
 
+    /// **A sprite sheet plays in a frame that is not drawn.** A four-frame run at ten frames a
+    /// second, played once: half a second of headless frames later it shows its last frame and
+    /// says it has finished. The draw alone used to advance it, so here it stood on its first
+    /// frame, and a game waiting on `finished` — an explosion to remove, a blow to land — waited
+    /// for good in its headless test.
+    #[cfg(feature = "render")]
+    #[test]
+    fn a_sprite_animation_plays_in_headless_frames() {
+        use crate::renderer::components::SpriteAnimation;
+        let mut world = World::new();
+        let once = world.spawn_bundle((SpriteAnimation::new(4, 1, 0, 3, 10.0).once(),));
+        let looping = world.spawn_bundle((SpriteAnimation::new(4, 1, 0, 3, 10.0),));
+        let mut run = HeadlessFrames::new(world);
+        let mut seen = std::collections::BTreeSet::new();
+        for _ in 0..30 {
+            run.frame(1.0 / 60.0, |_, _, _, _| {});
+            let animations = run.world.query::<&SpriteAnimation>();
+            seen.insert(animations.get(looping).expect("the animation").frame());
+        }
+        let animations = run.world.query::<&SpriteAnimation>();
+        let once = animations.get(once).expect("the animation");
+        assert!(
+            once.finished() && once.frame() == 3,
+            "after half a second a 0.4 s run shows frame {} and has {}finished",
+            once.frame(),
+            if once.finished() { "" } else { "not " }
+        );
+        assert_eq!(
+            seen.into_iter().collect::<Vec<_>>(),
+            [0, 1, 2, 3],
+            "the frames a looping run showed in half a second"
+        );
+    }
+
     #[test]
     fn the_headless_font_is_a_real_font() {
         let font = HeadlessFrames::font();

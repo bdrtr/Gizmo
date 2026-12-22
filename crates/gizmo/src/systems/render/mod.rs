@@ -1447,8 +1447,8 @@ fn placed_at(world: &World, id: Entity) -> (Vec3, gizmo_math::Quat) {
 }
 
 /// The per-frame clocks a game can see, advanced once a frame: tweens, colour tweens, typewriters,
-/// camera shakes and the skeletal state machines that have no skeleton to pose on the animation
-/// clock (so time scale and pause apply), the screen fade on
+/// camera shakes, sprite-sheet animations and the skeletal state machines that have no skeleton to
+/// pose on the animation clock (so time scale and pause apply), the screen fade on
 /// the real frame time (a fade into a pause menu must not stop with the game it is covering) —
 /// and, before them, each `LocalizedText`'s label ([`resolve_localized_texts`]), which a
 /// typewriter types and a missing key is recorded from.
@@ -1481,6 +1481,14 @@ pub fn advance_frame_clocks(world: &mut World) {
     // A skeletal state machine with no skeleton to pose — every one, headless — on the same clock:
     // the posing driver steps the others (`gizmo_renderer::advance_unposed_state_machines`).
     crate::renderer::advance_unposed_state_machines(world, tween_dt);
+    // Sprite sheets, on the same clock (so time scale and pause apply). The draw alone advanced
+    // them, later in `prepare_frame`: in a frame driven without drawing a `SpriteAnimation` stood
+    // on its first frame for good, and what a game waits on one for — an explosion gone when its
+    // sheet has played, a blow landing on a swing's last frame (`SpriteAnimation::finished`) —
+    // never came in its headless test (Kazma, 2026-12-22).
+    if tween_dt > 0.0 {
+        crate::renderer::components::sprite_animation_system(world, tween_dt);
+    }
     // A lightmap receiver's layout follows its size in the world (its mesh is laid out again by the
     // loader when this moves).
     crate::systems::sync_lightmap_layout_scales(world);
@@ -1632,10 +1640,8 @@ pub fn prepare_frame(world: &mut World, renderer: &mut Renderer) {
         &renderer.skeletons_seen,
     );
     apply_root_motion(world);
-    if animation_dt > 0.0 {
-        // Sprite-sheet animation rides the same clock: `set_time_scale` and pause apply to it.
-        crate::renderer::components::sprite_animation_system(world, animation_dt);
-    }
+    // (Sprite sheets ride the same clock, in `advance_frame_clocks` above: a frame that is not
+    // drawn plays them too.)
 
     // **Limbs reach for their targets.** Every `IkChains` bends its skeleton's drawn pose, on top of
     // what the two drivers above made of it this frame and before anything follows a bone — a

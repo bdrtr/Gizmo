@@ -211,7 +211,9 @@ fn sheet_frame(index: u32, columns: u32, rows: u32) -> Option<[f32; 4]> {
 /// (the rule [`Sprite::with_frame`] uses), and the animation shows cells `first..=last` at `fps`
 /// frames per second. The engine advances it every frame on both draw paths — the game's
 /// `default_render_pass` and the editor's viewport — by the clock's delta, so `set_time_scale`
-/// and pause apply to it as they do to skeletal animation. Nothing has to be registered.
+/// and pause apply to it as they do to skeletal animation. Nothing has to be registered. A frame
+/// that is not drawn advances it too (a headless test's, `HeadlessFrames`): what a game waits on
+/// [`finished`](Self::finished) for comes there as it does in a window.
 ///
 /// Until this existed a game animated a sprite by computing `frame = (t * fps) as u32` and
 /// calling [`Sprite::set_frame`] itself every frame (`docs/CAPABILITY_GAPS.md` §C9).
@@ -344,8 +346,8 @@ impl SpriteAnimation {
 
 /// Advances every [`SpriteAnimation`] by `dt` and writes its frame onto the entity's [`Sprite`].
 ///
-/// Both draw paths call this once a frame with the clock's delta, beside the skeletal animation
-/// systems; a game does not call it. A `SpriteAnimation` on an entity with no `Sprite` still
+/// Every frame calls this once with the clock's delta, drawn or not (`advance_frame_clocks`, with
+/// the other clocks a game can see); a game does not call it. A `SpriteAnimation` on an entity with no `Sprite` still
 /// advances and simply has nothing to show.
 pub fn sprite_animation_system(world: &mut gizmo_core::World, dt: f32) {
     // Two passes: an animation advances whether or not its entity has a sprite, so it cannot be
