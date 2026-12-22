@@ -50,25 +50,83 @@ impl NetworkClient {
     /// Both halves — see `NetworkServer::update` for what the missing one cost. `RenetClient::update`
     /// is the connection clock (reliability, resend timers, RTT); `NetcodeClientTransport::update`
     /// is the netcode. Only the second was being called.
+    ///
+    /// A connection that is over ([`is_disconnected`](Self::is_disconnected)) is left alone: the
+    /// transport answers every call on one with an error, and a game that went on driving a
+    /// client that had timed out — it has no reason not to — was warned about it twice a frame
+    /// for as long as it ran (Tepiş, 2026-12-22). The end of a connection is said once.
     pub fn update(&mut self, dt_secs: f64) {
+        if self.client.is_disconnected() {
+            return;
+        }
         let dt = Duration::from_secs_f64(dt_secs);
         // Connection clock first, then the netcode transport — the order renet's own examples use.
         self.client.update(dt);
         if let Err(e) = self.transport.update(dt, &mut self.client) {
-            tracing::warn!(error = %e, "İstemci taşıma güncellemesi başarısız");
+            if !self.ended(&e) {
+                tracing::warn!(error = %e, "İstemci taşıma güncellemesi başarısız");
+            }
         }
     }
 
+    /// Whether an error from the transport is the connection ending, which is said once and is
+    /// not a fault. The netcode gives a connection up on its own and tells the renet half on its
+    /// next call; that call is not going to come, so it is told here.
+    fn ended(&mut self, error: &dyn std::fmt::Display) -> bool {
+        let over = self.transport.disconnect_reason().is_some() || self.client.is_disconnected();
+        if over {
+            self.client.disconnect_due_to_transport();
+            tracing::info!(reason = %error, "İstemcinin bağlantısı bitti");
+        }
+        over
+    }
+
     /// Flushes queued messages out over the network. Call after enqueuing this frame's messages.
+    /// Does nothing on a connection that is over.
     pub fn send_packets(&mut self) {
+        if self.client.is_disconnected() {
+            return;
+        }
         if let Err(e) = self.transport.send_packets(&mut self.client) {
-            tracing::warn!(error = %e, "İstemci paket gönderimi başarısız");
+            if !self.ended(&e) {
+                tracing::warn!(error = %e, "İstemci paket gönderimi başarısız");
+            }
         }
     }
 
     /// Whether the connection to the server is up.
     pub fn is_connected(&self) -> bool {
         self.client.is_connected()
+    }
+
+    /// Whether the connection is over: refused, timed out (15 s without a word from the server),
+    /// closed by the server, or left with [`disconnect`](Self::disconnect). Neither this nor
+    /// [`is_connected`](Self::is_connected) while the handshake is still under way.
+    ///
+    /// A client that is over stays over: to try again, make a new one.
+    pub fn is_disconnected(&self) -> bool {
+        self.client.is_disconnected()
+    }
+
+    /// Seconds since anything was last heard from the server. A connection is given up at 15;
+    /// long before that this is how a game knows to say so and stop predicting.
+    pub fn silence(&self) -> f64 {
+        self.transport
+            .time_since_last_received_packet()
+            .as_secs_f64()
+    }
+
+    /// Leaves: tells the server, which frees the client's place at once. Dropping the client
+    /// does this too.
+    ///
+    /// Without it the server learns that a client has gone only by not hearing from it, fifteen
+    /// seconds later — its player stood on the pitch that long after the window was closed
+    /// (Tepiş, 2026-12-22).
+    pub fn disconnect(&mut self) {
+        if !self.client.is_disconnected() {
+            self.transport.disconnect();
+            self.client.disconnect();
+        }
     }
 
     /// Queues `message` for the server; it leaves with the next
@@ -91,5 +149,12 @@ impl NetworkClient {
             }
         }
         out
+    }
+}
+
+/// A client that goes away says so ([`NetworkClient::disconnect`]).
+impl Drop for NetworkClient {
+    fn drop(&mut self) {
+        self.disconnect();
     }
 }

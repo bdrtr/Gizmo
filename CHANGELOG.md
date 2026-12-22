@@ -50,6 +50,52 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A bad network between a client and its server, on purpose: `client_server::link::ConditionedLink`.**
+  A UDP relay that delays, jitters, loses and duplicates what crosses it (`NetworkConditions`:
+  seconds one way, a share lost), for the authoritative half of `gizmo-net` — the rollback half had
+  `LoopbackTransport`, this half had nothing, and prediction, reconciliation and interpolation only
+  do anything when the network is bad. Clients connect to `link.addr()` as if it were the server:
+  real sockets, the real netcode handshake, its timeouts. Time is the caller's (`update(dt)`, no
+  thread, no wall clock) and the losses are seeded, so twenty seconds of a cut cable run in
+  milliseconds and the same run loses the same datagrams. It reads nothing it relays, so it stands
+  in front of the rollback transport as well. Tests: `gizmo-net/tests/conditioned_link.rs`.
+- **The server steps a client's inputs once, in order, and by the clock: `prediction::InputLedger`.**
+  Stepping a player with every input the moment it arrives hands the player's clock to the network
+  and to the client; `kovala`, the reference server and Tepiş all did. Over a link of 80 ± 15 ms
+  inputs arrived swapped and the acknowledgement went backwards (Tepiş: 222 corrections in 12 s,
+  35 m of them); a duplicated input was a second step; three inputs a frame were three times the
+  speed; and none-then-three in a tick drew every other client a player that stood and jumped
+  (0.47 m in a frame for 0.12). `receive` keeps an input that is newer than the last stepped and
+  not already waiting; `take(dt, step)` hands back what to step this tick. What a hold-up delivers
+  together waits its turn — that wait is the buffer for the next hold-up — and past `slack` the
+  player hurries (`hurry`, 1.5×) instead of jumping, on time it did not use before (`burst`).
+  After: no corrections in any of five networks, the other player's step off by 0.002 m.
+- **A client sends what is not acknowledged again, and does not reconcile against a state that was
+  overtaken.** `ClientPredictor::unacknowledged(n)`: the newest `n` pending inputs, to send every
+  frame — sent once, a lost datagram was a lost step (5 % loss: 35 corrections in 12 s).
+  `ClientPredictor::accepts(tick)`: `false` for a state older than one already reconciled, whose
+  replay would run over a queue the newer one has trimmed. **The first input is tick 1, not 0**
+  (`ClientPredictor::new`): a server that has processed nothing says `last_processed_input: 0`, and
+  while that was also the first input's tick, every session over a link slower than a frame opened
+  with a correction (and the reference server never stepped the first input at all).
+- **The server's timeline, for a client: `client_server::clock::ServerClock`.** `observe(server_time,
+  local_time)` for each message, `now(local_time)` for the server's time by the fastest recent
+  crossing, `spread()` for the jitter it has seen. `SnapshotInterpolator` asks for "the same clock
+  as the snapshots" and nothing gave a client the server's, so games stamped snapshots with the
+  moment they arrived and drew the network's unevenness: states made 16.7 ms apart arrive 0–47 ms
+  apart over 80 ± 15 ms. The estimate closes on a new value gradually and never skips; a state can
+  be newer than `now`, and is then carried back. Tests in `clock.rs`: a steady runner through
+  jitter and 5 % loss is drawn within 6 % of a frame's step on the timeline, and more than a whole
+  step off by arrival.
+- **A client that leaves says so, and one whose connection is over is quiet.**
+  `NetworkClient::disconnect` (and dropping the client) tells the server, which frees the place at
+  once; unsaid, the server found out fifteen seconds later and the player stood on the pitch that
+  long. `is_disconnected` and `silence()` (seconds since the server was last heard) are what a game
+  needs to say "waiting" and to try again. `update` and `send_packets` leave a finished connection
+  alone: a game that went on driving a timed-out client was warned twice a frame for as long as it
+  ran, and a timeout itself is no longer a warning. `NetworkClient` now implements `Drop`, so its
+  fields can not be moved out of it. All found writing Tepiş's second stage (2026-12-22); `kovala`
+  and the reference server use the ledger, the resend and the clock.
 - **A predicted player carries the game's own state, and an input the game's own buttons.**
   `PredictedState::extra` (four numbers: a cooldown, a charge, a facing) travels back from the
   server in `ServerMessage::PlayerState`, and the replay starts from it; `PlayerInput::buttons`

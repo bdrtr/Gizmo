@@ -24,11 +24,23 @@
 //!   çekiyordu. **Düzeltildi:** `ServerMessage::PlayerState`.
 //! - **Oyun kendi verisini gönderemiyordu** (ebe kim, puanlar) — mesajlar sabit enum'lardı.
 //!   **Düzeltildi:** `ClientMessage::Custom` / `ServerMessage::Custom`.
+//!
+//! Sonradan, Tepiş kötü bir ağda oynanırken (2026-12-22) bu oyunun da aynı yerlerden kırıldığı
+//! görüldü; şimdi motorun parçalarını kullanıyor:
+//!
+//! - **Sunucu girdileri geldiği gibi adımlıyordu:** sırası değişen, iki kez gelen ya da topluca
+//!   gelen girdi olduğu gibi işleniyordu. Artık `InputLedger`: bir kez, sırayla, saate göre.
+//! - **İstemci her girdiyi bir kez gönderiyordu:** kaybolan paket, kaybolan adımdı. Artık
+//!   onaylanmamış son girdiler her karede yeniden gider (`ClientPredictor::unacknowledged`) ve
+//!   yolda geçilmiş bir durum uzlaştırılmaz (`ClientPredictor::accepts`).
+//! - **Öbür oyuncular paketin geldiği ana göre çiziliyordu.** Artık sunucunun zaman çizgisinde
+//!   (`ServerClock`).
 
 use gizmo::core::input::Input;
 use gizmo::net::client_server::client::NetworkClient;
+use gizmo::net::client_server::clock::ServerClock;
 use gizmo::net::client_server::interpolation::SnapshotInterpolator;
-use gizmo::net::client_server::prediction::{ClientPredictor, PredictedState};
+use gizmo::net::client_server::prediction::{ClientPredictor, InputLedger, PredictedState};
 use gizmo::net::client_server::protocol::{
     ClientMessage, PlayerInput, ServerChannel, ServerMessage, TransformData,
 };
@@ -77,7 +89,8 @@ fn flat(a: [f32; 3], b: [f32; 3]) -> f32 {
 
 struct Player {
     state: PredictedState,
-    last_input: u32,
+    /// Bu oyuncunun girdileri: hangisi adımlandı, hangisi sırasını bekliyor.
+    inputs: InputLedger,
 }
 
 struct Server {
@@ -135,14 +148,15 @@ impl Server {
                     velocity: [0.0; 3],
                     ..Default::default()
                 },
-                last_input: 0,
+                inputs: InputLedger::new(),
             });
             for m in self.net.receive(id) {
                 if let ClientMessage::Input(i) = m {
-                    player.state = step(&player.state, &i);
-                    player.last_input = i.tick;
+                    player.inputs.receive(i);
                 }
             }
+            let Player { state, inputs } = player;
+            inputs.take(dt, |i| *state = step(state, i));
         }
         let gone: Vec<u64> = self
             .players
@@ -206,7 +220,7 @@ impl Server {
                 id,
                 ServerChannel::Unreliable,
                 &ServerMessage::PlayerState {
-                    last_processed_input: p.last_input,
+                    last_processed_input: p.inputs.last_processed(),
                     position: p.state.position,
                     velocity: p.state.velocity,
                     extra: p.state.extra,
@@ -281,6 +295,8 @@ struct Client {
     it: u64,
     scores: Vec<(u64, f32)>,
     clock: f64,
+    /// Sunucunun saati, bu istemcinin saatinde: öbür oyuncular onun zaman çizgisinde çizilir.
+    server_clock: ServerClock,
     worst_correction: f32,
     reconciled: u32,
 }
@@ -301,6 +317,7 @@ impl Client {
             it: 0,
             scores: Vec::new(),
             clock: 0.0,
+            server_clock: ServerClock::new(),
             worst_correction: 0.0,
             reconciled: 0,
         })
@@ -317,6 +334,10 @@ impl Client {
                     velocity,
                     ..
                 } => {
+                    // Yolda geçilmiş bir durum: yenisi çoktan uzlaştırıldı.
+                    if !self.predictor.accepts(last_processed_input) {
+                        continue;
+                    }
                     let fresh = self.reconciled == 0;
                     let fixed = self.predictor.reconcile(
                         last_processed_input,
@@ -336,13 +357,19 @@ impl Client {
                     self.me = fixed;
                     self.reconciled += 1;
                 }
-                ServerMessage::WorldStateUpdate { players, .. } => {
+                ServerMessage::WorldStateUpdate {
+                    server_tick,
+                    players,
+                } => {
+                    // Geldiği anla değil, sunucunun onu ürettiği anla damgalanır.
+                    let made = f64::from(server_tick) * f64::from(DT);
+                    self.server_clock.observe(made, self.clock);
                     for (id, t) in players {
                         if id != self.id {
                             self.others
                                 .entry(id)
                                 .or_insert_with(|| SnapshotInterpolator::new(100.0))
-                                .add_snapshot(self.clock, t.position, t.rotation);
+                                .add_snapshot(made, t.position, t.rotation);
                         }
                     }
                 }
@@ -357,16 +384,20 @@ impl Client {
         }
         if self.net.is_connected() && self.reconciled > 0 {
             let input = self.predictor.add_input(move_x, move_z, false, dt);
-            let _ = self.net.send(&ClientMessage::Input(input));
+            // Onaylanmamış son girdilerle birlikte: kaybolan bir paket girdi kaybettirmez.
+            for again in self.predictor.unacknowledged(3) {
+                let _ = self.net.send(&ClientMessage::Input(*again));
+            }
             self.me = step(&self.me, &input);
         }
         self.net.send_packets();
     }
 
     fn seen(&self, id: u64) -> Option<[f32; 3]> {
+        let now = self.server_clock.now(self.clock)?;
         self.others
             .get(&id)?
-            .get_interpolated_transform(self.clock)
+            .get_interpolated_transform(now)
             .map(|(p, _)| p)
     }
 }
@@ -406,7 +437,11 @@ fn self_test() -> bool {
         }
         std::thread::sleep(std::time::Duration::from_micros(500));
     }
-    let processed = server.players.get(&1).map(|p| p.last_input).unwrap_or(0);
+    let processed = server
+        .players
+        .get(&1)
+        .map(|p| p.inputs.last_processed())
+        .unwrap_or(0);
     // 100 ms gecikmeyle bakan B, 5 m/s koşan A'yı en fazla ~0,5 m (+ bir paket arası) geriden görür.
     let ok = a.reconciled > 100
         && b.reconciled > 100

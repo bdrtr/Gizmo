@@ -107,6 +107,63 @@ fn a_client_and_a_server_talk_over_loopback() {
     }
 }
 
+/// **A client that leaves frees its place at once.** Dropped, it tells the server; the server
+/// stops listing it within a few frames. Left unsaid, the server would find out by not hearing
+/// from it — fifteen seconds later, the netcode's timeout, which the second half measures on a
+/// client that is merely never driven again.
+#[test]
+fn a_client_that_leaves_frees_its_place_at_once() {
+    let port = free_port();
+    let mut server = NetworkServer::new(&format!("127.0.0.1:{port}")).expect("server");
+    let mut leaver = NetworkClient::new(&format!("127.0.0.1:{port}"), 7).expect("client");
+    let mut silent = NetworkClient::new(&format!("127.0.0.1:{port}"), 8).expect("client");
+    for _ in 0..600 {
+        leaver.update(1.0 / 60.0);
+        silent.update(1.0 / 60.0);
+        server.update(1.0 / 60.0);
+        leaver.send_packets();
+        silent.send_packets();
+        server.send_packets();
+        if leaver.is_connected() && silent.is_connected() && server.clients().len() == 2 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    assert_eq!(server.clients().len(), 2, "the two clients never connected");
+    assert!(!leaver.is_disconnected() && leaver.silence() < 1.0);
+
+    drop(leaver);
+    // The other one says nothing and is never driven again: a process that was killed.
+    std::mem::forget(silent);
+    let mut seconds_until_only_the_silent_one = None;
+    let mut seconds_until_empty = None;
+    for frame in 0..20 * 60 {
+        server.update(1.0 / 60.0);
+        server.send_packets();
+        let listed = server.clients();
+        let now = f64::from(frame + 1) / 60.0;
+        if seconds_until_only_the_silent_one.is_none() && listed == vec![8] {
+            seconds_until_only_the_silent_one = Some(now);
+            // Loopback has delivered the goodbye by now; from here on nothing has to arrive.
+        } else if seconds_until_only_the_silent_one.is_none() {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        if seconds_until_empty.is_none() && listed.is_empty() {
+            seconds_until_empty = Some(now);
+        }
+    }
+    let left = seconds_until_only_the_silent_one.expect("the client that left is still listed");
+    assert!(
+        left < 0.5,
+        "the server listed the client that left for {left:.2} s"
+    );
+    let timed_out = seconds_until_empty.expect("the silent client is still listed after 20 s");
+    assert!(
+        (10.0..=18.0).contains(&timed_out),
+        "the silent client was given up after {timed_out:.1} s"
+    );
+}
+
 /// The codec round-trips, and refuses bytes that are not a message.
 #[test]
 fn the_messages_have_one_wire_format() {

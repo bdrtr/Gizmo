@@ -41,9 +41,11 @@ pub struct PlayerInput {
     /// Client simulation tick this input was sampled on, stamped by
     /// [`ClientPredictor::add_input`](crate::client_server::prediction::ClientPredictor::add_input).
     ///
-    /// A free-running counter, not a time. It wraps at `u32::MAX` by design, so every
-    /// comparison against it must go through [`tick_is_newer`]. The server echoes the newest
-    /// one it has consumed back as [`ServerMessage::InputAck`].
+    /// A free-running counter, not a time, starting at 1. It wraps at `u32::MAX` by design, so
+    /// every comparison against it must go through [`tick_is_newer`]. The server echoes the
+    /// newest one it has consumed back as [`ServerMessage::InputAck`] or in
+    /// [`ServerMessage::PlayerState`]; which to consume is
+    /// [`InputLedger`](crate::client_server::prediction::InputLedger)'s to say.
     pub tick: u32,
     /// One of the two horizontal movement axes for this tick, conventionally a stick value in
     /// `-1.0..=1.0` — nothing here clamps or normalises it.
@@ -154,9 +156,10 @@ pub enum ServerMessage {
         /// what remains is replayed on top of the authoritative state. The server only ever
         /// advances this through [`tick_is_newer`], so it stays monotone across wraparound.
         ///
-        /// Caveat: the reference server reports `0` for a client whose input it has not
-        /// processed yet, which is indistinguishable from "processed tick 0" — so a client's
-        /// very first input can leave the replay queue one ACK early.
+        /// `0` from a server that has not processed any input from this client yet. A client's
+        /// first input is tick 1 ([`ClientPredictor::new`](crate::client_server::prediction::ClientPredictor::new)),
+        /// so that 0 names none of them: until 2026-12-22 the count began at 0 and the first
+        /// input left the replay queue one ACK early.
         last_processed_input: u32,
     },
     /// One client's own authoritative state **and** the input it reflects, in one message, sent

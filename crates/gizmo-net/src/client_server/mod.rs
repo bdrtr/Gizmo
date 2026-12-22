@@ -9,8 +9,10 @@
 /// In the repository: `server/src/main.rs` is a headless reference server, and
 /// `demo/src/bin/kovala.rs` a game with both halves — predicted clients, an authoritative server.
 pub mod client;
+pub mod clock;
 pub mod error;
 pub mod interpolation;
+pub mod link;
 pub mod prediction;
 pub mod protocol;
 

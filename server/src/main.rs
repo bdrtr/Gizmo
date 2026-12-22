@@ -1,8 +1,9 @@
 use gizmo_core::system::Schedule;
 use gizmo_core::time::Time;
 use gizmo_core::world::World;
+use gizmo_net::client_server::prediction::InputLedger;
 use gizmo_net::client_server::protocol::{
-    tick_is_newer, ClientMessage, PlayerInput, ServerChannel, ServerMessage, TransformData,
+    ClientMessage, PlayerInput, ServerChannel, ServerMessage, TransformData,
 };
 use gizmo_net::client_server::server::NetworkServer;
 use std::collections::HashMap;
@@ -10,12 +11,13 @@ use std::collections::HashMap;
 /// How fast a player moves at full stick, m/s — the reference movement below.
 const SPEED: f32 = 5.0;
 
-/// One connected player as the server has it: where it is and the newest input it consumed.
+/// One connected player as the server has it: where it is, and the ledger of its inputs —
+/// which have been stepped, which wait their turn.
 #[derive(Default)]
 struct Player {
     position: [f32; 3],
     velocity: [f32; 3],
-    last_processed_input: u32,
+    inputs: InputLedger,
 }
 
 /// Sunucunun ağ durumu: otoriter tick sayacı ve her istemcinin oyuncusu.
@@ -47,6 +49,11 @@ fn step(p: &mut Player, input: &PlayerInput) {
 /// find itself in a map keyed by something it never sees. It now sends `PlayerState` — ack,
 /// position and velocity in one message — and keys `WorldStateUpdate` by client id, which is the
 /// shape `demo/src/bin/kovala.rs` plays on.
+///
+/// **And again (2026-12-22).** It stepped a player with every input the moment it arrived,
+/// whatever its tick — late, twice, or three to a tick — and guarded only the number it sent
+/// back. Inputs now go through an [`InputLedger`]: each is stepped once, in order, as much of
+/// them as the tick is long.
 pub fn server_network_system(world: &World, dt: f32) {
     let Some(mut server) = world.get_resource_mut::<NetworkServer>() else {
         return;
@@ -75,18 +82,19 @@ pub fn server_network_system(world: &World, dt: f32) {
     }
 
     for client_id in server.clients() {
-        for message in server.receive(client_id) {
-            if let (ClientMessage::Input(input), Some(player)) =
-                (message, st.players.get_mut(&client_id))
-            {
-                step(player, &input);
-                // Wraparound-safe (mirrors ClientPredictor::reconcile): a plain `>` would freeze
-                // the ACK for ever once the client's tick wraps u32::MAX -> 0.
-                if tick_is_newer(input.tick, player.last_processed_input) {
-                    player.last_processed_input = input.tick;
-                }
+        let messages = server.receive(client_id);
+        let Some(player) = st.players.get_mut(&client_id) else {
+            continue;
+        };
+        for message in messages {
+            if let ClientMessage::Input(input) = message {
+                player.inputs.receive(input);
             }
         }
+        // The ledger out of the player for the call, so that the step can have the rest of it.
+        let mut inputs = std::mem::take(&mut player.inputs);
+        inputs.take(dt, |input| step(player, input));
+        player.inputs = inputs;
     }
 
     for message in &announcements {
@@ -97,7 +105,7 @@ pub fn server_network_system(world: &World, dt: f32) {
             client_id,
             ServerChannel::Unreliable,
             &ServerMessage::PlayerState {
-                last_processed_input: p.last_processed_input,
+                last_processed_input: p.inputs.last_processed(),
                 position: p.position,
                 velocity: p.velocity,
                 extra: [0.0; 4],
