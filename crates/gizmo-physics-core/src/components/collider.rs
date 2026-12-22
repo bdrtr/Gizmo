@@ -879,6 +879,64 @@ impl Collider {
     }
 }
 
+/// `a == b`, asking first whether they are one allocation. A shape cloned from another shares its
+/// data — that is what makes a collider cheap to copy — so the copy the physics world keeps of an
+/// unchanged collider is equal to it without a vertex being read. Comparing a level's mesh with
+/// itself used to read all of it.
+fn shared_or_equal<T: PartialEq>(a: &std::sync::Arc<T>, b: &std::sync::Arc<T>) -> bool {
+    std::sync::Arc::ptr_eq(a, b) || **a == **b
+}
+
+// The three shapes that hold shared data compare it through `shared_or_equal`. Each names every
+// field in a pattern, so a field added later does not compile until it is compared here.
+
+impl PartialEq for TriMeshShape {
+    fn eq(&self, other: &Self) -> bool {
+        let Self {
+            vertices,
+            indices,
+            bvh,
+            local_aabb,
+            ridges,
+        } = self;
+        *local_aabb == other.local_aabb
+            && shared_or_equal(vertices, &other.vertices)
+            && shared_or_equal(indices, &other.indices)
+            && shared_or_equal(bvh, &other.bvh)
+            && shared_or_equal(ridges, &other.ridges)
+    }
+}
+
+impl PartialEq for HeightfieldShape {
+    fn eq(&self, other: &Self) -> bool {
+        let Self {
+            heights,
+            rows,
+            cols,
+            scale,
+            local_aabb,
+            friction,
+        } = self;
+        *rows == other.rows
+            && *cols == other.cols
+            && *scale == other.scale
+            && *local_aabb == other.local_aabb
+            && shared_or_equal(heights, &other.heights)
+            && match (friction, &other.friction) {
+                (Some(a), Some(b)) => shared_or_equal(a, b),
+                (None, None) => true,
+                _ => false,
+            }
+    }
+}
+
+impl PartialEq for ConvexHullShape {
+    fn eq(&self, other: &Self) -> bool {
+        let Self { vertices, faces } = self;
+        shared_or_equal(vertices, &other.vertices) && shared_or_equal(faces, &other.faces)
+    }
+}
+
 /// The geometry of a [`Collider`], in the collider's local frame (metres).
 ///
 /// Not every variant travels the same road through the narrowphase. Sphere–sphere,
@@ -1240,7 +1298,7 @@ pub struct PlaneShape {
 /// Everything is stored behind `Arc`, so cloning a mesh collider shares the geometry
 /// rather than copying it. Serialization keeps only `vertices` and `indices`; the tree
 /// and the cached bounds are rebuilt on load.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(into = "TriMeshShapeData", from = "TriMeshShapeData")]
 pub struct TriMeshShape {
     /// Mesh vertices in the collider's local frame, in metres. Positions only — no
@@ -1387,7 +1445,7 @@ fn mesh_ridges(vertices: &[Vec3], indices: &[u32]) -> Vec<u8> {
 /// hull of the terrain.
 ///
 /// Build it with [`Collider::heightfield`], which is what keeps the four fields consistent.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(into = "HeightfieldShapeData", from = "HeightfieldShapeData")]
 pub struct HeightfieldShape {
     /// Height samples, row-major, `rows * cols` of them, in units of `scale.y`.
@@ -1646,7 +1704,7 @@ impl From<TriMeshShape> for TriMeshShapeData {
 /// Serialization keeps only the vertices; the faces are recomputed by re-running
 /// Quickhull on load, which is idempotent for a real hull because re-hulling a hull's own
 /// vertices reproduces them.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(into = "ConvexHullShapeData", from = "ConvexHullShapeData")]
 pub struct ConvexHullShape {
     /// Hull vertices in the collider's local frame, in metres, with interior points

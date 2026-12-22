@@ -569,6 +569,16 @@ pub struct PhysicsWorld {
     /// impulses), and reported `Ended` by the next step, as the vanished pair always was.
     #[serde(skip)]
     pub(crate) departed_contacts: Vec<((BodyHandle, BodyHandle), bool)>,
+    /// The ids of bodies at rest — static, kinematic or asleep — whose collider changed since the
+    /// last step. A pair of two bodies at rest is not looked at (`pair_is_dormant`): the contact
+    /// it had is kept as it was. That holds while neither moves, and a collider can change
+    /// without anything moving — a tile dug out of a level's grid, a wall that grows. The next
+    /// step tests these bodies' pairs whatever their state: a contact that is gone ends, and its
+    /// sleeper wakes (`end_contact`); one that is new wakes the sleeper it reached; one that is
+    /// still there leaves it asleep. Without it a boulder slept on in the air over the tile dug
+    /// from under it (Kazma, 2026-12-22).
+    #[serde(skip)]
+    pub(crate) reshaped: rustc_hash::FxHashSet<u32>,
     /// The poses the substep's free joints left their bodies in, when they were substepped
     /// (`JointSolver::finish`): written over the position integration's, by the same substep.
     #[serde(skip)]

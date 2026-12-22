@@ -687,6 +687,7 @@ impl PhysicsWorld {
                 if found.impact {
                     impacts.push(bodies);
                 }
+                self.wake_newly_touched(&found);
                 let (manifold, cache) = self.record_solid_contact(found);
                 ends.push(ManifoldEnds { bodies, cache });
                 manifolds.push(manifold);
@@ -761,6 +762,10 @@ impl PhysicsWorld {
                         || (rb.is_kinematic()
                             && (self.velocities[i].linear.length_squared() > 1e-8
                                 || self.velocities[i].angular.length_squared() > 1e-8))
+                        // Its collider changed since the last step: at rest or not, what it
+                        // touches is asked again (`reshaped`).
+                        || (!self.reshaped.is_empty()
+                            && self.reshaped.contains(&self.entities[i].id()))
                 }
                 None => true,
             }
@@ -1057,6 +1062,35 @@ impl PhysicsWorld {
             warm,
             impact,
         })
+    }
+
+    /// A body whose collider changed (`reshaped`) touches a sleeping body it did not touch before
+    /// — a wall that grew into it, a tile set where it lies: the sleeper wakes, to be pushed out.
+    /// Two bodies at rest are otherwise not solved, and it would lie inside the new shape for good.
+    /// A sleeper the body touched already is left asleep: it is held as it was.
+    fn wake_newly_touched(&mut self, found: &PairContacts) {
+        if self.reshaped.is_empty() {
+            return;
+        }
+        let (a, b) = (found.entity_a, found.entity_b);
+        if !(self.reshaped.contains(&a.id()) || self.reshaped.contains(&b.id()))
+            || !found.contacts.iter().any(|c| c.penetration >= 0.0)
+        {
+            return;
+        }
+        let touched_before = self
+            .contact_cache
+            .slot(&(a, b))
+            .is_some_and(|slot| self.contact_cache.at_mut(slot).touched);
+        if touched_before {
+            return;
+        }
+        for row in found.bodies {
+            let body = &mut self.rigid_bodies[row as usize];
+            if body.is_dynamic() && body.is_sleeping {
+                body.wake_up();
+            }
+        }
     }
 
     /// A contact that ended — its pair stopped touching, or one of its bodies is gone. Both

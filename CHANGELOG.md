@@ -354,6 +354,21 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A body asleep on a collider that changes shape under it wakes.** Two bodies at rest — a static
+  one and a sleeper — are not looked at: the contact they had is kept as it was. A collider can
+  change with neither moving: a tile dug out of a level's grid (`grid_collider`,
+  `tilemap_collider`, rebuilt), a wall that grows. While the new shape's bounds still reached the
+  sleeper the pair stayed where it was, and a boulder slept on in the air over the tile dug from
+  under it (Kazma, 2026-12-22). A support taken away whole, or moved, had always woken what stood
+  on it. Now a body at rest whose collider is another than it was has its pairs tested by the next
+  step: a contact that is gone ends and wakes its sleeper, a new one (a wall grown into a sleeping
+  ball) wakes the sleeper to be pushed out, and one that is still there leaves it asleep — a
+  second ball on the part of the level that did not change never wakes. A sleeper whose own
+  collider changes wakes too. Finding the change compares the collider with the physics world's
+  copy, so the three shapes that hold shared data (`TriMeshShape`, `HeightfieldShape`,
+  `ConvexHullShape`) now ask first whether they are one allocation: a level's mesh is equal to its
+  clone without being read. Tests: `gizmo-physics-rigid/tests/reshaped_support.rs` (each of the
+  three parts fails one of them when taken out), `gizmo-physics-core/tests/shape_equality.rs`.
 - **A moving body no longer pushes a character into the wall behind it.** The push took no
   notice of standing geometry: a character between a sliding wall and a fixed one was moved
   into the fixed one. It now stops where the character's own walking would. Same test as

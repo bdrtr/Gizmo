@@ -40,7 +40,7 @@ impl PhysicsWorld {
             solver: _,
             joint_solver: _,
             #[cfg(not(target_arch = "wasm32"))]
-            worker_pool: _,
+                worker_pool: _,
             max_history_frames: _,
             watchlist: _,
 
@@ -61,6 +61,7 @@ impl PhysicsWorld {
             entity_index_map: _,
             ecs_generations: _,
             departed_contacts: _,
+            reshaped: _,
 
             // ── Output of the last step. Nothing in the pipeline reads these back, and `step`
             //    clears and refills the event lists.
@@ -298,7 +299,7 @@ impl PhysicsWorld {
             // ── Nothing a step reads to decide where a body goes: derived structures, the last
             //    step's output, control flags, history and an asset cache. ──
             #[cfg(not(target_arch = "wasm32"))]
-            worker_pool: _,
+                worker_pool: _,
             max_history_frames: _,
             watchlist: _,
             spatial_hash: _,
@@ -312,6 +313,7 @@ impl PhysicsWorld {
             entity_index_map: _,
             ecs_generations: _,
             departed_contacts: _,
+            reshaped: _,
             collision_events: _,
             trigger_events: _,
             fracture_events: _,

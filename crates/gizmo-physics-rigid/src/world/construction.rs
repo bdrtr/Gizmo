@@ -57,6 +57,7 @@ impl PhysicsWorld {
             entity_index_map: crate::world::EntityIndexMap::default(),
             ecs_generations: rustc_hash::FxHashMap::default(),
             departed_contacts: Vec::new(),
+            reshaped: rustc_hash::FxHashSet::default(),
             joint_poses: Vec::new(),
             is_paused: false,
             step_once: false,
@@ -272,6 +273,17 @@ impl PhysicsWorld {
                     self.rigid_bodies[idx].is_sleeping && self.rigid_bodies[idx].is_dynamic();
                 if !sleeping_dynamic {
                     self.velocities[idx] = *vel;
+                }
+
+                // A body at rest whose collider is another than it was: its pairs are asked again
+                // by the next step (`reshaped`) — at rest, nothing else would look. One that is
+                // asleep wakes too: the shape it came to rest in is not the one it has. (A body
+                // that is moving has its pairs tested every step as it is.)
+                if (!rb.is_dynamic() || rb.is_sleeping) && self.colliders[idx] != *col {
+                    self.reshaped.insert(e_id);
+                    if rb.is_dynamic() {
+                        self.rigid_bodies[idx].wake_up();
+                    }
                 }
 
                 // Shapes use Arc internally, so clone is cheap

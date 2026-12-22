@@ -290,6 +290,7 @@ impl PhysicsWorld {
         !self.entities.is_empty()
             && self.settled_bounds.len() == self.entities.len()
             && self.departed_contacts.is_empty()
+            && self.reshaped.is_empty()
             && self.entities.iter().enumerate().all(|(i, entity)| {
                 let body = &self.rigid_bodies[i];
                 let pose = &self.transforms[i];
@@ -337,7 +338,10 @@ impl PhysicsWorld {
         let (manifolds, ends, pending_triggers, impacts) = if dormant {
             Default::default()
         } else {
-            self.narrowphase_and_collision_step(dt, event_index)
+            let found = self.narrowphase_and_collision_step(dt, event_index);
+            // The pairs of the bodies whose colliders changed have now been asked.
+            self.reshaped.clear();
+            found
         };
         self.metrics.narrowphase_ms += ms(t2);
         self.metrics.contact_count += manifolds.iter().map(|m| m.contacts.len()).sum::<usize>();
