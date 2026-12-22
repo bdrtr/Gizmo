@@ -60,7 +60,7 @@ stack" is the 3D one restricted to a plane — a world sprite lies in its entity
 | `IsHidden` (and inherited) | yes |
 | batching | one draw call per run of consecutive same-image sprites |
 | screen sprites / text / UI backgrounds after tone mapping | yes, since the same day — see below |
-| ~~mipmaps, atlas packing~~ | **closed 2026-11-07:** a `SpriteFilter::Linear` image has mipmaps, built weighted by alpha and in linear light; `Renderer::load_sprite_atlas` packs a set into one texture with their edges repeated into a margin, and `Sprite::from_region` draws one. A `Linear` sheet not loaded as an atlas can bleed between cells when shrunk far below its size. |
+| ~~mipmaps, atlas packing~~ | **closed 2026-11-07:** a `SpriteFilter::Linear` image has mipmaps, built weighted by alpha and in linear light; `Renderer::load_sprite_atlas` packs a set into one texture with their edges repeated into a margin, and `Sprite::from_region` draws one. A cell of a `Linear` sheet not loaded as an atlas is drawn from its own texels at any size (since 2026-12-22: its edges are pulled in to their centres, at the level sampled — until then every tile of a map showed a line of its neighbour in the set); its mipmaps still mix cells that do not start on a multiple of their own size. |
 | sprite-sheet animation (`SpriteAnimation`, advanced by both draw paths) | yes, since 2026-11-01 |
 | `Tilemap` (one tileset, one entity, one draw call; both draw paths) | yes, since 2026-11-01 |
 | collision from a tilemap (`tilemap_collider`: solid tiles → merged static boxes) | yes, since 2026-11-01 |

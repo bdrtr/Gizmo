@@ -27647,6 +27647,80 @@ fn a_packed_sprite_shrunk_to_a_quarter_keeps_its_neighbour_out() {
     });
 }
 
+/// **A tile shows none of the cells beside it.** A tileset with no padding at all — four cells, the first
+/// red and the rest blue — and its first cell drawn larger than it is, at its own size and smaller, at
+/// places that are not whole pixels: no blue on any pixel. A bilinear sample at a cell's edge is half the
+/// texel beyond it, so every tile of a map had a line of its neighbour in the set along each edge: one
+/// green tile filling a 1920 × 1080 window showed red and blue on 34 130 pixels (Kazma, 2026-12-22).
+/// The cell's edges are pulled in to the centres of its outermost texels, at the level sampled.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_tile_of_a_filtered_tileset_shows_none_of_the_cells_beside_it() {
+    use gizmo_math::Vec2;
+    use gizmo_renderer::components::Sprite;
+    use gizmo_renderer::sprite::SpriteFilter;
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    pollster::block_on(async {
+        const W: u32 = 128;
+        let mut renderer = crate::test_gpu::headless_renderer(W, W).await;
+        renderer.taa = None;
+        let mut sheet = Vec::with_capacity(64 * 64 * 4);
+        for y in 0..64 {
+            for x in 0..64 {
+                sheet.extend(if x < 32 && y < 32 {
+                    [255u8, 0, 0, 255]
+                } else {
+                    [0u8, 0, 255, 255]
+                });
+            }
+        }
+        let tileset = renderer
+            .load_sprite_rgba(&sheet, 64, 64, SpriteFilter::Linear)
+            .expect("loads");
+        // A third of a pixel in from a whole one: the first pixel's centre is then inside the
+        // half-texel at the cell's edge at every one of these sizes.
+        let at = 20.2f32;
+        for size in [48.0f32, 32.0, 20.0, 12.0] {
+            let mut world = World::new();
+            world.spawn_bundle(CameraBundle {
+                primary: true,
+                ..Default::default()
+            });
+            let e = world.spawn();
+            world.add_component(
+                e,
+                Sprite::screen(tileset, Vec2::splat(size), Vec2::splat(at)).with_frame(0, 2, 2),
+            );
+            let frame = render_world(&mut renderer, &mut world).await;
+            // The pixels whose centres the tile covers, its edge rows and columns among them.
+            let first = (at - 0.5).ceil() as usize;
+            let last = (at + size - 0.5).ceil() as usize - 1;
+            let (mut most_blue, mut least_red) = (0u8, 255u8);
+            for y in first..=last {
+                for x in first..=last {
+                    let p = &frame[(y * W as usize + x) * 4..][..4];
+                    least_red = least_red.min(p[0]);
+                    most_blue = most_blue.max(p[2]);
+                }
+            }
+            assert!(
+                most_blue < 8,
+                "at {size} px the cells beside it bled in: blue {most_blue}"
+            );
+            assert!(
+                least_red > 200,
+                "the tile covers its box at {size} px: red {least_red}"
+            );
+        }
+    });
+}
+
 /// **An atlas is one draw call whatever the order.** Red, blue, red loaded apart cost three; packed they
 /// cost one, and each still shows its own image.
 #[test]

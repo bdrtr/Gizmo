@@ -354,6 +354,19 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A tile is drawn from its own texels: the cells beside it in the tileset do not show along its
+  edges.** A bilinear sample at the edge of a part of an image — a tile, a frame of a sheet — is
+  half the texel beyond it. Drawn larger than it is, or at its own size off whole pixels, every
+  tile of a `Tilemap` over a `SpriteFilter::Linear` tileset had a line of its neighbour in the set
+  along each edge: a map filled with one green tile from a set of four showed red and blue on
+  34 130 pixels of a 1920 × 1080 window (1.6 %), in lines the length of the map (Kazma,
+  2026-12-22). The sprite queue now pulls a part's edges in to the centres of its outermost
+  texels — of the mipmap level its size on screen samples, so it holds drawn smaller too
+  (`keep_within_part`); after it, 0 pixels. An edge that is the image's own is left alone, and so
+  is a `Nearest` image. A part is drawn from a hair less of itself than before (half a texel a
+  side at its own size). Tests: `a_tile_of_a_filtered_tileset_shows_none_of_the_cells_beside_it`
+  (GPU; fails with the pull taken out: blue 75 of 255 at 48 pixels),
+  `a_part_of_a_filtered_image_is_sampled_from_within_itself`.
 - **A body asleep on a collider that changes shape under it wakes.** Two bodies at rest — a static
   one and a sleeper — are not looked at: the contact they had is kept as it was. A collider can
   change with neither moving: a tile dug out of a level's grid (`grid_collider`,

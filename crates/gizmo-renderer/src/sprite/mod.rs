@@ -22,9 +22,12 @@
 //! # What it does not do
 //!
 //! - **Sheets and mipmaps.** A [`SpriteFilter::Linear`](crate::sprite::SpriteFilter::Linear) image has mipmaps, so a large image drawn small
-//!   does not alias, built weighted by alpha and in linear light so a soft edge does not go dark. A cell of a
-//!   sheet is not separated from its neighbours in them, so a sheet shrunk far below its size bleeds; give it
-//!   [`SpriteFilter::Nearest`](crate::sprite::SpriteFilter::Nearest), which has none, or pack it with [`SpriteRenderer::load_atlas`](crate::sprite::SpriteRenderer::load_atlas), which pads.
+//!   does not alias, built weighted by alpha and in linear light so a soft edge does not go dark. A part of
+//!   one — a tile, a frame of a sheet — is drawn from its own texels: its edges are pulled in to their
+//!   centres, at the level sampled (`keep_within_part`), so the cell beside it does not show along them.
+//!   The mipmaps themselves mix cells that do not start on a multiple of their own size; for those, give
+//!   the sheet [`SpriteFilter::Nearest`](crate::sprite::SpriteFilter::Nearest), which has none, or pack
+//!   it with [`SpriteRenderer::load_atlas`](crate::sprite::SpriteRenderer::load_atlas), which pads.
 //! - **World sprites are pre-tonemap.** They are drawn into the HDR target with the scene and so
 //!   are exposed and bloomed with it — right for a card standing in a lit level. **Screen**
 //!   sprites are not: they go onto the final image after the post chain (`crate::overlay`), so a
@@ -1067,12 +1070,16 @@ impl SpriteRenderer {
     /// A sprite with an unknown image, a non-positive size, a fully transparent tint, or a
     /// non-finite corner contributes nothing.
     pub fn queue(&mut self, sprite: &Sprite, model: Mat4, view_proj: Mat4, screen_size: Vec2) {
-        if self.images.get(sprite.image.0 as usize).is_none() {
+        let Some(image) = self.images.get(sprite.image.0 as usize) else {
             return;
-        }
+        };
+        let (filter, size) = (image.filter, image.size);
         let Some((mut instance, depth)) = place(sprite, model, view_proj, screen_size) else {
             return;
         };
+        if filter == SpriteFilter::Linear {
+            keep_within_part(&mut instance.uv, &instance.corners, screen_size, size);
+        }
         let world = sprite.space.needs_world_transform();
         if let (false, Some((rect, radii))) = (world, self.clip) {
             instance.clip_rect = rect;
@@ -1355,6 +1362,64 @@ fn place(
         },
         depth,
     ))
+}
+
+/// Pulls the edges of a **part** of a smoothly filtered image — a tile of a tileset, a frame of a
+/// sheet — in to the centres of its outermost texels, so that the part is drawn from itself alone.
+///
+/// A bilinear sample taken at a part's edge is half the texel inside it and half the one outside:
+/// the next tile of the tileset, the next frame of the sheet. Drawn larger than it is or at its own
+/// size, every tile had a line of its neighbour along each edge — a map filled with one green tile
+/// from a set of four showed red and blue on 1.6 % of the screen, in lines the length of the map
+/// (Kazma, 2026-12-22). Half a texel in, the sample at the very edge is that texel and nothing
+/// else. Drawn smaller, a mipmap is sampled and its texels are that many times as wide, so the
+/// edge comes in by half of one of *those* (cells that start on a multiple of their size, as a
+/// grid's do, are not mixed by the mipmaps themselves until they are one texel each).
+///
+/// An edge that is the image's own edge is left where it is: there is nothing beyond it, and the
+/// sampler clamps. A part is never narrowed by more than half.
+fn keep_within_part(uv: &mut [f32; 4], corners: &[[f32; 4]; 4], screen: Vec2, size: [u32; 2]) {
+    let (width, height) = (size[0] as f32, size[1] as f32);
+    if !(width > 0.0 && height > 0.0) {
+        return;
+    }
+    // The quad's sides in pixels, top-left to top-right and to bottom-left.
+    let pixel = |c: &[f32; 4]| {
+        let w = if c[3].abs() > 1e-6 { c[3] } else { 1.0 };
+        Vec2::new(c[0] / w * screen.x * 0.5, c[1] / w * screen.y * 0.5)
+    };
+    let across = (pixel(&corners[1]) - pixel(&corners[0])).length();
+    let down = (pixel(&corners[2]) - pixel(&corners[0])).length();
+    let [u0, v0, u1, v1] = uv;
+    let (texels_u, texels_v) = ((*u1 - *u0).abs() * width, (*v1 - *v0).abs() * height);
+    // Texels to a pixel along the tighter side; above one, the mipmap whose texels are the next
+    // power of two as wide is among those sampled.
+    let per_pixel = |texels: f32, pixels: f32| {
+        if pixels > 1e-6 {
+            texels / pixels
+        } else {
+            1.0
+        }
+    };
+    let shrink = per_pixel(texels_u, across).max(per_pixel(texels_v, down));
+    let texel = if shrink.is_finite() && shrink > 1.0 {
+        2f32.powf(shrink.log2().ceil())
+    } else {
+        1.0
+    };
+    let pull = |a: &mut f32, b: &mut f32, extent: f32, texels: f32| {
+        let by = (0.5 * texel).min(texels * 0.25) / extent;
+        // Flipped, the larger coordinate comes first.
+        let (low, high) = if *a <= *b { (a, b) } else { (b, a) };
+        if *low > 1e-6 {
+            *low += by;
+        }
+        if *high < 1.0 - 1e-6 {
+            *high -= by;
+        }
+    };
+    pull(u0, u1, width, texels_u);
+    pull(v0, v1, height, texels_v);
 }
 
 /// Layer, then far to near, then queue order.
@@ -1887,6 +1952,114 @@ mod tests {
         assert!(
             at(-3.0) > at(0.0) && at(0.0) > at(2.0),
             "farther must sort larger"
+        );
+    }
+
+    /// The corners of a quad `pixels` across and down on a 1000 × 1000 screen.
+    fn quad(pixels: f32) -> [[f32; 4]; 4] {
+        let ndc = pixels / 1000.0 * 2.0;
+        [
+            [0.0, 0.0, 0.0, 1.0],
+            [ndc, 0.0, 0.0, 1.0],
+            [0.0, -ndc, 0.0, 1.0],
+            [ndc, -ndc, 0.0, 1.0],
+        ]
+    }
+
+    /// The share of a bilinear sample at `u` (in texels of a level whose texels are `texel` wide)
+    /// that comes from outside the texels `from..to`.
+    fn outside(u: f32, from: f32, to: f32, texel: f32) -> f32 {
+        // The two texels the sample blends: the ones whose centres bracket it.
+        let at = u / texel - 0.5;
+        let (left, share) = (at.floor(), at - at.floor());
+        let inside = |i: f32| (i + 0.5) * texel > from && (i + 0.5) * texel < to;
+        (if inside(left) { 0.0 } else { 1.0 - share })
+            + (if inside(left + 1.0) { 0.0 } else { share })
+    }
+
+    /// **A tile is drawn from its own texels.** The second cell of a 4 × 4 tileset of 64-texel
+    /// cells, drawn larger than it is and smaller: at every pixel centre along the quad, none of
+    /// the bilinear sample comes from the cells beside it — at the mipmap level that size
+    /// samples. Left as the cell's own rectangle, the samples at both edges are part neighbour.
+    /// (Drawn at exactly its own size, or a whole power of two smaller, on whole pixels it never
+    /// was: every sample is then a texel's centre. The sizes here are none of those.)
+    #[test]
+    fn a_part_of_a_filtered_image_is_sampled_from_within_itself() {
+        const SCREEN: Vec2 = Vec2::new(1000.0, 1000.0);
+        let cell = [0.25, 0.25, 0.5, 0.5];
+        // The third and fourth are sampled from the mipmap of four-texel texels: half a texel of
+        // the image itself is not enough there, and at 30 pixels it shows.
+        for (pixels, level_texel) in [
+            (96.0, 1.0),
+            (70.0, 1.0),
+            (20.0, 4.0),
+            (30.0, 4.0),
+            (40.0, 2.0),
+        ] {
+            let leak = |uv: [f32; 4]| {
+                (0..pixels as u32)
+                    .map(|i| {
+                        // The texture coordinate at the centre of pixel `i`, in level-0 texels.
+                        let t = (i as f32 + 0.5) / pixels;
+                        let u = (uv[0] + (uv[2] - uv[0]) * t) * 256.0;
+                        outside(u, 64.0, 128.0, level_texel)
+                    })
+                    .fold(0.0f32, f32::max)
+            };
+            assert!(
+                leak(cell) > 0.02,
+                "the test's premise: at {pixels} px the bare cell takes {} of its edge from a neighbour",
+                leak(cell)
+            );
+            let mut kept = cell;
+            keep_within_part(&mut kept, &quad(pixels), SCREEN, [256, 256]);
+            assert!(
+                leak(kept) < 1e-4,
+                "at {pixels} px the neighbours still give {} of an edge sample: {kept:?}",
+                leak(kept)
+            );
+            // Not narrowed more than that takes: a texel of the level sampled at most, each side.
+            assert!(
+                kept[0] - cell[0] <= level_texel / 256.0 + 1e-6 && kept[0] > cell[0],
+                "at {pixels} px the left edge came in by {} texels",
+                (kept[0] - cell[0]) * 256.0
+            );
+        }
+    }
+
+    /// The whole image is left as it is, an edge on the image's border stays there, a flipped
+    /// part is pulled in the right way round, and a part of a texel or two is not narrowed away.
+    #[test]
+    fn only_edges_with_a_neighbour_beyond_them_are_pulled_in() {
+        const SCREEN: Vec2 = Vec2::new(1000.0, 1000.0);
+        let mut whole = [0.0, 0.0, 1.0, 1.0];
+        keep_within_part(&mut whole, &quad(64.0), SCREEN, [256, 256]);
+        assert_eq!(whole, [0.0, 0.0, 1.0, 1.0]);
+
+        // The top-left cell: its left and top edges are the image's.
+        let mut corner = [0.0, 0.0, 0.25, 0.25];
+        keep_within_part(&mut corner, &quad(64.0), SCREEN, [256, 256]);
+        assert_eq!(&corner[..2], &[0.0, 0.0]);
+        assert!(
+            (corner[2] - (0.25 - 0.5 / 256.0)).abs() < 1e-6,
+            "{corner:?}"
+        );
+
+        // Flipped left to right: u runs from the cell's right edge to its left.
+        let mut flipped = [0.5, 0.25, 0.25, 0.5];
+        keep_within_part(&mut flipped, &quad(64.0), SCREEN, [256, 256]);
+        assert!(
+            flipped[0] < 0.5 && flipped[2] > 0.25 && flipped[0] > flipped[2],
+            "{flipped:?}"
+        );
+
+        // A part one texel wide keeps half of itself.
+        let mut sliver = [0.25, 0.25, 0.25 + 1.0 / 256.0, 0.5];
+        keep_within_part(&mut sliver, &quad(64.0), SCREEN, [256, 256]);
+        assert!(
+            (sliver[2] - sliver[0]) * 256.0 >= 0.5 - 1e-4,
+            "a texel-wide part was narrowed to {} texels",
+            (sliver[2] - sliver[0]) * 256.0
         );
     }
 
