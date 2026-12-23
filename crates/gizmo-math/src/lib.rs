@@ -78,6 +78,10 @@ pub mod ray;
 /// platform.
 pub mod rng;
 
+/// A sea — a set of Gerstner waves as one description for what draws the water and what floats on
+/// it ([`Sea`], [`Wave`]).
+pub mod sea;
+
 /// Plücker (6-D "spatial") vectors, matrices and inertias for Featherstone-style
 /// articulated-body dynamics.
 ///
@@ -99,6 +103,7 @@ pub use fixed::{Fp32, FpVec3};
 pub use frustum::{Frustum, Intersection, Plane};
 pub use ray::Ray;
 pub use rng::Rng;
+pub use sea::{Sea, Wave};
 
 /// Below this magnitude a denominator is treated as zero (degenerate) by [`safe_recip`].
 pub const DEGENERATE_EPS: f32 = 1e-20;

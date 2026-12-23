@@ -50,6 +50,19 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A sea is one description for what draws the water and what floats on it: `gizmo::math::Sea`.**
+  The water that was drawn and the water hulls rode were unrelated: the surface shader summed four
+  waves written into it, and a floating hull read two sines of its own (`Swell`) — a ship never
+  sat on the wave under it, and a game could change neither (Karayel, 2026-12-24). A `Sea` is up
+  to sixteen Gerstner waves (`Wave`: direction, length, amplitude, steepness, speed) over still
+  water at a level: `height`, `normal` and `velocity` at a world point and time, `displacement`
+  of a point of still water, and `packed` for a shader. `Sea::from_wind(heading, speed, level)`
+  is the sea a steady wind raises — twelve trains in the proportions of a fully developed sea's
+  spectrum, as high as the wind makes it (0.5 m at 5 m/s, 2.1 m at 10, 4.8 m at 15), never
+  folding over itself. Tests: `the_height_asked_for_is_on_the_drawn_surface` (to 3 mm under a
+  gale's sea), `the_normal_is_the_slope_of_the_height` (which caught the usual sum-of-normals
+  formula leaning a tenth where waves cross), `a_wave_travels_the_way_it_points`,
+  `a_wind_sea_is_as_high_as_its_wind_and_does_not_fold`, `a_sea_packs_its_waves_for_a_shader`.
 - **A `NavGrid` in the XY plane: `NavGrid::with_plane(NavPlane::Xy)`.** The grid was the world's
   XZ plane and nothing else; the engine's 2D is drawn and simulated in XY, so a side-on game
   handed the grid its points turned on their side and turned every waypoint back (Kazma's bats,
