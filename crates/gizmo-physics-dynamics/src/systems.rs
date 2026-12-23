@@ -288,23 +288,43 @@ pub fn character_controller_system(world: &World, dt: f32) {
                 &mut hits,
             );
             // Caught: pushed out of a moving body's way, stopped by what was behind it, and still
-            // inside the body by more than a hand's width.
+            // inside the body by more than a hand's width — or held under one coming down by the
+            // ground it stands on, or carried by one coming up into what is over its head.
             kcc.crushed = pushers.and_then(|(_, _, by)| {
+                // How the character meets `colliders[j]` where its step left it.
+                let meets = |j: usize| {
+                    let (_, t, c) = &all_colliders[j];
+                    gizmo_physics_core::NarrowPhase::test_collision(
+                        &collider.shape,
+                        transform.position,
+                        transform.rotation,
+                        &c.shape,
+                        t.position,
+                        t.rotation,
+                    )
+                    .filter(|contact| contact.penetration > CRUSH_DEPTH)
+                };
                 by.iter()
                     .copied()
-                    .find(|&i| {
-                        let (_, t, c) = &all_colliders[i];
-                        gizmo_physics_core::NarrowPhase::test_collision(
-                            &collider.shape,
-                            transform.position,
-                            transform.rotation,
-                            &c.shape,
-                            t.position,
-                            t.rotation,
-                        )
-                        .is_some_and(|contact| contact.penetration > CRUSH_DEPTH)
+                    .find(|&(i, press)| match press {
+                        Press::Side => meets(i).is_some(),
+                        Press::Down => kcc.is_grounded && meets(i).is_some(),
+                        Press::Up => {
+                            let own = collider.compute_aabb(transform.position, transform.rotation);
+                            (0..all_colliders.len()).any(|j| {
+                                let (handle, _, c) = &all_colliders[j];
+                                j != i
+                                    && handle.id() != entity.id()
+                                    && !c.is_trigger
+                                    && c.one_way.is_none()
+                                    && own.intersects(boxes[j])
+                                    // The normal runs from the character to what it is in: a
+                                    // ceiling's points up.
+                                    && meets(j).is_some_and(|contact| contact.normal.y > 0.7)
+                            })
+                        }
                     })
-                    .map(|i| all_colliders[i].0)
+                    .map(|(i, _)| all_colliders[i].0)
             });
             if kcc.push_force > 0.0 && walk_speed > 0.0 {
                 pushes.extend(
@@ -376,15 +396,36 @@ fn push_bodies(world: &World, pushes: &[(BodyHandle, gizmo_math::Vec3, f32, f32)
 /// popped out of scenery it was spawned in. Other characters do not push (each stops at the other
 /// in its own step). A push is horizontal: a floor rising under the feet is the ground snap's and
 /// `platform_carry`'s, not this.
+///
+/// **A body coming at a character from above or below pushes nothing, and can still catch it.**
+/// A door coming down on a character standing in its doorway, a press, a lift carrying one up
+/// into a ceiling: there is no sideways way out to give it, so those bodies move it nowhere here —
+/// and until 2026-12-23 they were not named among the pushers either, so the door came down
+/// through the character and [`CharacterController::crushed`] said nothing (Kazma's gate). They
+/// are named now, with the side they press from ([`Press`]), and the character's step settles
+/// whether it was caught: under a body coming down when the ground holds it there, on one coming
+/// up when what is over its head stops it.
 /// How far a moving body may still be inside a character it has pushed for the character to count
 /// as caught in it ([`CharacterController::crushed`]): past the step's own slack, a real squeeze.
 const CRUSH_DEPTH: f32 = 0.1;
+
+/// From where a moving body presses on a character it has come into.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Press {
+    /// From the side: the character is pushed out of its way, and is caught when what stands
+    /// behind it stops the push.
+    Side,
+    /// From above: the character is caught when it stands on something.
+    Down,
+    /// From below: the character rides it up, and is caught when it meets what is over its head.
+    Up,
+}
 
 fn moving_body_shoves(
     world: &World,
     colliders: &[(BodyHandle, Transform, Collider)],
     boxes: &[gizmo_math::Aabb],
-) -> Vec<(u32, gizmo_math::Vec3, Vec<usize>)> {
+) -> Vec<(u32, gizmo_math::Vec3, Vec<(usize, Press)>)> {
     use gizmo_math::Vec3;
     let velocities = world.query::<&Velocity>();
     let walkers = world.query::<&CharacterController>();
@@ -430,12 +471,21 @@ fn moving_body_shoves(
             };
             // The normal runs from the character to the body: out of it is the other way.
             let away = Vec3::new(-contact.normal.x, 0.0, -contact.normal.z);
-            // Mostly above or below: not a sideways push.
+            // Mostly above or below: not a sideways push, but it presses on the character all the
+            // same — whether that catches it is for after its step.
             if away.length_squared() < 0.25 {
+                by.push((
+                    i,
+                    if contact.normal.y > 0.0 {
+                        Press::Down
+                    } else {
+                        Press::Up
+                    },
+                ));
                 continue;
             }
             shove += away.normalize() * contact.penetration.max(0.0);
-            by.push(i);
+            by.push((i, Press::Side));
         }
         if !by.is_empty() {
             // Only as far as there is room: what stands behind the character stops the push, as it

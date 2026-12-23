@@ -365,6 +365,18 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A body coming down on a character catches it, and so does a floor carrying it up into a
+  ceiling.** A moving body that comes into a character pushes it aside, and one that has pushed it
+  as far as it will go is named in `CharacterController::crushed`. That was sideways only: a body
+  meeting the character from above or below was passed over as "not a sideways push" and never
+  counted, so a door closing on the character in its doorway came down through it and `crushed`
+  stayed `None` — Kazma's gate (2026-12-23), which was to crush the miner under it and did
+  nothing. Such a body still pushes nothing (there is no sideways way out to give), and is now
+  counted with the side it presses from; the character's own step settles the rest: caught under
+  a body coming down when it stands on something, caught on one coming up when what is over its
+  head stops it. A lift in the open is not crushing. Tests:
+  `a_body_coming_down_on_a_standing_character_is_reported_crushing`,
+  `a_floor_rising_under_a_character_catches_it_only_against_a_ceiling` (both fail without it).
 - **A sprite sheet plays in a frame that is not drawn.** `SpriteAnimation` was advanced by the draw
   path alone (`prepare_frame`), so in a headless frame (`HeadlessFrames`, a game's `--test`) it
   stood on its first frame for good, and what a game waits on `SpriteAnimation::finished` for — an
