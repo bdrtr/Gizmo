@@ -392,6 +392,15 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A control hint's arrows draw in the browser.** The bundled font (`bundled-font`, Noto Sans)
+  has no arrows: "↑ ↓ ← →" — what a menu's hint line is made of — drew as four empty boxes in a
+  web build, and correctly on every desktop, where the machine's own font has them (Kazma,
+  2026-12-24). The feature now carries a second face, Noto Sans Symbols Regular 2.003 (146 KB,
+  SIL OFL 1.1, `assets/fonts/OFL-NotoSansSymbols.txt`), and `Renderer::default_font` puts it at
+  the end of the fallback chain: arrows U+2190–2199, circled digits and letters, Roman numerals,
+  card suits, music notes. Not the geometric shapes (`▲ ▶ ●`), stars or check marks — those are
+  Noto Sans Symbols 2, 672 KB, left out for the size of a web build. Test:
+  `the_bundled_faces_draw_arrows` (Noto Sans alone lays each arrow out as its missing glyph).
 - **The left stick moves the menu focus.** `UiNavigation` read the arrow keys and the d-pad only:
   a menu held with a thumb on the stick did not answer, and looked broken rather than
   unsupported. The stick pushed past half its travel is now a press in that direction — one

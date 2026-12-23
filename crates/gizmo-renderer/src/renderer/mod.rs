@@ -1072,6 +1072,11 @@ impl Renderer {
     /// The name [`default_font`](Self::default_font)'s face is saved by.
     pub const DEFAULT_FONT: &'static str = "default";
 
+    /// The name of the symbols face [`default_font`](Self::default_font) puts behind every text
+    /// (with the `bundled-font` feature).
+    #[cfg(feature = "bundled-font")]
+    pub const DEFAULT_SYMBOLS_FONT: &'static str = "default-symbols";
+
     /// A font the machine already has: the file named by `GIZMO_FONT` if it is set, else the first
     /// readable one of the platform's usual sans faces — DejaVu, Noto, Liberation, Cantarell on
     /// Linux; Helvetica, SF, Arial on macOS; Segoe UI, Arial on Windows ([`SYSTEM_FONT_PATHS`]).
@@ -1128,6 +1133,10 @@ impl Renderer {
     ///
     /// The face is named `"default"`, which is what a scene saves a `Text` in it as and what it finds
     /// again on any machine; the second call is the first one's face, not another copy.
+    ///
+    /// With the `bundled-font` feature the engine's symbols face (`text::bundled`: arrows, circled
+    /// digits, card suits) also joins the end of the fallback chain, so a control hint's `↑ ↓` draws
+    /// where the text face — the bundled one, or a machine's — has no arrows.
     pub fn default_font(&mut self) -> crate::text::FontId {
         if let Some(id) = self
             .text
@@ -1139,6 +1148,18 @@ impl Renderer {
         let id = self.pick_default_font();
         if let Some(text) = self.text.as_mut() {
             text.rename_font(id, Self::DEFAULT_FONT);
+        }
+        #[cfg(feature = "bundled-font")]
+        match self.load_font(crate::text::bundled::noto_sans_symbols()) {
+            Ok(symbols) => {
+                if let Some(text) = self.text.as_mut() {
+                    text.rename_font(symbols, Self::DEFAULT_SYMBOLS_FONT);
+                }
+                self.add_font_fallback(symbols);
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "the bundled symbols font did not load; arrows may draw as boxes")
+            }
         }
         id
     }
