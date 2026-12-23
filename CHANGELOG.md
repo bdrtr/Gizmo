@@ -365,6 +365,24 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A sound on the right is heard on the right.** A 3D sound's two ears were handed to rodio's
+  `Spatial` stage as they are, and that stage (0.22.2) gives each channel a share that grows with
+  how much *farther* its ear is than the other: a sound on the listener's right came out of the
+  left speaker, 4.4 to 6 dB the louder at any distance — every `AudioSource` and every `play_3d`.
+  The ears had only ever been checked by geometry (the right ear is the nearer to a sound on the
+  right), never by sound. The stage is now given the ears the other way round. Found writing
+  Kazma (2026-12-23), a side-on game, by pulling the offline mix. Tests
+  (`gizmo-audio/tests/spatial_sides.rs`): `a_sound_to_one_side_is_louder_in_that_ear`,
+  `a_sound_that_crosses_over_is_heard_to_cross` (both fail without it: −6.0 dB).
+- **A sound keeps its side at any pitch.** The bus converts a sound that is not at its own rate —
+  one played at a pitch — span by span, and a stereo sound's first span ended between a left
+  sample and its right: `Primed`, which takes a sound's start before it is connected to the bus,
+  held back one sample of it where a frame was meant. From the second span on every frame was
+  read one sample late, right as left. A flat sound panned hard right at pitch 0.97 came out
+  left 0.337, right 0.106 (0 and 0.354 at pitch 1), and a 3D sound started at such a pitch was
+  in the wrong ear; at 1, 0.5, 1.5 and 2 nothing showed, which is how it went unseen (Kazma
+  plays each pick stroke at a slightly different pitch). `Primed` holds a whole frame. Test:
+  `a_sound_keeps_its_side_at_any_pitch` (fails without it at eight of its twelve pitches).
 - **A ray that meets a box on an edge reports the face it came through.** `Raycast::ray_box`
   read the normal back from the hit point — every face it lay within 1e-4 of, summed — so on an
   edge it was a diagonal: a ray straight down onto the rim of a floor's box came back as a 45°

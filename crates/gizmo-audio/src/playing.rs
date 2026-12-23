@@ -12,21 +12,52 @@
 //!
 //! `SpatialPlayer` can only be built connected, so a spatial sound is a `Player` with rodio's own
 //! `Spatial` stage in front of it, its positions read every 10 ms as `SpatialPlayer` does.
+//!
+//! **The ears go to that stage the other way round.** rodio's `Spatial` (0.22.2) gives each
+//! channel a share that grows with how much *farther* its ear is than the other
+//! (`((left − right) / ear distance + 1) / 4 + 0.5`, for the left): handed the ears as they are, a
+//! sound on the listener's right came out of the left speaker, 4.4 to 6 dB the louder at any
+//! distance (measured 2026-12-23 on the offline mix; Kazma, a side-on game where every sound is
+//! to one side or the other). The engine had only ever checked the geometry — that the right ear
+//! is the nearer to a sound on the right — and never the sound. Given the ears swapped, the
+//! nearer ear's channel is the louder, which is what the stage is for; its other term (one over
+//! each ear's distance squared, which [`spatial_gain`](crate::spatial_gain) cancels at the
+//! listener's centre) then leans the other way by `(far / near)²`, under a decibel past four
+//! metres. `tests/spatial_sides.rs` holds the sound itself.
 
 use rodio::source::{SeekError, Spatial};
 use rodio::{ChannelCount, Player, Sample, SampleRate, Source};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-/// A source with its first sample already taken, handed out first.
+/// A source with its first **frame** already taken, handed out first.
+///
+/// A whole frame, not one sample: the bus converts a sound span by span, starting each span on
+/// what it takes for a frame's first sample, and the span it is told of here is the inner one's
+/// plus what is held back. With one sample held, a stereo sound's first span was an odd number
+/// of samples — it ended between a left sample and its right — and from the second span on the
+/// converter read every frame one sample late: right as left, left as the next frame's right.
+/// Nothing shows at the sound's own rate, where the bus converts nothing; at any other (a pitch
+/// of 0.97, a Doppler shift) a sound panned hard right came out of the left speaker (measured
+/// 2026-12-23: pan 1.0 at pitch 0.97, left 0.337 and right 0.106, where pitch 1.0 gives 0 and
+/// 0.354), and a 3D sound in the wrong ear.
 pub(crate) struct Primed<S> {
-    first: Option<Sample>,
+    /// The frame's samples not yet handed out, the next one last.
+    first: Vec<Sample>,
     inner: S,
 }
 
 impl<S: Source> Primed<S> {
     fn new(mut inner: S) -> Self {
-        let first = inner.next();
+        let mut first = Vec::new();
+        // The first sample moves the queue onto its sound: only then are its channels the sound's.
+        if let Some(sample) = inner.next() {
+            first.push(sample);
+            for _ in 1..inner.channels().get() {
+                first.extend(inner.next());
+            }
+        }
+        first.reverse();
         Self { first, inner }
     }
 }
@@ -35,15 +66,13 @@ impl<S: Source> Iterator for Primed<S> {
     type Item = Sample;
 
     fn next(&mut self) -> Option<Sample> {
-        self.first.take().or_else(|| self.inner.next())
+        self.first.pop().or_else(|| self.inner.next())
     }
 }
 
 impl<S: Source> Source for Primed<S> {
     fn current_span_len(&self) -> Option<usize> {
-        self.inner
-            .current_span_len()
-            .map(|n| n + usize::from(self.first.is_some()))
+        self.inner.current_span_len().map(|n| n + self.first.len())
     }
     fn channels(&self) -> ChannelCount {
         self.inner.channels()
@@ -55,7 +84,7 @@ impl<S: Source> Source for Primed<S> {
         self.inner.total_duration()
     }
     fn try_seek(&mut self, pos: Duration) -> Result<(), SeekError> {
-        self.first = None;
+        self.first.clear();
         self.inner.try_seek(pos)
     }
 }
@@ -91,13 +120,14 @@ impl SpatialSink {
         let read = Arc::clone(&positions);
         let player = connect(bus, |player| {
             price(player);
-            player.append(Spatial::new(source, emitter, left, right).periodic_access(
+            // The ears swapped: see the module's docs.
+            player.append(Spatial::new(source, emitter, right, left).periodic_access(
                 Duration::from_millis(10),
                 move |s| {
                     let [e, l, r] = *read
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    s.set_positions(e, l, r);
+                    s.set_positions(e, r, l);
                 },
             ));
         });
