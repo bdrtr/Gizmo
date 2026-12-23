@@ -50,6 +50,18 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A `NavGrid` in the XY plane: `NavGrid::with_plane(NavPlane::Xy)`.** The grid was the world's
+  XZ plane and nothing else; the engine's 2D is drawn and simulated in XY, so a side-on game
+  handed the grid its points turned on their side and turned every waypoint back (Kazma's bats,
+  2026-12-22: `(x, y)` → `(x, 0, −y)`, in two functions). A grid now lies in a `NavPlane`. What
+  follows it: every `*_world` call, `world_to_grid` / `grid_to_world`, the routes (`find_path`,
+  `find_smooth_path`, `smooth_path`), a `FlowField`'s routes, the new `centre_on` and
+  `fitted_on`, and the rebuild from the physics world. What does not yet: `NavAgent` steering,
+  separation, avoidance and crowd flow still move agents in XZ — on an XY grid the navigation
+  system leaves them alone and says so once; ask the grid for routes and walk them. Tests:
+  `a_grid_in_the_xy_plane_finds_the_same_routes_on_their_side` (raw, straightened and flow-field
+  routes equal an XZ grid's with Y and Z swapped),
+  `a_grid_in_the_xy_plane_is_fitted_and_rebuilt_in_its_plane`.
 - **A tile is mirrored, turned and nudged in its cell: `Tilemap::set_transform`, `TileTransform`.**
   Every tile was drawn upright where its cell is. One grass tile repeated is a visible stripe, a
   corner piece needed its three turns drawn into the tileset, and a block about to fall could be

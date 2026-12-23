@@ -173,14 +173,14 @@ impl FlowField {
         }
         match cells.last_mut() {
             // Reached the goal's cell: its centre becomes the point asked for.
-            Some(last) if at == self.goal => *last = Vec3::new(end.x, last.y, end.z),
+            Some(last) if at == self.goal => *last = grid.on_layer_of(end, *last),
             // Stopped where the point asked for is in sight: on to it.
             Some(last) => {
-                let y = last.y;
-                cells.push(Vec3::new(end.x, y, end.z));
+                let on = grid.on_layer_of(end, *last);
+                cells.push(on);
             }
             None if at == self.goal => return Some(Vec::new()),
-            None => cells.push(Vec3::new(end.x, grid.grid_to_world(at).y, end.z)),
+            None => cells.push(grid.on_layer_of(end, grid.grid_to_world(at))),
         }
         Some(grid.smooth_path_as(from, &cells, grid.cell_size * 0.3, self.who))
     }

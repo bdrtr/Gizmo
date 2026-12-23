@@ -211,6 +211,20 @@ pub fn ai_navigation_system(world: &World, dt: f32) {
     // A wall placed or removed since the last frame: every route may be wrong now.
     let grid_changed = grid.take_change();
     let grid = &*grid;
+    // The agents are still steered in XZ (see `NavPlane`): on another plane they would walk off
+    // their grid, so say so once rather than let them.
+    if grid.plane() != crate::pathfinding::NavPlane::Xz {
+        static WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if !world.query::<&NavAgent>().is_empty()
+            && !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed)
+        {
+            tracing::warn!(
+                plane = ?grid.plane(),
+                "[AI] NavAgent steering is XZ-only; this NavGrid lies in another plane — ask it for routes (find_smooth_path) and move the agents yourself"
+            );
+        }
+        return;
+    }
 
     // Buckets as wide as the widest separation, and no wider than the first avoidance search: a
     // bucket the size of a whole reach puts a crowd in nine of them.

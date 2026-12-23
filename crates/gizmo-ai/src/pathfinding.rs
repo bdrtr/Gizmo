@@ -144,7 +144,37 @@ impl Mover {
     }
 }
 
-/// Uniform obstacle grid for A* pathfinding over the world XZ plane.
+/// The world plane a [`NavGrid`] lies in.
+///
+/// The grid was the world's XZ plane and nothing else — the ground of a 3D scene. The engine's 2D
+/// (sprites, tilemaps, the 2D physics a platformer is built on) is in the **XY** plane, so a
+/// side-on or top-down 2D game had to hand the grid its points turned on their side and turn every
+/// waypoint back (`kazma`'s bats, 2026-12-22: `(x, y)` → `(x, 0, −y)` and back, in two functions).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum NavPlane {
+    /// X across, Z along, Y the layer: the ground of a 3D scene. The default.
+    #[default]
+    Xz,
+    /// X across, Y along, Z the layer: the plane the engine's 2D is drawn and simulated in.
+    Xy,
+}
+
+/// Uniform obstacle grid for A* pathfinding over a world plane — XZ unless
+/// [`with_plane`](NavGrid::with_plane) says otherwise.
+///
+/// **The docs below say X, Z and Y for the grid's "across", "along" and "layer"**, as they did
+/// when XZ was the only plane; on a [`NavPlane::Xy`] grid read Y for Z and Z for Y. A cell is
+/// still a [`GridPos`] whose `x` counts across, `z` along and `y` layers.
+///
+/// What follows the plane: every `*_world` call, [`world_to_grid`](NavGrid::world_to_grid) and
+/// [`grid_to_world`](NavGrid::grid_to_world), the routes ([`find_path`](NavGrid::find_path),
+/// [`find_smooth_path`](NavGrid::find_smooth_path), [`smooth_path`](NavGrid::smooth_path)),
+/// flow-field routes, [`centre_on`](NavGrid::centre_on), [`fitted_on`](NavGrid::fitted_on) and
+/// the rebuild from the physics world. What does **not** yet: the agent systems (`NavAgent`
+/// steering, separation and avoidance, crowd flow) still move agents in XZ — on an XY grid, ask
+/// the grid for routes and walk them yourself. The navigation system says so once when it meets
+/// such a grid.
 ///
 /// The navigable area is the world-space box `origin + [0, width·cell_size) × [0,
 /// height·cell_size)` in X/Z. Everything outside it is unwalkable, so **where the grid sits
@@ -203,6 +233,8 @@ pub struct NavGrid {
     /// The cells that are not dry land, by what they are — see
     /// [`set_surface_world`](Self::set_surface_world).
     surfaces: std::collections::HashMap<GridPos, Surface>,
+    /// The world plane the grid lies in — see [`with_plane`](Self::with_plane).
+    plane: NavPlane,
 }
 
 impl NavGrid {
@@ -247,7 +279,49 @@ impl NavGrid {
             fastest: 1.0,
             gates: std::collections::HashMap::new(),
             surfaces: std::collections::HashMap::new(),
+            plane: NavPlane::Xz,
         }
+    }
+
+    /// The same grid lying in `plane` — see [`NavPlane`]. Set it before anything is put on the
+    /// grid: cells are indices, and mean other places once the plane changes. `origin` is a world
+    /// position on either plane: on [`NavPlane::Xy`] the grid covers `origin + [0, width·cell_size)
+    /// × [0, height·cell_size)` in X/Y.
+    #[must_use]
+    pub fn with_plane(mut self, plane: NavPlane) -> Self {
+        self.plane = plane;
+        self
+    }
+
+    /// The world plane the grid lies in.
+    #[must_use]
+    pub fn plane(&self) -> NavPlane {
+        self.plane
+    }
+
+    /// A world vector in the grid's own frame — across, layer, along — or back: on the XY plane
+    /// the two differ by swapping Y and Z, which undoes itself.
+    #[inline]
+    fn frame(&self, v: Vec3) -> Vec3 {
+        frame(self.plane, v)
+    }
+
+    /// `point` moved onto `layer_of`'s layer: its place in the plane, `layer_of`'s height off it.
+    pub(crate) fn on_layer_of(&self, point: Vec3, layer_of: Vec3) -> Vec3 {
+        let (p, l) = (self.frame(point), self.frame(layer_of));
+        self.frame(Vec3::new(p.x, l.y, p.z))
+    }
+
+    /// Moves the grid so its centre in the plane lands on `center`, leaving the layer axis of
+    /// `origin` at zero (see the [`origin`](Self::origin) field). Move it before obstacles are
+    /// rasterised, rebuild after.
+    pub fn centre_on(&mut self, center: Vec3) {
+        let c = self.frame(center);
+        self.origin = self.frame(Vec3::new(
+            c.x - self.width as f32 * self.cell_size * 0.5,
+            0.0,
+            c.z - self.height as f32 * self.cell_size * 0.5,
+        ));
     }
 
     /// Makes the cell at `world_pos` a gate open to agents carrying `key` (a team, a player) and
@@ -436,13 +510,12 @@ impl NavGrid {
     /// `origin.y` stays at zero on purpose — see the [`NavGrid::origin`] field. Cell indices are
     /// still `floor((pos - origin) / cell_size)`, so a grid moved after obstacles were rasterised
     /// keeps the old cells and means something else by them; move it first, rebuild after.
+    ///
+    /// On the XZ plane; for another, [`with_plane`](Self::with_plane) then
+    /// [`centre_on`](Self::centre_on).
     pub fn centred_on(cell_size: f32, width: i32, height: i32, center: Vec3) -> Self {
         let mut grid = Self::new(cell_size, width, height);
-        grid.origin = Vec3::new(
-            center.x - width as f32 * cell_size * 0.5,
-            0.0,
-            center.z - height as f32 * cell_size * 0.5,
-        );
+        grid.centre_on(center);
         grid
     }
 
@@ -466,6 +539,16 @@ impl NavGrid {
     /// from its centre outwards and the rest is out of bounds (reported at warn level). Raise
     /// `cell_size` to cover more ground with the same cell count.
     pub fn fitted_to(cell_size: f32, physics: &gizmo_physics_rigid::world::PhysicsWorld) -> Self {
+        Self::fitted_on(NavPlane::Xz, cell_size, physics)
+    }
+
+    /// [`fitted_to`](Self::fitted_to) for a grid lying in `plane`: the static geometry is measured
+    /// across and along that plane.
+    pub fn fitted_on(
+        plane: NavPlane,
+        cell_size: f32,
+        physics: &gizmo_physics_rigid::world::PhysicsWorld,
+    ) -> Self {
         let cell_size = if cell_size > 0.0 { cell_size } else { 1.0 };
         let mut min = Vec3::new(f32::INFINITY, f32::INFINITY, f32::INFINITY);
         let mut max = Vec3::new(f32::NEG_INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
@@ -480,7 +563,9 @@ impl NavGrid {
             }
             let t = &physics.transforms[i];
             let aabb = physics.colliders[i].compute_aabb(t.position, t.rotation);
-            let (lo, hi): (Vec3, Vec3) = (aabb.min.into(), aabb.max.into());
+            // In the grid's frame: a box is still a box with two of its axes swapped.
+            let (lo, hi): (Vec3, Vec3) =
+                (frame(plane, aabb.min.into()), frame(plane, aabb.max.into()));
             if !lo.x.is_finite() || !hi.x.is_finite() || lo.x > hi.x {
                 continue;
             }
@@ -495,12 +580,10 @@ impl NavGrid {
                 cell_size,
                 "[AI] NavGrid: ölçülecek statik geometri yok — dünya merkezine varsayılan ızgara"
             );
-            return Self::centred_on(
-                cell_size,
-                Self::FALLBACK_CELLS,
-                Self::FALLBACK_CELLS,
-                Vec3::ZERO,
-            );
+            let mut grid =
+                Self::new(cell_size, Self::FALLBACK_CELLS, Self::FALLBACK_CELLS).with_plane(plane);
+            grid.centre_on(Vec3::ZERO);
+            return grid;
         }
 
         let pad = Self::FIT_PADDING_CELLS as f32 * cell_size;
@@ -521,7 +604,8 @@ impl NavGrid {
         }
 
         let center = Vec3::new((min.x + max.x) * 0.5, 0.0, (min.z + max.z) * 0.5);
-        let grid = Self::centred_on(cell_size, width, height, center);
+        let mut grid = Self::new(cell_size, width, height).with_plane(plane);
+        grid.centre_on(frame(plane, center));
         tracing::info!(
             width,
             height,
@@ -562,7 +646,7 @@ impl NavGrid {
     /// grid's `origin` maps to cell `-1`, not `0`. The result is not clamped and may lie
     /// outside the `width`/`height` bounds.
     pub fn world_to_grid(&self, pos: Vec3) -> GridPos {
-        let local = pos - self.origin;
+        let local = self.frame(pos - self.origin);
         GridPos {
             x: (local.x / self.cell_size).floor() as i32,
             y: (local.y / self.cell_size).floor() as i32,
@@ -579,11 +663,11 @@ impl NavGrid {
     /// cell centre rather than along the geometric shortest line.
     pub fn grid_to_world(&self, gp: GridPos) -> Vec3 {
         self.origin
-            + Vec3::new(
+            + self.frame(Vec3::new(
                 (gp.x as f32 + 0.5) * self.cell_size,
-                (gp.y as f32 + 0.5) * self.cell_size, // eğer y = Z ekseni yukarıysa buna göre güncelleyebiliriz
+                (gp.y as f32 + 0.5) * self.cell_size,
                 (gp.z as f32 + 0.5) * self.cell_size,
-            )
+            ))
     }
 
     /// Whether a cell can be stood on: inside the X/Z bounds and not in `obstacles`.
@@ -688,6 +772,7 @@ impl NavGrid {
         let cell_size = self.cell_size;
         let entity_count = physics.entities.len();
         let bounds = GridBounds {
+            plane: self.plane,
             origin: self.origin,
             cell_size,
             width: self.width,
@@ -762,6 +847,16 @@ impl NavGrid {
     }
 }
 
+/// A world vector in the frame of a grid lying in `plane` — across, layer, along — or back: on the
+/// XY plane the two differ by swapping Y and Z, which undoes itself.
+#[inline]
+fn frame(plane: NavPlane, v: Vec3) -> Vec3 {
+    match plane {
+        NavPlane::Xz => v,
+        NavPlane::Xy => Vec3::new(v.x, v.z, v.y),
+    }
+}
+
 /// Is this collider an infinite half-space?
 ///
 /// Worth its own function because the answer is used twice and means the same thing both times:
@@ -779,6 +874,7 @@ fn is_half_space(collider: &gizmo_physics_core::components::Collider) -> bool {
 /// to worker threads without borrowing the grid it is about to overwrite.
 #[derive(Clone, Copy)]
 struct GridBounds {
+    plane: NavPlane,
     origin: Vec3,
     cell_size: f32,
     width: i32,
@@ -790,7 +886,7 @@ impl GridBounds {
     /// copy of it rather than a call, because a rebuild runs this per axis per body and the grid
     /// itself is not available to the worker threads.
     fn cell(&self, pos: Vec3) -> GridPos {
-        let local = pos - self.origin;
+        let local = frame(self.plane, pos - self.origin);
         GridPos {
             x: (local.x / self.cell_size).floor() as i32,
             y: (local.y / self.cell_size).floor() as i32,
@@ -1230,7 +1326,7 @@ impl NavGrid {
         let mut raw = self.find_path_as(start_world, end_world, who)?;
         if let Some(last) = raw.last_mut() {
             // Keep the layer's height; the point on the ground is the one asked for.
-            *last = Vec3::new(end_world.x, last.y, end_world.z);
+            *last = self.on_layer_of(end_world, *last);
         }
         Some(self.smooth_path_as(start_world, &raw, self.cell_size * 0.3, who))
     }
@@ -1280,7 +1376,7 @@ impl NavGrid {
         // any line that reaches the run's end. Dropping them first leaves the line-of-sight scan
         // a handful of candidates instead of every cell centre (measured, 1000 routes on a
         // cluttered 100 × 100 grid: the straightening's own cost fell from ~33 µs a route to ~9).
-        let path = Self::corners(from, path);
+        let path = self.corners(from, path);
         let path = &path[..];
         let timed = !self.speeds.is_empty();
         let mut out = Vec::with_capacity(path.len().min(8));
@@ -1318,6 +1414,8 @@ impl NavGrid {
     /// How long the straight segment `a`→`b` takes at unit speed over this grid's ground: its
     /// length, each quarter cell of it over the speed of the cell it lies in.
     fn line_time(&self, a: Vec3, b: Vec3) -> f32 {
+        // In the grid's frame, where the plane is XZ; each sample goes back to the world.
+        let (a, b) = (self.frame(a), self.frame(b));
         let d = Vec3::new(b.x - a.x, 0.0, b.z - a.z);
         let len = d.length();
         if len < 1e-6 {
@@ -1326,19 +1424,22 @@ impl NavGrid {
         let samples = (len / (self.cell_size * 0.25)).ceil().max(1.0) as usize;
         let piece = len / samples as f32;
         (0..samples)
-            .map(|k| piece / self.speed_at_world(a + d * ((k as f32 + 0.5) / samples as f32)))
+            .map(|k| {
+                let at = a + d * ((k as f32 + 0.5) / samples as f32);
+                piece / self.speed_at_world(self.frame(at))
+            })
             .sum()
     }
 
     /// `path` without the waypoints where it carries straight on — each kept one is where the
     /// direction changes, plus the last.
-    fn corners(from: Vec3, path: &[Vec3]) -> Vec<Vec3> {
+    fn corners(&self, from: Vec3, path: &[Vec3]) -> Vec<Vec3> {
         let mut out: Vec<Vec3> = Vec::with_capacity(path.len());
         let mut prev = from;
         for (i, &p) in path.iter().enumerate() {
             let next = path.get(i + 1);
             let straight = next.is_some_and(|n| {
-                let (d0, d1) = (p - prev, *n - p);
+                let (d0, d1) = (self.frame(p - prev), self.frame(*n - p));
                 (d0.x * d1.z - d0.z * d1.x).abs() < 1e-4 && d0.x * d1.x + d0.z * d1.z > 0.0
             });
             if !straight {
@@ -1353,6 +1454,8 @@ impl NavGrid {
     /// side, cross only walkable cells (sampled every quarter cell, in `a`'s layer).
     /// For `who`: a gate it opens is seen through, ground it cannot cross is not.
     pub(crate) fn line_is_clear_as(&self, a: Vec3, b: Vec3, clearance: f32, who: Mover) -> bool {
+        // In the grid's frame, where the plane is XZ; each sample goes back to the world.
+        let (a, b) = (self.frame(a), self.frame(b));
         let d = Vec3::new(b.x - a.x, 0.0, b.z - a.z);
         let len = d.length();
         if len < 1e-6 {
@@ -1364,7 +1467,7 @@ impl NavGrid {
             let p = a + d * (k as f32 / samples as f32);
             [Vec3::ZERO, side, -side].iter().all(|o| {
                 self.walkable_as(
-                    self.world_to_grid(Vec3::new(p.x + o.x, a.y, p.z + o.z)),
+                    self.world_to_grid(self.frame(Vec3::new(p.x + o.x, a.y, p.z + o.z))),
                     who,
                 )
             })
@@ -1939,6 +2042,128 @@ mod tests {
                 "{corner:?} is outside a grid fitted to it"
             );
         }
+    }
+
+    /// **A grid in the XY plane finds the routes an XZ grid finds, on their side.** The same walls
+    /// with a gap, a road and a gate, laid in XZ and in XY: raw routes, straightened routes and
+    /// the cell under a point agree once Y and Z are swapped — and the XY grid's own answers are
+    /// in the plane the 2D game is in, with no turning by the caller.
+    #[test]
+    fn a_grid_in_the_xy_plane_finds_the_same_routes_on_their_side() {
+        let swap = |p: Vec3| Vec3::new(p.x, p.z, p.y);
+        let build = |plane: NavPlane| {
+            let on = |x: f32, z: f32| match plane {
+                NavPlane::Xy => Vec3::new(x, z, 0.0),
+                _ => Vec3::new(x, 0.0, z),
+            };
+            let mut grid = NavGrid::new(1.0, 24, 16).with_plane(plane);
+            grid.origin = on(-3.0, -2.0);
+            // A wall across the middle with one gap, a strip of road, and a gate nobody opens.
+            for z in 0..16 {
+                if z != 12 {
+                    grid.add_obstacle_world(on(8.5, z as f32 - 1.5));
+                }
+            }
+            for x in 10..20 {
+                grid.set_speed_world(on(x as f32 + 0.5, 11.5), 3.0);
+            }
+            grid.set_gate_world(on(5.5, 10.5), Some(7));
+            grid
+        };
+        let (flat, upright) = (build(NavPlane::Xz), build(NavPlane::Xy));
+        assert_eq!(upright.plane(), NavPlane::Xy);
+        let (from, to) = (Vec3::new(-1.5, 0.0, 0.5), Vec3::new(18.2, 0.0, 1.7));
+        // A point and its cell, both ways round.
+        assert_eq!(upright.world_to_grid(swap(to)), flat.world_to_grid(to));
+        let cell = flat.world_to_grid(to);
+        assert_eq!(upright.grid_to_world(cell), swap(flat.grid_to_world(cell)));
+        assert_eq!(upright.world_to_grid(upright.grid_to_world(cell)), cell);
+
+        let raw = flat.find_path(from, to).expect("there is a gap");
+        let raw_xy = upright.find_path(swap(from), swap(to)).expect("a gap");
+        assert_eq!(raw_xy, raw.iter().map(|p| swap(*p)).collect::<Vec<_>>());
+        let smooth = flat.find_smooth_path(from, to).expect("there is a gap");
+        let smooth_xy = upright
+            .find_smooth_path(swap(from), swap(to))
+            .expect("a gap");
+        assert_eq!(
+            smooth_xy,
+            smooth.iter().map(|p| swap(*p)).collect::<Vec<_>>()
+        );
+        // It is a route in XY: it never leaves z = the layer's middle, it goes through the gap
+        // (y ≈ 10.5), and it ends on the point asked for.
+        assert!(
+            smooth_xy.iter().all(|p| (p.z - 0.5).abs() < 1e-5),
+            "{smooth_xy:?}"
+        );
+        assert!(smooth_xy.len() >= 2 && smooth_xy.len() < raw_xy.len());
+        assert!(raw_xy
+            .iter()
+            .any(|p| (p.x - 8.5).abs() < 0.01 && (p.y - 10.5).abs() < 0.01));
+        let end = smooth_xy.last().unwrap();
+        assert!(
+            (end.x - 18.2).abs() < 1e-5 && (end.y - 1.7).abs() < 1e-5,
+            "{end:?}"
+        );
+        // A flow field's route too.
+        let field = crate::flow::FlowField::build(&upright, swap(to)).expect("the goal is open");
+        let flowed = field.route(&upright, swap(from), swap(to)).expect("a gap");
+        let flat_field = crate::flow::FlowField::build(&flat, to).expect("the goal is open");
+        let flat_flowed = flat_field.route(&flat, from, to).expect("a gap");
+        assert_eq!(
+            flowed,
+            flat_flowed.iter().map(|p| swap(*p)).collect::<Vec<_>>()
+        );
+
+        // Centring it works in its plane.
+        let mut centred = NavGrid::new(2.0, 10, 6).with_plane(NavPlane::Xy);
+        centred.centre_on(Vec3::new(4.0, -7.0, 9.0));
+        assert_eq!(centred.origin, Vec3::new(-6.0, -13.0, 0.0));
+    }
+
+    /// **An XY grid reads the physics world in its plane**: fitted to static geometry spread in X
+    /// and Y, and rebuilt from it, the boxes block the cells they stand in. (Fitted in XZ the same
+    /// world is one cell deep and the boxes are off the grid.)
+    #[test]
+    fn a_grid_in_the_xy_plane_is_fitted_and_rebuilt_in_its_plane() {
+        let mut physics = static_world(
+            Collider::box_collider(Vec3::splat(0.5)),
+            Vec3::new(-10.0, -6.0, 0.0),
+        );
+        physics.add_body(
+            BodyHandle::from_id(2),
+            RigidBody::new_static(),
+            PhysTransform::new(Vec3::new(10.0, 14.0, 0.0)),
+            Velocity::default(),
+            Collider::box_collider(Vec3::splat(0.5)),
+        );
+        let mut grid = NavGrid::fitted_on(NavPlane::Xy, 1.0, &physics);
+        let pad = 2 * NavGrid::FIT_PADDING_CELLS;
+        assert_eq!((grid.width, grid.height), (21 + pad, 21 + pad));
+        assert_eq!(
+            grid.origin.z, 0.0,
+            "the layer axis stays at the world's zero"
+        );
+        grid.update_from_physics_world(&physics);
+        for (at, blocked) in [
+            (Vec3::new(-10.0, -6.0, 0.0), true),
+            (Vec3::new(10.0, 14.0, 0.0), true),
+            (Vec3::new(0.0, 4.0, 0.0), false),
+            (Vec3::new(10.0, -6.0, 0.0), false),
+        ] {
+            assert_eq!(
+                !grid.is_walkable(grid.world_to_grid(at)),
+                blocked,
+                "the cell at {at:?}"
+            );
+        }
+        let route = grid
+            .find_smooth_path(Vec3::new(-12.0, -6.0, 0.0), Vec3::new(-8.0, -6.0, 0.0))
+            .expect("round the box");
+        assert!(route.len() >= 2, "it went through the box: {route:?}");
+        // The same world fitted in XZ: a strip one box deep.
+        let flat = NavGrid::fitted_to(1.0, &physics);
+        assert_eq!(flat.height, 1 + pad);
     }
 
     /// With nothing to measure, a fit still produces a usable grid rather than a 1×1 one.

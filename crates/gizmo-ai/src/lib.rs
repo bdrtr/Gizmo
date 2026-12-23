@@ -48,7 +48,7 @@ pub use components::{NavAgent, NavAgentState};
 pub use flow::{FlowField, FlowFields};
 pub use goap::{GoapAction, GoapGoal, GoapPlanner, GoapState};
 pub use navmesh::{NavMesh, NavMeshError, NavMeshSettings};
-pub use pathfinding::{Mover, NavGrid, Surface, Travel}; // NavGrid::new() ile constructor açık, low-level fns (GridPos, find_path) encapsulate edildi.
+pub use pathfinding::{Mover, NavGrid, NavPlane, Surface, Travel}; // NavGrid::new() ile constructor açık, low-level fns (GridPos, find_path) encapsulate edildi.
 pub use steering::{
     alignment, arrive, avoid_obstacles, cohesion, combined_steering, seek, separate,
     SteeringWeights,
