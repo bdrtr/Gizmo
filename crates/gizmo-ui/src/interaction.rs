@@ -1,9 +1,9 @@
 use crate::components::{
     Clicked, ClipContent, DoubleClicked, Drag, DropTarget, Dropdown, Interaction, Node, Scroll,
-    Slider, Toggle, Tooltip, ZIndex,
+    SidewaysKeys, Slider, Toggle, Tooltip, ZIndex,
 };
 use gizmo_core::component::Parent;
-use gizmo_core::input::{GamepadButton, Input};
+use gizmo_core::input::{AxisDirection, GamepadAxis, GamepadButton, Input};
 use gizmo_core::query::Query;
 use gizmo_core::system::{Res, ResMut};
 use gizmo_core::Entity;
@@ -241,6 +241,7 @@ pub fn ui_interaction_system(
     clippers: Query<(&Node, Option<&ClipContent>, Option<&Scroll>)>,
     sliders: Query<&Slider>,
     dropdowns: Query<(&Node, &Dropdown)>,
+    sideways: Query<&SidewaysKeys>,
     time: Option<Res<gizmo_core::time::Time>>,
 ) {
     // The navigation keys repeat on the real frame time: a menu is used while the game is paused.
@@ -317,7 +318,11 @@ pub fn ui_interaction_system(
             &mut nav,
             &mut interactions,
             &front,
-            &|id| sliders.get(id).is_some() || dropdowns.get(id).is_some(),
+            &|id| {
+                sliders.get(id).is_some()
+                    || dropdowns.get(id).is_some()
+                    || sideways.get(id).is_some()
+            },
             dt,
         ),
         Some(mut nav) if nav.enabled => {
@@ -396,21 +401,35 @@ fn navigate(
     let pad_just = |b: GamepadButton| pad.is_some_and(|p| p.is_just_pressed(b));
     let shift = input.is_key_pressed(key("lshift")) || input.is_key_pressed(key("rshift"));
     let tab = input.is_key_just_pressed(key("tab"));
-    // Each direction held repeats (`HoldRepeat`): the key or the d-pad.
+    // Each direction held repeats (`HoldRepeat`): the key, the d-pad or the left stick pushed
+    // past half its travel — a stick is what most hands are on, and a menu that only the d-pad
+    // moved looked dead to them.
     let pad_held = |b: GamepadButton| pad.is_some_and(|p| p.is_pressed(b));
+    let stick_held =
+        |a: GamepadAxis, d: AxisDirection| pad.is_some_and(|p| p.is_axis_beyond(a, d, STICK));
+    let stick_just =
+        |a: GamepadAxis, d: AxisDirection| pad.is_some_and(|p| p.is_axis_just_beyond(a, d, STICK));
+    const STICK: f32 = 0.5;
+    const TOWARD: [(GamepadAxis, AxisDirection); 4] = [
+        (GamepadAxis::LeftStickY, AxisDirection::Positive),
+        (GamepadAxis::LeftStickY, AxisDirection::Negative),
+        (GamepadAxis::LeftStickX, AxisDirection::Negative),
+        (GamepadAxis::LeftStickX, AxisDirection::Positive),
+    ];
+    let stick = TOWARD.map(|(a, d)| (stick_held(a, d), stick_just(a, d)));
     let held = [
-        input.is_key_pressed(key("up")) || pad_held(GamepadButton::DPadUp),
-        input.is_key_pressed(key("down")) || pad_held(GamepadButton::DPadDown),
-        input.is_key_pressed(key("left")) || pad_held(GamepadButton::DPadLeft),
-        input.is_key_pressed(key("right")) || pad_held(GamepadButton::DPadRight),
+        input.is_key_pressed(key("up")) || pad_held(GamepadButton::DPadUp) || stick[0].0,
+        input.is_key_pressed(key("down")) || pad_held(GamepadButton::DPadDown) || stick[1].0,
+        input.is_key_pressed(key("left")) || pad_held(GamepadButton::DPadLeft) || stick[2].0,
+        input.is_key_pressed(key("right")) || pad_held(GamepadButton::DPadRight) || stick[3].0,
     ];
     // A NEW press always fires, even if the key was down last frame too: two taps in consecutive
     // frames are two presses, not one long hold (the repeat would swallow the second).
     let pressed_now = [
-        input.is_key_just_pressed(key("up")) || pad_just(GamepadButton::DPadUp),
-        input.is_key_just_pressed(key("down")) || pad_just(GamepadButton::DPadDown),
-        input.is_key_just_pressed(key("left")) || pad_just(GamepadButton::DPadLeft),
-        input.is_key_just_pressed(key("right")) || pad_just(GamepadButton::DPadRight),
+        input.is_key_just_pressed(key("up")) || pad_just(GamepadButton::DPadUp) || stick[0].1,
+        input.is_key_just_pressed(key("down")) || pad_just(GamepadButton::DPadDown) || stick[1].1,
+        input.is_key_just_pressed(key("left")) || pad_just(GamepadButton::DPadLeft) || stick[2].1,
+        input.is_key_just_pressed(key("right")) || pad_just(GamepadButton::DPadRight) || stick[3].1,
     ];
     let mut pulses = [0u32; 4];
     for (i, r) in nav.repeats.iter_mut().enumerate() {
@@ -1084,6 +1103,92 @@ mod tests {
         );
         press(&mut world, Some("tab"));
         assert_eq!(focused(&world), Some(top), "tab is next");
+    }
+
+    /// **A widget of the game's own that uses ←/→ keeps the focus while they are pressed.** A
+    /// level row, a seed picker: it reads `UiNavigation::sideways` and steps its own value. On a
+    /// plain button the press that gave the step also moved the focus on — only a slider and a
+    /// dropdown were spared, by name.
+    #[test]
+    fn a_widget_that_takes_the_sideways_keys_keeps_the_focus() {
+        let (mut world, [top, mid, low]) = menu();
+        world.add_component(world.live(mid).unwrap(), crate::SidewaysKeys);
+        let focus = |w: &mut gizmo_core::World, e: Entity| {
+            w.get_resource_mut::<UiNavigation>().unwrap().focus(Some(e));
+        };
+        let steps = |w: &gizmo_core::World| w.get_resource::<UiNavigation>().unwrap().sideways();
+        focus(&mut world, mid);
+        press(&mut world, Some("right"));
+        assert_eq!(
+            (focused(&world), steps(&world)),
+            (Some(mid), 1),
+            "right is the widget's own key"
+        );
+        press(&mut world, Some("left"));
+        assert_eq!((focused(&world), steps(&world)), (Some(mid), -1));
+        press(&mut world, Some("down"));
+        assert_eq!(focused(&world), Some(low), "down still moves the focus");
+        // A plain button has no use for them: there they are next and previous, as before.
+        press(&mut world, Some("left"));
+        assert_eq!(focused(&world), Some(mid));
+        focus(&mut world, top);
+        press(&mut world, Some("right"));
+        assert_eq!(focused(&world), Some(mid));
+    }
+
+    /// **The left stick moves the focus as the d-pad does**: one step when it is pushed past half
+    /// its travel, no more while it rests there for a frame, another when it is let go and pushed
+    /// again — and sideways it steps a slider.
+    #[test]
+    fn the_left_stick_walks_the_focus() {
+        use gizmo_core::input::{GamepadAxis, GamepadId};
+        let (mut world, [top, mid, low]) = menu();
+        let pad = GamepadId::new(0);
+        world
+            .get_resource_mut::<Input>()
+            .unwrap()
+            .on_gamepad_connected(pad, "pad");
+        let push = |w: &mut gizmo_core::World, axis: GamepadAxis, value: f32| {
+            {
+                let mut input = w.get_resource_mut::<Input>().unwrap();
+                input.begin_frame();
+                input.set_mouse_position(500.0, 500.0);
+                input.on_gamepad_axis(pad, axis, value);
+            }
+            use gizmo_core::system::{IntoSystemConfig, Schedule};
+            let mut s = Schedule::new();
+            s.add_di_system(ui_interaction_system.into_config());
+            s.add_di_system(ui_slider_system.into_config());
+            s.build();
+            s.run(w, 0.0);
+        };
+        let y = GamepadAxis::LeftStickY;
+        push(&mut world, y, -1.0);
+        assert_eq!(focused(&world), Some(top), "the stick pushed down");
+        push(&mut world, y, -1.0);
+        assert_eq!(focused(&world), Some(top), "resting there is one push");
+        push(&mut world, y, 0.0);
+        push(&mut world, y, -0.3);
+        assert_eq!(focused(&world), Some(top), "a nudge is not a push");
+        push(&mut world, y, -0.9);
+        assert_eq!(focused(&world), Some(mid));
+        push(&mut world, y, 0.0);
+        push(&mut world, y, 1.0);
+        assert_eq!(focused(&world), Some(top), "up goes back");
+        push(&mut world, y, 0.0);
+
+        world.add_component(world.live(low).unwrap(), Slider::new(0.5).with_step(0.1));
+        world
+            .get_resource_mut::<UiNavigation>()
+            .unwrap()
+            .focus(Some(low));
+        push(&mut world, GamepadAxis::LeftStickX, 1.0);
+        let value = world.query::<&Slider>().get(low).unwrap().value;
+        assert!(
+            (value - 0.6).abs() < 1e-6,
+            "the stick stepped it to {value}"
+        );
+        assert_eq!(focused(&world), Some(low));
     }
 
     /// Enter clicks the focused button for one frame and no other; the focused one reads Hovered.

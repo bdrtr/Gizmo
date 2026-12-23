@@ -1482,6 +1482,19 @@ impl std::fmt::Debug for ContentMeasure {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ClipContent;
 
+/// An element that uses ←/→ (and the d-pad's and the stick's left and right) itself: while it has
+/// the [`UiNavigation`](crate::UiNavigation) focus those keys do not move the focus off it, and the
+/// game reads the steps from [`UiNavigation::sideways`](crate::UiNavigation::sideways) — a row that
+/// picks a level, a seed, a character.
+///
+/// A [`Slider`] and a [`Dropdown`] already kept the sideways keys, by name; a game's own widget
+/// could not. `sideways()` was documented as "this frame's left/right steps for the focused
+/// element", and on a plain button the same press that gave the step took the focus to the next
+/// button — `kazma`'s mine rows changed their seed and lost the focus in one keystroke. Up, down
+/// and Tab still move the focus.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SidewaysKeys;
+
 /// What the cursor looks like while the pointer is over this node or any descendant that does not
 /// say otherwise — CSS's `cursor`, which children inherit: a hand over a button and its label, a
 /// barred circle over a disabled one, the arrow over a panel that sits on a game showing a
@@ -1845,6 +1858,7 @@ gizmo_core::impl_component!(
     UiRoot,
     SafeAreaRoot,
     ClipContent,
+    SidewaysKeys,
     ZIndex,
     Scroll,
     Drag,

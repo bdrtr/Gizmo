@@ -250,6 +250,7 @@ fn register_facade_components(reg: &mut scene::registry::SceneRegistry) {
         reg_or_warn!(gizmo_ui::BackgroundColor, "BackgroundColor");
         reg_or_warn!(gizmo_ui::ZIndex, "ZIndex");
         reg_or_warn!(gizmo_ui::ClipContent, "ClipContent");
+        reg_or_warn!(gizmo_ui::SidewaysKeys, "SidewaysKeys");
         reg_or_warn!(gizmo_ui::Interaction, "Interaction");
         reg_or_warn!(gizmo_ui::Clicked, "Clicked");
         reg_or_warn!(gizmo_ui::DoubleClicked, "DoubleClicked");

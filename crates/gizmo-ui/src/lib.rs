@@ -174,6 +174,7 @@ pub fn register(world: &mut World, schedule: &mut Schedule) {
     world.register_component_type::<Clicked>();
     world.register_component_type::<DoubleClicked>();
     world.register_component_type::<ClipContent>();
+    world.register_component_type::<SidewaysKeys>();
     world.register_component_type::<ZIndex>();
     world.register_component_type::<Scroll>();
     world.register_component_type::<Drag>();

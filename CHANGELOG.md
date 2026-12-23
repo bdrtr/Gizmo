@@ -50,6 +50,13 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A widget of the game's own keeps ←/→: `gizmo::ui::SidewaysKeys`.** `UiNavigation::sideways`
+  is "this frame's left/right steps for the focused element", and on any element but a `Slider`
+  or a `Dropdown` — spared by name — the press that gave the step also moved the focus to the
+  next element: Kazma's mine rows (2026-12-24: ← → picks the seed) changed their seed and lost
+  the focus in one keystroke. An element carrying `SidewaysKeys` keeps the focus while the
+  arrows, the d-pad's or the stick's left and right are pressed; up, down and Tab still move
+  it. Test: `a_widget_that_takes_the_sideways_keys_keeps_the_focus` (fails without it).
 - **A character climbs: `CharacterController::climbing`.** While the game sets it — it knows where
   its ladders are — the land step applies no gravity and `target_velocity.y` is the climbing speed,
   up or down, with X and Z the walk they always are; at a zero `y` the character hangs where it
@@ -365,6 +372,12 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **The left stick moves the menu focus.** `UiNavigation` read the arrow keys and the d-pad only:
+  a menu held with a thumb on the stick did not answer, and looked broken rather than
+  unsupported. The stick pushed past half its travel is now a press in that direction — one
+  step on the push, repeating while it is held there as a held arrow does, and sideways it
+  steps a focused slider. Found writing Kazma's menus (2026-12-24). Test:
+  `the_left_stick_walks_the_focus` (fails without it).
 - **A looping `AudioSource` stops when its entity is despawned.** The audio frame walks the
   sources that exist; a looping one that was gone — despawned, its component taken off, its
   scene cleared — was not visited again, and its sound played on for the rest of the run: a
