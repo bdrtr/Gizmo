@@ -365,6 +365,14 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A looping `AudioSource` stops when its entity is despawned.** The audio frame walks the
+  sources that exist; a looping one that was gone — despawned, its component taken off, its
+  scene cleared — was not visited again, and its sound played on for the rest of the run: a
+  bat's wings after the bat was killed (Kazma, 2026-12-23). Both halves of the frame now end by
+  stopping the loops whose source is gone (`host::stop_orphaned_loops`). A one-shot still plays
+  to its end: a shot's bang outlives the bullet. Tests: `a_loop_stops_when_its_source_is_gone`
+  (fails without it), `a_one_shot_outlives_its_source`,
+  `a_spatial_loop_stops_when_its_emitter_is_despawned`.
 - **A sound on the right is heard on the right.** A 3D sound's two ears were handed to rodio's
   `Spatial` stage as they are, and that stage (0.22.2) gives each channel a share that grows with
   how much *farther* its ear is than the other: a sound on the listener's right came out of the

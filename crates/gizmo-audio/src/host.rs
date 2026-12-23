@@ -10,7 +10,7 @@
 //! command path, in builds with no renderer feature at all.
 
 use crate::{AudioManager, AudioSource};
-use gizmo_core::World;
+use gizmo_core::{Entity, World};
 
 /// What a host has already tried, so it does not try again every frame.
 ///
@@ -235,6 +235,42 @@ pub fn play_flat_sources(world: &mut World) {
     }
 }
 
+/// The looping sounds the world's [`AudioSource`]s are playing, by entity — what
+/// [`stop_orphaned_loops`] holds the sources against. A resource the audio frame keeps.
+#[derive(Debug, Default)]
+pub struct LoopingSources(std::collections::HashMap<Entity, u64>);
+
+/// Stops the looping sound of every source that is gone — its entity despawned, its component
+/// taken off, or the scene cleared.
+///
+/// **A loop outlived what was making it.** The frame walks the sources that exist; one that no
+/// longer does was simply not visited, and its sound, started on the device, went on: a bat's
+/// wings beat on after the bat was killed and its entity despawned, for the rest of the run
+/// (Kazma, 2026-12-23) — and a scene's ambience would have played on into the next scene. A
+/// one-shot is left to finish, as before: a shot's bang outlives the bullet.
+///
+/// Called at the end of both halves of the audio frame ([`host_frame`], and the spatial system
+/// in the facade), each after it has started what it starts.
+pub fn stop_orphaned_loops(world: &mut World) {
+    let playing: std::collections::HashMap<Entity, u64> = world
+        .query::<(Entity, &AudioSource)>()
+        .iter()
+        .filter(|(_, source)| source.loop_sound)
+        .filter_map(|(entity, source)| source._internal_sink_id.map(|sink| (entity, sink)))
+        .collect();
+    let was = world
+        .remove_resource::<LoopingSources>()
+        .unwrap_or_default();
+    if let Some(mut audio) = world.get_resource_mut::<AudioManager>() {
+        for (entity, sink) in &was.0 {
+            if playing.get(entity) != Some(sink) {
+                audio.stop(*sink);
+            }
+        }
+    }
+    world.insert_resource(LoopingSources(playing));
+}
+
 /// Everything audio does in one frame that needs neither a camera nor a transform.
 ///
 /// The engine's audio entry point for a running game: **this is what nothing called.**
@@ -251,11 +287,87 @@ pub fn host_frame(world: &mut World) {
     ensure_audio_manager(world);
     load_scene_sounds(world);
     play_flat_sources(world);
+    stop_orphaned_loops(world);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const RATE: u32 = 8_000;
+
+    /// A world with an offline manager holding a second of a steady tone, and its mix.
+    fn world_with_tone() -> (World, crate::OfflineMix) {
+        let (mut audio, mix) = AudioManager::offline(1, RATE);
+        let tone: Vec<f32> = (0..RATE)
+            .map(|i| (std::f32::consts::TAU * 200.0 * i as f32 / RATE as f32).sin() * 0.5)
+            .collect();
+        audio.load_samples("tone", &tone, RATE);
+        let mut world = World::new();
+        world.insert_resource(audio);
+        (world, mix)
+    }
+
+    fn level(mix: &mut crate::OfflineMix, seconds: f32) -> f32 {
+        let out = mix.pull((RATE as f32 * seconds) as usize);
+        (out.iter().map(|s| s * s).sum::<f32>() / out.len().max(1) as f32).sqrt()
+    }
+
+    fn flat(name: &str, looped: bool) -> AudioSource {
+        let mut source = AudioSource::new(name).with_loop(looped);
+        source.is_3d = false;
+        source
+    }
+
+    /// **A looping source's sound stops when its entity is despawned, and when the component is
+    /// taken off.** Discriminating: without `stop_orphaned_loops` the loop is still at full level
+    /// in both.
+    #[test]
+    fn a_loop_stops_when_its_source_is_gone() {
+        for despawn in [true, false] {
+            let (mut world, mut mix) = world_with_tone();
+            let hum = world.spawn_bundle((flat("tone", true),));
+            // A second loop, on an entity that stays: it must play on.
+            let other = world.spawn_bundle((flat("tone", true),));
+            host_frame(&mut world);
+            let both = level(&mut mix, 0.2);
+            assert!(both > 0.5, "two loops playing: {both}");
+            if despawn {
+                world.despawn(hum);
+            } else {
+                world.remove_component::<AudioSource>(hum);
+            }
+            host_frame(&mut world);
+            level(&mut mix, 0.05);
+            let one = level(&mut mix, 0.3);
+            assert!(
+                (one - both * 0.5).abs() < 0.05,
+                "one loop gone (despawned: {despawn}), one left: {one} of {both}"
+            );
+            let sink = world
+                .query::<&AudioSource>()
+                .get(other)
+                .unwrap()
+                ._internal_sink_id;
+            let audio = world.get_resource::<AudioManager>().unwrap();
+            assert!(sink.is_some_and(|id| audio.is_playing(id)));
+        }
+    }
+
+    /// A one-shot plays to its end after its entity is gone: a shot's bang outlives the bullet.
+    #[test]
+    fn a_one_shot_outlives_its_source() {
+        let (mut world, mut mix) = world_with_tone();
+        let shot = world.spawn_bundle((flat("tone", false),));
+        host_frame(&mut world);
+        assert!(level(&mut mix, 0.1) > 0.3);
+        world.despawn(shot);
+        host_frame(&mut world);
+        assert!(level(&mut mix, 0.5) > 0.3, "cut off with its entity");
+        // And it does end: the tone is a second long.
+        level(&mut mix, 0.5);
+        assert!(level(&mut mix, 0.2) < 1.0e-4);
+    }
 
     /// The flat auto-start latch, without a device — the same shape as the spatial one, and the
     /// same reason: a finished one-shot clears its sink id, so the guard must not fire again.

@@ -205,6 +205,13 @@ fn reverb_zones(world: &mut World) {
 }
 
 fn spatial(world: &mut World) {
+    spatial_sources(world);
+    // The loops of sources that are gone (a despawned emitter, a cleared scene) stop.
+    gizmo_audio::host::stop_orphaned_loops(world);
+}
+
+/// The sources that exist: started, placed and pitched.
+fn spatial_sources(world: &mut World) {
     if world.get_resource::<AudioManager>().is_some() {
         reverb_zones(world);
     }
@@ -343,6 +350,36 @@ fn spatial(world: &mut World) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// **A 3D loop stops with its emitter.** The spatial system walks the sources that exist, and
+    /// a looping one whose entity was despawned was never visited again: its sound went on (a
+    /// bat's wings after the bat was killed — Kazma, 2026-12-23). Discriminating: without the
+    /// sweep at the end of the frame the loop is still at its level.
+    #[test]
+    fn a_spatial_loop_stops_when_its_emitter_is_despawned() {
+        const RATE: u32 = 8_000;
+        let (mut audio, mut mix) = AudioManager::offline(2, RATE);
+        let tone: Vec<f32> = (0..RATE)
+            .map(|i| (std::f32::consts::TAU * 200.0 * i as f32 / RATE as f32).sin() * 0.5)
+            .collect();
+        audio.load_samples("tone", &tone, RATE);
+        let mut world = World::new();
+        world.insert_resource(audio);
+        let emitter = world.spawn();
+        world.add_component(emitter, Transform::new(Vec3::new(2.0, 0.0, 0.0)));
+        world.add_component(emitter, AudioSource::new("tone").with_loop(true));
+        let mut level = |seconds: f32| {
+            let out = mix.pull((RATE as f32 * seconds) as usize);
+            (out.iter().map(|s| s * s).sum::<f32>() / out.len().max(1) as f32).sqrt()
+        };
+        game_audio_frame(&mut world);
+        assert!(level(0.2) > 0.05, "the loop plays");
+        world.despawn(emitter);
+        game_audio_frame(&mut world);
+        level(0.05);
+        let after = level(0.3);
+        assert!(after < 1.0e-4, "despawned, and still heard at {after}");
+    }
 
     /// **The listener is where the frame is drawn from.** With no camera marked `primary` the frame
     /// is drawn from the first camera (`active_camera`), and the listener searched for a primary
