@@ -1332,16 +1332,48 @@ impl PhysicsWorld {
     /// them for ended and WAKE them. No manifold goes to the solver (both bodies
     /// are dormant, so the island is not solved anyway): this is the contact cache's continuity
     /// only. Once a body wakes, the pair is active again and the narrowphase tests it.
+    ///
+    /// **A trigger goes on reporting what has fallen asleep in it.** `trigger_events` says
+    /// `Persisting` for every substep an overlap lasts, and the narrow phase is what said it — so
+    /// a crate at rest on a pressure plate stopped being reported the moment it slept, with no
+    /// `Ended` either: a game that reads the plate as "held while something reports" saw it let
+    /// go (Kazma's boulder, asleep on the plate that holds the gate open). The dormant pair has
+    /// not moved, so it overlaps as it did: its `Persisting` goes out from here.
     fn keep_dormant_cache(&mut self, dormant_pairs: &[(BodyHandle, BodyHandle)]) {
         // Marked as found, so the sweep at the narrow phase's end keeps them: nothing else about a
         // dormant pair changes. (When the cache was rebuilt every substep, each dormant pair's entry
         // was moved across — and most of a settled pile's pairs are dormant.)
+        let mut held: Vec<(BodyHandle, BodyHandle)> = Vec::new();
         for &pair in dormant_pairs {
-            if let Some(entry) = self.contact_cache.get_mut(&pair) {
+            let entry = match self.contact_cache.get_mut(&pair) {
+                Some(entry) => Some(entry),
+                None => self.contact_cache.get_mut(&(pair.1, pair.0)),
+            };
+            if let Some(entry) = entry {
                 entry.seen = true;
-            } else if let Some(entry) = self.contact_cache.get_mut(&(pair.1, pair.0)) {
-                entry.seen = true;
+                if entry.is_trigger && entry.touched {
+                    held.push(pair);
+                }
             }
+        }
+        if held.is_empty() {
+            return;
+        }
+        // In id order, as the narrow phase's own events are: the broadphase's order is not a
+        // function of the bodies alone.
+        held.sort_unstable_by_key(|(a, b)| (a.id(), b.id()));
+        for (a, b) in held {
+            let is_trigger = |body: BodyHandle| {
+                self.entity_index_map
+                    .get(&body.id())
+                    .is_some_and(|&i| self.colliders[i].is_trigger)
+            };
+            let (trigger_entity, other_entity) = if is_trigger(a) { (a, b) } else { (b, a) };
+            self.trigger_events.push(TriggerEvent {
+                trigger_entity,
+                other_entity,
+                event_type: CollisionEventType::Persisting,
+            });
         }
     }
 

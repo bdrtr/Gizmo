@@ -521,7 +521,9 @@ pub struct PhysicsWorld {
     /// Overlaps where at least one collider has `is_trigger` set. Such a pair never
     /// produces a manifold, so it exchanges no impulse and the bodies pass through
     /// each other. Same clear-and-refill cadence as
-    /// [`collision_events`](Self::collision_events). Not serialized.
+    /// [`collision_events`](Self::collision_events). An overlap is reported in every
+    /// substep it lasts — `Started`, then `Persisting` — whether or not its bodies are
+    /// awake: what has fallen asleep in a trigger is still in it. Not serialized.
     #[serde(skip)]
     pub trigger_events: Vec<TriggerEvent>,
     /// Bodies whose solved contact impulse exceeded their `fracture_threshold` during

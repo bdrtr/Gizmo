@@ -377,6 +377,14 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   head stops it. A lift in the open is not crushing. Tests:
   `a_body_coming_down_on_a_standing_character_is_reported_crushing`,
   `a_floor_rising_under_a_character_catches_it_only_against_a_ceiling` (both fail without it).
+- **A trigger goes on reporting the body that has fallen asleep in it.** `trigger_events` says
+  `Persisting` for every substep an overlap lasts — and it was the narrow phase that said it,
+  which does not look at two bodies at rest. A crate asleep on a pressure plate went unreported
+  from the step it slept, with no `Ended` either: a game holding a gate open "while the plate
+  reports something on it" saw the plate let go (Kazma, 2026-12-23: the boulder pushed onto the
+  plate slept there, and the gate came down). The dormant pair's `Persisting` now goes out with
+  the others', in id order. Test: `a_body_asleep_in_a_trigger_is_still_reported` (fails without
+  it: asleep from frame 31, unreported in 568 of 600 steps).
 - **A sprite sheet plays in a frame that is not drawn.** `SpriteAnimation` was advanced by the draw
   path alone (`prepare_frame`), so in a headless frame (`HeadlessFrames`, a game's `--test`) it
   stood on its first frame for good, and what a game waits on `SpriteAnimation::finished` for — an
