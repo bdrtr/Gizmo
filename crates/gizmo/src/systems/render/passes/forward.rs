@@ -66,10 +66,12 @@ pub fn record_forward_and_fluid(
         // them as much as it lets through; and glass reads the frame behind it, which a target cannot
         // be while it is drawn to, so with glass in view the frame is copied there too. `draw_items` is
         // sorted by layer.
+        // Blended water reads it too: what is under its surface, and how deep (`gizmo_renderer::water`).
         let has_glass = renderer.behind.is_some()
-            && draw_items
-                .iter()
-                .any(|item| item.is_transmissive && item.camera_count > 0);
+            && draw_items.iter().any(|item| {
+                (item.is_transmissive || (item.is_water && item.is_transparent))
+                    && item.camera_count > 0
+            });
         // Split only when something stands between the two: a split costs a tiled GPU — a phone's —
         // a store and a load of the whole frame.
         let volumetric = super::screen_space::volumetric_on(renderer);
@@ -843,7 +845,15 @@ fn record_baked_reflective(
 /// An [`EnvironmentMap`](crate::renderer::environment::EnvironmentMap) behind the scene: at the far
 /// plane, so only where nothing was drawn, ahead of everything that blends over it.
 fn draw_environment_sky(render_pass: &mut wgpu::RenderPass<'_>, renderer: &Renderer) {
-    if renderer.environment_map.is_none() || renderer.skip_sky {
+    if renderer.skip_sky {
+        return;
+    }
+    if renderer.environment_map.is_none() {
+        // No map: the sky the scene is lit by, where the game asked to see it (`Sky::background`).
+        if renderer.sky.is_some_and(|sky| sky.background) {
+            render_pass.set_pipeline(&renderer.scene.sky_background_pipeline);
+            render_pass.draw(0..3, 0..1);
+        }
         return;
     }
     // The forward-only path keeps it in the cube its lit shader reads the sky from, on group 0.

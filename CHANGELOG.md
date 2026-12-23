@@ -50,6 +50,36 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Water is an ocean: `Renderer::set_water`, `gizmo::renderer::water::{Water, ocean_grid}`.**
+  `MaterialType::Water` drew a pale sheet: four fixed waves placed by the mesh's own coordinates
+  (two tiles did not meet), a constant for the sky it reflected, Phong for the sun, nothing of
+  what lay under it, and no surface that reached the horizon (Karayel's first frame, 2026-12-24).
+  A `Water` is the frame's water: its waves are a `Sea`, placed in world space — so what is put
+  at `Sea::height` is at the surface that is drawn; it reflects the scene's own sky
+  (`scene_environment`) by Fresnel's weight and the sun as a glitter path (GGX, the waves a pixel
+  cannot resolve averaged into roughness instead of sparkling); it has a body — the deep colour,
+  light through the crests toward the sun, and, drawn blended (`albedo.a < 1`), the scene behind
+  it bent by the surface and absorbed over `clarity` metres, red first, so a hull's underwater
+  lines and a shore's shallows show and fade; and foam where a crest is pulled sharp and where the
+  water meets what stands in it. The frame behind a blended water surface is captured as glass's
+  is. `ocean_grid(cell, inner, rings)` is a watertight flat grid, fine round its centre and twice
+  as coarse ring by ring (eight rings round a 64-cell middle reach four kilometres in 100 000
+  triangles), each vertex marked with its ring's cell size so a ring is not moved by waves too
+  short for it. The default `Water` is the four waves the shader carried. Tests, on a GPU
+  (`crates/gizmo/tests/ocean.rs`, `--ignored`): `what_is_put_at_the_sea_s_height_is_at_the_drawn_surface`
+  (32 markers 3 cm over it show, 32 as far under it are covered; on water drawn from another sea
+  they are not), `water_mirrors_the_sky_it_is_under`, `water_shows_what_is_under_it_and_hides_it_with_depth`;
+  and `an_ocean_grid_is_watertight_and_faces_up`, `the_water_uniform_is_what_the_shader_declares`.
+- **The sky that lights the scene can be seen, and can be an atmosphere: `Sky::background`,
+  `Sky::atmosphere`.** `Renderer::sky` lit the scene and was what it reflected, and was never
+  drawn: the background was the camera's clear colour unless an HDR panorama had been loaded, so a
+  game matched the two by hand, and a sky that changes across the dome had nowhere to show. A sky
+  with `background` set is drawn behind the scene, with the sun's disc where the scene's sun
+  stands. `Sky::atmosphere(haze, ground)` is the sky an atmosphere makes of that sun — Rayleigh and
+  Mie single scattering over the relative air mass (after Preetham, Shirley and Smits), evaluated
+  per direction in the shaders, no table: blue overhead, pale at the horizon, a glow round the
+  sun, reddening as it goes down. One function lights, reflects and is the background. Test:
+  `the_sky_that_lights_the_scene_is_behind_it`.
 - **A sea is one description for what draws the water and what floats on it: `gizmo::math::Sea`.**
   The water that was drawn and the water hulls rode were unrelated: the surface shader summed four
   waves written into it, and a floating hull read two sines of its own (`Swell`) — a ship never

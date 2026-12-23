@@ -1185,6 +1185,19 @@ impl Renderer {
         }
     }
 
+    /// Sets the frame's water — its waves ([`Sea`](gizmo_math::Sea)), colours, clarity and foam: what
+    /// every `MaterialType::Water` surface is drawn as from now on. See [`crate::water`]. Hand the
+    /// same `Sea` to whatever floats, and it floats on the surface that is drawn.
+    pub fn set_water(&mut self, water: crate::water::Water) {
+        self.scene.water.set(&self.queue, water);
+    }
+
+    /// The frame's water, as last set (the default until then).
+    #[must_use]
+    pub fn water(&self) -> crate::water::Water {
+        self.scene.water.water
+    }
+
     /// Adds a loaded face to the end of the font fallback chain: a character a `Text`'s own face
     /// does not cover — a symbol, an emoji, another script — is drawn from the first face in the
     /// chain that covers it. See [`FontLibrary::add_fallback`](crate::text::FontLibrary::add_fallback).

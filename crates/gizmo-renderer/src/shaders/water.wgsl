@@ -3,11 +3,39 @@
 // and `gpu_types.rs` documents as unused. Nothing caught it because no pass had ever bound this
 // pipeline: the waves were frozen at t = 1.0 in a shader nobody was drawing.
 // No shadow group; skeleton/instance from #{SKELETON_GROUP}/#{INSTANCE_GROUP} (3/4 native, 2/3 web).
-#import gizmo::common::{SceneUniforms, apply_fog}
+#import gizmo::common::{SceneUniforms, apply_fog, scene_environment, D_GGX, V_SmithJointGGX}
 #import gizmo::fog::height_fog
 
 @group(0) @binding(0)
 var<uniform> scene: SceneUniforms;
+
+// The frame's water (`gizmo_renderer::water`, `Renderer::set_water`): the waves — two rows each,
+// `(direction.x, direction.z, k, amplitude)` and `(sway, angular speed, steepness, 0)`, as
+// `Sea::packed` lays them out — and what the water is like.
+struct WaterUniforms {
+    waves: array<vec4<f32>, 32>,
+    // x = how many waves, y = the still water's height, z = ripple strength, w = foam amount.
+    shape: vec4<f32>,
+    // rgb = the colour deep water scatters back, a = how far the scene behind is bent.
+    deep: vec4<f32>,
+    // rgb = the colour of lit and shallow water, a = roughness at the camera.
+    shallow: vec4<f32>,
+    // rgb = the foam's colour, a = the sea's greatest height.
+    foam: vec4<f32>,
+    // rgb = absorption per metre.
+    absorb: vec4<f32>,
+};
+@group(0) @binding(18)
+var<uniform> water: WaterUniforms;
+
+// The frame behind the surface and its depth (`transmission.rs`), captured while a blended water
+// surface is in view; and the sampler they are read with.
+@group(0) @binding(3)
+var t_behind: texture_2d<f32>;
+@group(0) @binding(4)
+var s_behind: sampler;
+@group(0) @binding(14)
+var t_behind_depth: texture_depth_2d;
 
 @group(1) @binding(0)
 var t_diffuse: texture_2d<f32>;
@@ -90,6 +118,8 @@ struct VertexOutput {
     @location(4) inst_albedo: vec4<f32>,
     // Where the base colour is (`InstanceRaw::texture.x`, `base_colour`).
     @location(7) @interpolate(flat) base_layer: u32,
+    // Where this point of the surface rests in still water (world XZ): what the waves are a function of.
+    @location(8) rest: vec2<f32>,
 #ifdef PLANAR
     // The clip position again, for the screen coordinate of the reflection; and how much it reflects.
     @location(5) clip: vec4<f32>,
@@ -97,34 +127,149 @@ struct VertexOutput {
 #endif
 };
 
-// ── Gerstner dalga: tek dalganın pozisyon ötelemesi + analitik normal katkısı ──────
-struct WaveContrib {
-    disp: vec3<f32>,
-    nrm: vec3<f32>,
+// ── The sea ─────────────────────────────────────────────────────────────────────────────────
+//
+// Gerstner waves: the water that rests at `p` sways along each wave's direction and rises by its
+// amplitude (`gizmo_math::sea` has the same sums, for what floats).
+
+// Where the water resting at `p` is at `t`, as an offset — of the waves a grid of `cell`-metre cells
+// can carry (a wave shorter than two cells is left out, one longer than eight is whole; 0: all of them).
+fn sea_displacement(p: vec2<f32>, t: f32, cell: f32) -> vec3<f32> {
+    var d = vec3<f32>(0.0);
+    let n = u32(water.shape.x);
+    for (var i = 0u; i < n; i += 1u) {
+        let a = water.waves[i * 2u];
+        let b = water.waves[i * 2u + 1u];
+        let carried = smoothstep(2.0, 8.0, 6.2832 / (a.z * max(cell, 1.0e-4)));
+        let theta = a.z * dot(a.xy, p) - b.y * t;
+        let c = cos(theta);
+        d += carried * vec3<f32>(a.x * b.x * c, a.w * sin(theta), a.y * b.x * c);
+    }
+    return d;
+}
+
+// The surface at the point resting at `p`, for a pixel `footprint` metres across: its slope
+// (unnormalised normal), how far its crest is pulled together (the Jacobian of the sway: 1 on
+// still water, toward 0 at a sharp crest), and the slope variance of the waves too short for the
+// pixel to resolve — which are averaged into roughness, not drawn as sparkle.
+struct SeaSurface {
+    normal: vec3<f32>,
+    jacobian: f32,
+    unresolved: f32,
 };
 
-fn gerstner_wave(
-    dir: vec2<f32>,
-    wavelength: f32,
-    amplitude: f32,
-    steepness: f32,
-    speed: f32,
-    p0: vec2<f32>,
-    t: f32,
-) -> WaveContrib {
-    let d = normalize(dir);
-    let w = 6.28318530718 / max(wavelength, 0.001); // 2π/L (dalga sayısı)
-    let phi = speed * w;                             // faz hızı
-    let theta = w * dot(d, p0) + phi * t;
-    let c = cos(theta);
-    let s = sin(theta);
-    let wa = w * amplitude;
-    var out: WaveContrib;
-    // Yatay öteleme (steepness·A) sivri tepe/geniş vadi verir; dikey A·sin.
-    out.disp = vec3<f32>(steepness * amplitude * d.x * c, amplitude * s, steepness * amplitude * d.y * c);
-    // Analitik normal katkısı (GPU Gems Gerstner); taban (0,1,0) çağıranda eklenir.
-    out.nrm = vec3<f32>(-d.x * wa * c, -steepness * wa * s, -d.y * wa * c);
+fn sea_surface(p: vec2<f32>, t: f32, footprint: f32) -> SeaSurface {
+    // The surface's tangents, ∂P/∂x = (fxx, sx, fxz) and ∂P/∂z = (fxz, sz, fzz), of the waves the
+    // pixel resolves; and the sway's Jacobian of all of them.
+    var sx = 0.0;
+    var sz = 0.0;
+    var fxx = 1.0;
+    var fzz = 1.0;
+    var fxz = 0.0;
+    var jxx = 1.0;
+    var jzz = 1.0;
+    var jxz = 0.0;
+    var unresolved = 0.0;
+    let n = u32(water.shape.x);
+    for (var i = 0u; i < n; i += 1u) {
+        let a = water.waves[i * 2u];
+        let b = water.waves[i * 2u + 1u];
+        // A wave fades out of the normal and into the roughness as it gets short for the pixel:
+        // whole at seven pixels a wave, gone at a pixel and a half. Smoothly, so that no wave has an
+        // edge on the water where it stops (each one's would be a ring round the camera).
+        let seen = smoothstep(1.5, 7.0, 6.2832 / (a.z * footprint));
+        let theta = a.z * dot(a.xy, p) - b.y * t;
+        let s = sin(theta);
+        let c = cos(theta);
+        let slope = a.z * a.w;
+        sx += seen * a.x * slope * c;
+        sz += seen * a.y * slope * c;
+        let pull = b.z * s;
+        fxx -= seen * pull * a.x * a.x;
+        fzz -= seen * pull * a.y * a.y;
+        fxz -= seen * pull * a.x * a.y;
+        jxx -= pull * a.x * a.x;
+        jzz -= pull * a.y * a.y;
+        jxz -= pull * a.x * a.y;
+        unresolved += (1.0 - seen) * slope * slope * 0.5;
+    }
+    // The cross product of the two tangents (`Sea::normal_at_rest`).
+    var normal = vec3<f32>(sz * fxz - fzz * sx, fzz * fxx - fxz * fxz, fxz * sx - sz * fxx);
+    normal = normal / max(normal.y, 0.05);
+    // Ripples: eight short trains under the sea's own, fanned round its longest wave, in the normal
+    // only. A sea of twelve waves stops at a few metres' length; the surface close to goes on down.
+    let wind = normalize(water.waves[0].xy + vec2<f32>(1.0e-5, 0.0));
+    // In patches, as a breeze lays them: stronger here, nearly glass there.
+    let gusts = 0.35 + 1.3 * value_noise(p * 0.045 + wind * t * 0.4) * value_noise(p * 0.013 - wind * t * 0.1);
+    var length_m = 3.1;
+    for (var j = 0u; j < 10u; j += 1u) {
+        // Fanned wide about the wind, no two alike: lengths and headings share no common measure.
+        let ang = (fract(f32(j) * 0.61803) - 0.5) * 2.6;
+        let ca = cos(ang);
+        let sa = sin(ang);
+        let dir = vec2<f32>(wind.x * ca - wind.y * sa, wind.x * sa + wind.y * ca);
+        let k = 6.2832 / length_m;
+        let seen = smoothstep(1.5, 7.0, length_m / footprint);
+        let slope = 0.065 * water.shape.z * gusts;
+        let theta = k * dot(dir, p) - sqrt(9.81 * k) * t + f32(j) * 1.7;
+        normal += seen * vec3<f32>(-dir.x * slope * cos(theta), 0.0, -dir.y * slope * cos(theta));
+        unresolved += (1.0 - seen) * slope * slope * 0.5;
+        length_m *= 0.737;
+    }
+    var out: SeaSurface;
+    out.normal = normalize(normal);
+    out.jacobian = jxx * jzz - jxz * jxz;
+    out.unresolved = unresolved;
     return out;
+}
+
+// A cheap value noise, 0..1, for breaking foam up.
+fn hash2(p: vec2<f32>) -> f32 {
+    let q = fract(p * vec2<f32>(0.1031, 0.1030));
+    let r = q + dot(q, q.yx + 33.33);
+    return fract((r.x + r.y) * r.x);
+}
+
+fn value_noise(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    return mix(
+        mix(hash2(i), hash2(i + vec2<f32>(1.0, 0.0)), u.x),
+        mix(hash2(i + vec2<f32>(0.0, 1.0)), hash2(i + vec2<f32>(1.0, 1.0)), u.x),
+        u.y,
+    );
+}
+
+fn foam_noise(p: vec2<f32>, t: f32) -> f32 {
+    let drift = vec2<f32>(t * 0.21, t * 0.13);
+    return 0.55 * value_noise(p * 1.3 + drift) + 0.30 * value_noise(p * 3.7 - drift * 1.7)
+        + 0.15 * value_noise(p * 9.1 + drift * 2.3);
+}
+
+// How far past the surface point `world_position` the opaque world is along the eye's line through
+// `pixel`, from the depth the frame had before anything blended was drawn: the water's depth there, as
+// the eye sees through it. Negative when that point is in front of the surface (a bent line that landed
+// on something nearer); a very large number where only sky is behind, or where nothing was captured.
+fn water_depth(pixel: vec2<i32>, world_position: vec3<f32>, view_dir: vec3<f32>) -> f32 {
+    let dims = vec2<i32>(textureDimensions(t_behind_depth));
+    let p = clamp(pixel, vec2<i32>(0), dims - vec2<i32>(1));
+    let d = textureLoad(t_behind_depth, p, 0);
+    if (d >= 1.0) {
+        return 1.0e6;
+    }
+    let uv = (vec2<f32>(p) + 0.5) / vec2<f32>(dims);
+    let h = scene.inv_view_proj * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, d, 1.0);
+    // `view_dir` runs from the surface to the eye: what is behind the surface is the other way.
+    return dot(world_position - h.xyz / h.w, view_dir);
+}
+
+// The scene's sky along `dir`, `roughness` rough: what the lit shaders light and reflect by.
+fn sky(dir: vec3<f32>, roughness: f32) -> vec3<f32> {
+    return scene_environment(
+        dir, roughness, scene.sky_zenith, scene.sky_horizon.rgb, scene.sky_ground.rgb, scene.environment_preset,
+        scene.environment_preset_b, scene.environment_blend_t, scene.sun_direction,
+    );
 }
 
 @vertex
@@ -132,7 +277,7 @@ fn vs_main(@builtin(instance_index) instance_idx: u32, input: VertexInput) -> Ve
     var out: VertexOutput;
     out.color = input.color;
     out.tex_coords = input.tex_coords;
-    
+
     let inst = instances[instance_idx];
     let model = mat4x4<f32>(
         inst.model_matrix_0,
@@ -141,58 +286,48 @@ fn vs_main(@builtin(instance_index) instance_idx: u32, input: VertexInput) -> Ve
         inst.model_matrix_3,
     );
 
-    // ── Gerstner Dalgaları (çoklu-dalga okyanus yüzeyi; sivri tepe + analitik normal) ──
-    // ESKİDEN 3 üst-üste sinüs (yalnız dikey) + kaba normal vardı. Gerstner yatay öteleme de
-    // yaparak gerçek okyanus tepe/vadi profili verir; normal analitik (ışık doğru kırılır).
-    var pos = input.position;
-    let time = scene.cascade_params.z;  // x=znear, y=1/shadowRes, z=time, w=point-caster idx+1
-    let p0 = pos.xz;
-
-    var nrm = vec3<f32>(0.0, 1.0, 0.0);
-    // dir, wavelength, amplitude, steepness, speed — büyükten küçüğe dalga hiyerarşisi.
-    let w1 = gerstner_wave(vec2<f32>( 1.0,  0.3), 12.0, 0.40, 0.50, 1.2, p0, time);
-    let w2 = gerstner_wave(vec2<f32>(-0.7,  1.0),  7.0, 0.22, 0.55, 1.6, p0, time);
-    let w3 = gerstner_wave(vec2<f32>( 0.4, -0.9),  3.5, 0.11, 0.60, 2.1, p0, time);
-    let w4 = gerstner_wave(vec2<f32>( 1.0, -0.2),  1.8, 0.05, 0.70, 2.8, p0, time);
-    pos += w1.disp + w2.disp + w3.disp + w4.disp;
-    nrm += w1.nrm + w2.nrm + w3.nrm + w4.nrm;
-    out.normal = normalize(nrm);
-
     var skin_mat = mat4x4<f32>(
         vec4<f32>(1.0, 0.0, 0.0, 0.0),
         vec4<f32>(0.0, 1.0, 0.0, 0.0),
         vec4<f32>(0.0, 0.0, 1.0, 0.0),
         vec4<f32>(0.0, 0.0, 0.0, 1.0)
     );
-    
     if (input.joint_weights.x + input.joint_weights.y + input.joint_weights.z + input.joint_weights.w > 0.0) {
-        skin_mat = 
+        skin_mat =
             input.joint_weights.x * skin_joint(inst.skin, input.joint_indices.x) +
             input.joint_weights.y * skin_joint(inst.skin, input.joint_indices.y) +
             input.joint_weights.z * skin_joint(inst.skin, input.joint_indices.z) +
             input.joint_weights.w * skin_joint(inst.skin, input.joint_indices.w);
     }
 
-    let skinned_pos = skin_mat * vec4<f32>(pos, 1.0);
-    let world_pos = model * vec4<f32>(skinned_pos.xyz, 1.0);
-    let world_normal = (model * vec4<f32>(out.normal, 0.0)).xyz;
-    
-    out.world_position = world_pos.xyz;
-    out.normal = world_normal;
+    // The waves are a function of where the water rests in the WORLD: a grid that follows the camera,
+    // or two tiles side by side, show one sea. (They were a function of the mesh's own coordinates,
+    // and two water tiles did not meet.)
+    let skinned_pos = skin_mat * vec4<f32>(input.position, 1.0);
+    let rest = model * vec4<f32>(skinned_pos.xyz, 1.0);
+    let time = scene.cascade_params.z;  // x=znear, y=1/shadowRes, z=time, w=point-caster idx+1
+    // `ocean_grid` writes its ring's cell size in the vertex colour's red, green and blue zero; any
+    // other mesh is taken to carry every wave.
+    let cell = select(0.0, input.color.r, input.color.g == 0.0 && input.color.b == 0.0);
+    let world_pos = rest.xyz + sea_displacement(rest.xz, time, cell);
+
+    out.rest = rest.xz;
+    out.world_position = world_pos;
+    out.normal = vec3<f32>(0.0, 1.0, 0.0);
     out.inst_albedo = inst.albedo_color;
     out.base_layer = u32(inst.texture.x);
-    
-    out.clip_position = scene.view_proj * world_pos;
+
+    out.clip_position = scene.view_proj * vec4<f32>(world_pos, 1.0);
 #ifdef PLANAR
     out.clip = out.clip_position;
     out.reflectance = inst.ambient.x;
 #endif
-    
+
     return out;
 }
 
 @fragment
-fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
+fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let fog = height_fog(in.world_position, scene.camera_pos.xyz, scene.fog, scene.fog_shape);
 #ifdef PLANAR
     // `PlanarReflection` on the water: group 1's texture is the capture, not a material's.
@@ -200,42 +335,108 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 #else
     let tex_color = base_colour(in.tex_coords, in.base_layer);
 #endif
-    let base_color = in.inst_albedo.rgb * tex_color.rgb; // Maviimsi
-    
-    let N = normalize(in.normal);
-    let view_dir = normalize(scene.camera_pos.xyz - in.world_position);
-    
-    // Su isik yansimasi (Specular - Shininess)
+    // The surface's own colour is a tint over the water's: white leaves it as `Water` says.
+    let tint = in.inst_albedo.rgb * tex_color.rgb;
+    let time = scene.cascade_params.z;
+
+    let to_camera = scene.camera_pos.xyz - in.world_position;
+    let dist = length(to_camera);
+    let view_dir = to_camera / max(dist, 1.0e-4);
+    // A pixel's width on the surface, metres: what decides which waves it can show.
+    let footprint = max(length(fwidth(in.rest)), 1.0e-4);
+    let surface = sea_surface(in.rest, time, footprint);
+    // Seen from below, the surface faces down.
+    let N = select(-surface.normal, surface.normal, front);
+    let NoV = max(dot(N, view_dir), 1.0e-3);
+
+    // Roughness: the water's own, plus the waves the pixel cannot resolve (their slope variance).
+    let rough = clamp(sqrt(water.shallow.a * water.shallow.a + 1.6 * surface.unresolved), 0.03, 1.0);
+
+    let has_sun = scene.sun_direction.w;
     let L = normalize(-scene.sun_direction.xyz);
-    let reflect_dir = reflect(-L, N);
-    let spec = pow(max(dot(view_dir, reflect_dir), 0.0), 32.0); // Suyun parlamasi
-    
-    let sun_col = scene.sun_color.xyz * scene.sun_color.w;
-    
-    // Physically-inspired water lighting: Diffuse response to sun + ambient light + shiny specular hotspot
-    let ambient = vec3<f32>(0.15, 0.2, 0.25);
-    let diffuse = max(dot(N, L), 0.0) * sun_col;
-    // Fresnel: sığ (grazing) açıda gökyüzü yansıması artar → gerçek su parlaklığı/opaklığı.
-    let fresnel = pow(1.0 - max(dot(N, view_dir), 0.0), 5.0);
-    let sky_reflect = vec3<f32>(0.45, 0.62, 0.85);
-    let water_body = base_color * (ambient + diffuse * 0.6);
+    let sun = scene.sun_color.xyz * scene.sun_color.w * has_sun;
+    let sky_up = sky(vec3<f32>(0.0, 1.0, 0.0), 1.0);
+
+    // ── The body: what comes back out of the water ──
+    let level = water.shape.y;
+    let crest = clamp((in.world_position.y - level) / max(water.foam.a, 0.05), -1.0, 1.0);
+    let deep = water.deep.rgb * tint;
+    let shallow = water.shallow.rgb * tint;
+    let sun_in = sun * max(L.y, 0.0);
+    var body = deep * (sky_up * 1.1 + sun_in * 0.55);
+    // Light through a crest toward the eye, looking into the sun — where the water is thin, high on
+    // a wave and on the slope that faces the eye; and the lit colour of the high water.
+    let facing = clamp(1.0 - NoV * 2.5, 0.0, 1.0);
+    let through = pow(max(dot(view_dir, -L), 0.0), 4.0) * max(crest, 0.0) * (0.35 + 0.65 * facing);
+    body += shallow * sun * (0.35 * through + 0.03 * max(crest, 0.0)) + shallow * sky_up * 0.10 * max(crest, 0.0);
+
+    // ── What is behind the surface, bent and absorbed (a blended surface only) ──
+    var depth_here = 1.0e6;
+    if (in.inst_albedo.a < 0.99 && front) {
+        let dims = vec2<f32>(textureDimensions(t_behind_depth));
+        let pixel = in.clip_position.xy;
+        let straight = water_depth(vec2<i32>(pixel), in.world_position, view_dir);
+        depth_here = max(straight, 0.0);
+        // Bent by the surface's slope, less with distance and where the water is thin.
+        let bend = N.xz * water.deep.a * 28.0 / (1.0 + dist * 0.25) * clamp(depth_here * 0.6, 0.0, 1.0);
+        var at = pixel + bend;
+        var behind_d = water_depth(vec2<i32>(at), in.world_position, view_dir);
+        if (behind_d < 0.0) {
+            // The bent line landed on something in front of the water: take the straight one.
+            at = pixel;
+            behind_d = straight;
+        }
+        let through_water = max(behind_d, 0.0);
+        if (through_water < 1.0e5) {
+            let behind = textureSampleLevel(t_behind, s_behind, at / dims, 0.0).rgb;
+            let kept = exp(-water.absorb.rgb / max(tint, vec3<f32>(0.05)) * through_water);
+            body = behind * kept + body * (vec3<f32>(1.0) - kept);
+        }
+    }
+
+    // ── What the surface reflects ──
+    let fresnel = 0.02 + 0.98 * pow(1.0 - NoV, 5.0);
+    var R = reflect(-view_dir, N);
+    // A wave's far slope reflects the sea behind it, which is not captured: take the sky just over
+    // the horizon there, as the eye does at that distance.
+    R.y = abs(R.y) + 0.02;
+    R = normalize(R);
 #ifdef PLANAR
     // Where this fragment lands on screen, mirrored left to right (see `planar_mirror.wgsl`), pushed
     // by the wave normal so the picture breaks up. Far waves are small on screen and their normals
     // would only sparkle, so the push falls off with distance. Clamped by the sampler at the edge.
     let ndc = in.clip.xy / in.clip.w;
     let ripple = N.xz * 0.12 / (1.0 + in.clip.w * 0.04);
-    let uv = vec2<f32>(1.0 - (ndc.x * 0.5 + 0.5), 0.5 - ndc.y * 0.5) + ripple;
-    let reflected = textureSample(t_diffuse, s_diffuse, uv).rgb;
+    let mirror_uv = vec2<f32>(1.0 - (ndc.x * 0.5 + 0.5), 0.5 - ndc.y * 0.5) + ripple;
+    let reflected = textureSample(t_diffuse, s_diffuse, mirror_uv).rgb;
     let f = in.reflectance + (1.0 - in.reflectance) * fresnel;
-    let lit = mix(water_body, reflected, f) + vec3<f32>(0.7, 0.9, 1.0) * spec * sun_col * 2.0;
-    let body_alpha = clamp(in.inst_albedo.a * (0.7 + fresnel * 0.3), 0.0, 1.0);
-    // What is reflected is on the surface: the water is opaque as far as it reflects.
-    return vec4<f32>(apply_fog(lit, fog), mix(body_alpha, 1.0, f));
 #else
-    let final_color = water_body + sky_reflect * fresnel * 0.5 + (vec3<f32>(0.7, 0.9, 1.0) * spec * sun_col * 2.0);
-    // Grazing açıda su daha yansıtıcı/opak → kenar opaklığı fresnel ile biraz artar.
-    let alpha = clamp(in.inst_albedo.a * tex_color.a * (0.7 + fresnel * 0.3), 0.0, 1.0);
-    return vec4<f32>(apply_fog(final_color, fog), alpha);
+    let reflected = sky(R, rough);
+    let f = fresnel;
 #endif
+
+    // The sun's glitter: GGX about the half vector, on the resolved normal.
+    let H = normalize(L + view_dir);
+    let NoL = max(dot(N, L), 0.0);
+    let NoH = max(dot(N, H), 0.0);
+    let VoH = max(dot(view_dir, H), 0.0);
+    let f_h = 0.02 + 0.98 * pow(1.0 - VoH, 5.0);
+    let glitter = sun * (D_GGX(NoH, rough) * V_SmithJointGGX(NoV, NoL, rough) * f_h * NoL);
+
+    var lit = body * (1.0 - f) + reflected * f + glitter;
+
+    // ── Foam: where a crest is pulled sharp, and where the water meets what stands in it ──
+    let breakup = foam_noise(in.rest, time);
+    let threshold = mix(0.3, 0.95, water.shape.w);
+    var foam = clamp((threshold - surface.jacobian) / 0.32, 0.0, 1.0) * step(0.001, water.shape.w);
+    foam *= clamp(breakup * 2.4 - 0.55, 0.0, 1.0) * clamp(1.0 - footprint * 0.35, 0.0, 1.0)
+        + clamp(footprint * 0.35, 0.0, 1.0) * 0.45;
+    // A hand's width of it along the eye's line through the water, thinning outward.
+    let contact = clamp(1.0 - depth_here / 0.28, 0.0, 1.0);
+    foam = max(foam, contact * contact * clamp(breakup * 2.2 - 0.3, 0.0, 1.0) * step(0.001, water.shape.w));
+    let foam_lit = water.foam.rgb * (sky_up * 0.9 + sun_in * 0.75);
+    lit = mix(lit, foam_lit, clamp(foam, 0.0, 1.0));
+
+    // The surface is drawn whole: what is behind it is already in `body`.
+    return vec4<f32>(apply_fog(lit, fog), 1.0);
 }

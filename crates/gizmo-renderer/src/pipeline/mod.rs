@@ -81,6 +81,10 @@ pub struct SceneState {
     pub(crate) env_cube: crate::env_cube::EnvironmentCube,
     /// Reflection probes as the forward-only path's lit shader reads them, on group 0.
     pub(crate) forward_probes: ForwardProbes,
+    /// The frame's water and its uniform on group 0 (`crate::water`).
+    pub(crate) water: crate::water::WaterState,
+    /// What draws `Renderer::sky` behind the scene (`Sky::background`): group 0 and three vertices.
+    pub sky_background_pipeline: wgpu::RenderPipeline,
     /// Whether the forward-only path's lit pipelines are built with the sun's shadow (`SUN_SHADOWS`):
     /// while the scene has a sun whose cascades a frame draws ([`set_forward_sun_shadows`](Self::set_forward_sun_shadows)).
     /// Frame-constant, so decided when the pipelines are built, as the probes' shape is. The desktop's
@@ -337,6 +341,7 @@ impl SceneView {
             &scene.behind_sampler,
             scene.env_cube.view(),
             &scene.forward_probes,
+            &scene.water.buffer,
             (&scene.shadow_texture_view, &scene.shadow_sampler),
             (
                 &scene.local_shadow_maps.view,
@@ -504,6 +509,7 @@ impl SceneState {
                 &self.behind_sampler,
                 self.env_cube.view(),
                 &self.forward_probes,
+                &self.water.buffer,
                 (&self.shadow_texture_view, &self.shadow_sampler),
                 (
                     &self.local_shadow_maps.view,
@@ -867,6 +873,54 @@ impl ForwardProbes {
     }
 }
 
+/// The pipeline that draws `Renderer::sky` behind the scene (`sky_background.wgsl`): into the scene's
+/// HDR target at the far plane, depth-tested and not written, as the environment map's is.
+fn sky_background(device: &wgpu::Device, global: &wgpu::BindGroupLayout) -> wgpu::RenderPipeline {
+    let shader = shaders::load_shader_composed_with(
+        device,
+        "demo/assets/shaders/sky_background.wgsl",
+        include_str!("../shaders/sky_background.wgsl"),
+        "Sky Background Shader",
+        &[],
+    );
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("Sky Background Layout"),
+        bind_group_layouts: &[Some(global)],
+        immediate_size: 0,
+    });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("Sky Background Pipeline"),
+        layout: Some(&layout),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_main"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs_main"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: wgpu::TextureFormat::Rgba16Float,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: wgpu::TextureFormat::Depth32Float,
+            depth_write_enabled: Some(false),
+            depth_compare: Some(wgpu::CompareFunction::LessEqual),
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState::default(),
+        }),
+        multisample: wgpu::MultisampleState::default(),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
 /// Group 0 for one view: its uniforms and light lists, the frame behind glass, the environment cube and
 /// the forward-only path's reflection probes. Every place that builds one goes through here, so a binding
 /// cannot be left out of one of them.
@@ -879,6 +933,7 @@ fn global_group(
     sampler: &wgpu::Sampler,
     environment: &wgpu::TextureView,
     #[cfg_attr(not(gizmo_forward_only), allow(unused_variables))] probes: &ForwardProbes,
+    water: &wgpu::Buffer,
     #[cfg_attr(not(gizmo_forward_only), allow(unused_variables))] (sun_shadow, sun_shadow_sampler): (
         &wgpu::TextureView,
         &wgpu::Sampler,
@@ -918,6 +973,10 @@ fn global_group(
         wgpu::BindGroupEntry {
             binding: 14,
             resource: wgpu::BindingResource::TextureView(behind_depth),
+        },
+        wgpu::BindGroupEntry {
+            binding: 18,
+            resource: water.as_entire_binding(),
         },
     ];
     // The reflection probes, the sun's cascades, the local lights' layers and cookies: the forward-only
@@ -1385,6 +1444,8 @@ pub fn build_scene_pipelines(device: &wgpu::Device, queue: &wgpu::Queue) -> Scen
     let (behind_fallback, behind_depth_fallback, behind_sampler) = behind_fallbacks(device, queue);
     let env_cube = crate::env_cube::EnvironmentCube::new(device);
     let forward_probes = ForwardProbes::new(device);
+    let water = crate::water::WaterState::new(device);
+    let sky_background_pipeline = sky_background(device, &layouts.global);
     let forward_decals = crate::decal::ForwardDecals::placeholder(device);
     let global_bind_group = global_group(
         device,
@@ -1399,6 +1460,7 @@ pub fn build_scene_pipelines(device: &wgpu::Device, queue: &wgpu::Queue) -> Scen
         &behind_sampler,
         env_cube.view(),
         &forward_probes,
+        &water.buffer,
         (&shadow_texture_view, &shadow_sampler),
         (&local_shadow_maps.view, &cookies, &forward_decals),
     );
@@ -1495,6 +1557,8 @@ pub fn build_scene_pipelines(device: &wgpu::Device, queue: &wgpu::Queue) -> Scen
         behind_depth_fallback,
         env_cube,
         forward_probes,
+        water,
+        sky_background_pipeline,
         forward_sun_shadows: false,
         forward_local_light_maps: false,
         forward_lights: LightShape::default(),

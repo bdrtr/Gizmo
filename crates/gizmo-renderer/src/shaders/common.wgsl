@@ -566,6 +566,68 @@ fn sun_shadow_visibility(
     return lit / 25.0;
 }
 
+// The relative air mass toward `cos_zenith` (Kasten and Young, 1989): 1 straight up, about 38 at the
+// horizon — how much more air a ray crosses the lower it runs.
+fn air_mass(cos_zenith: f32) -> f32 {
+    let c = clamp(cos_zenith, 0.0, 1.0);
+    let degrees = acos(c) * 57.29578;
+    return 1.0 / (c + 0.50572 * pow(96.07995 - degrees, -1.6364));
+}
+
+// `Sky::atmosphere` along `dir`: sunlight scattered once by air (Rayleigh) and by haze (Mie) on its
+// way to the eye, after Preetham, Shirley and Smits (1999). `haze` is the turbidity, `tint` multiplies
+// the result, `ground` is what lies under the horizon, `sun` the frame's `sun_direction` (the way the
+// sun shines; `w` whether there is one). `roughness` widens the cone a surface sees it through: the
+// haze's glow round the sun spreads and the dome evens out. Pure.
+//
+// In the scene's light units, the range the presets' skies run in: a fraction of one overhead, about
+// one at a day's horizon, several times that in the glow beside a low sun.
+fn atmosphere_sky(dir: vec3<f32>, roughness: f32, haze: f32, tint: vec3<f32>, ground: vec3<f32>, sun: vec4<f32>) -> vec3<f32> {
+    let up = vec3<f32>(0.0, 1.0, 0.0);
+    let to_sun = normalize(-sun.xyz + vec3<f32>(0.0, 1.0e-5, 0.0));
+    let r = clamp(roughness, 0.0, 1.0);
+    // A rough surface sees a wide cone: lean the direction toward the zenith and the horizon's band
+    // into the dome's average.
+    let d = normalize(mix(dir, vec3<f32>(dir.x, abs(dir.y) * 0.5 + 0.5, dir.z), r * 0.75));
+    let y = d.y;
+
+    // Scattering per metre at sea level, by channel (680, 550, 440 nm): air, and haze by turbidity.
+    let beta_r = vec3<f32>(5.8e-6, 13.5e-6, 33.1e-6);
+    let beta_m = vec3<f32>(2.0e-6, 2.0e-6, 2.0e-6) * max(haze - 1.0, 0.0);
+    // Path lengths: the scale heights of air (8.4 km) and haze (1.25 km) times the air mass.
+    let view_mass = air_mass(max(y, 0.0));
+    let sun_mass = air_mass(max(to_sun.y, 0.0));
+    let tau_view = beta_r * 8400.0 * view_mass + beta_m * 1250.0 * view_mass;
+    let tau_sun = beta_r * 8400.0 * sun_mass + beta_m * 1250.0 * sun_mass;
+    // Sunlight where it enters the view ray, reddened by the air it has crossed; nothing after the
+    // sun is well under the horizon.
+    let dusk = smoothstep(-0.12, 0.02, to_sun.y) * sun.w;
+    let sunlight = exp(-tau_sun) * dusk;
+
+    let mu = dot(d, to_sun);
+    let phase_r = 0.0596831 * (1.0 + mu * mu);
+    // Henyey–Greenstein, forward-peaked; a rough surface sees the peak spread.
+    let g = 0.85 * (1.0 - 0.7 * r);
+    let phase_m = 0.0795775 * (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * mu, 1.5);
+    let scattered = (beta_r * phase_r + beta_m * phase_m * 0.35) / (beta_r + beta_m);
+    // What the view ray gathers: all of it once the air along it is thick.
+    let gathered = vec3<f32>(1.0) - exp(-tau_view);
+    // Light scattered more than once fills in away from the sun: a share of the gathered light with
+    // no direction to it, bluer.
+    let fill = (beta_r / (beta_r + beta_m)) * 0.035 * gathered * (0.35 + 0.65 * max(to_sun.y, 0.0)) * dusk;
+    // (What is scattered far down a long ray is itself dimmed on its way here: the horizon keeps its
+    // colour and does not go to white.)
+    var sky = (sunlight * scattered * gathered * exp(-tau_view * 0.10) * 16.0 + fill * 9.0);
+    // The night's own light, so a moonless dome is dark and not black.
+    sky += vec3<f32>(0.0012, 0.0016, 0.0030) * (1.0 - dusk) * (0.4 + 0.6 * y);
+    sky *= tint;
+
+    // Under the horizon: the ground (the sea), lit by the dome above it, taking over within a few degrees.
+    let below = smoothstep(0.0, -0.06 - 0.5 * r, dir.y);
+    let ground_lit = ground * (sunlight * 0.9 * max(to_sun.y, 0.0) + (fill * 9.0 + vec3<f32>(0.0012, 0.0016, 0.0030)) * 2.0);
+    return mix(sky, ground_lit, below);
+}
+
 // `Renderer::sky` along `dir`: the gradient, softened toward the hemisphere's average as
 // `roughness` grows (a rough surface sees a wide cone of it). Pure: the colours come in.
 fn sky_gradient(dir: vec3<f32>, zenith: vec3<f32>, horizon: vec3<f32>, ground: vec3<f32>, roughness: f32) -> vec3<f32> {
@@ -674,6 +736,10 @@ fn scene_environment(
     preset_b: u32, blend_t: f32, sun: vec4<f32>,
 ) -> vec3<f32> {
     if (zenith.a >= 0.0) {
+        // `Sky::atmosphere`: its haze in the horizon's red, as `−1 − haze` (`SceneUniforms::new`).
+        if (horizon.r < 0.0) {
+            return atmosphere_sky(dir, roughness, -horizon.r - 1.0, zenith.rgb, ground, sun) * zenith.a;
+        }
         return sky_gradient(dir, zenith.rgb, horizon, ground, roughness) * zenith.a;
     }
     return preset_environment(dir, roughness, preset, preset_b, blend_t, sun);

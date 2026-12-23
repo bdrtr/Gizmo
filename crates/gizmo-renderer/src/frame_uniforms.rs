@@ -376,8 +376,10 @@ impl Fog {
 /// the ambient light every surface gets (from the gradient around its normal) and what a shiny
 /// one reflects (the gradient along its mirror direction, softened toward the average as it gets
 /// rougher) — on both draw paths. Reflection probes, where present, still win inside their boxes.
-/// It is **not** the background: pair it with `Camera::clear_color` (the horizon colour, usually),
-/// and with [`Fog`] of the same colour if far things should fade into it.
+/// It is the background only when asked to be ([`background`](Self::background), which an
+/// [`atmosphere`](Self::atmosphere) is from the start): otherwise pair it with
+/// `Camera::clear_color` (the horizon colour, usually), and with [`Fog`] of the same colour if far
+/// things should fade into it.
 ///
 /// The presets, for scale: their skies run 0.05–1.0 per channel at intensity 1.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -391,6 +393,14 @@ pub struct Sky {
     pub ground: [f32; 3],
     /// Multiplies all three. 0 = no light from the surroundings at all.
     pub intensity: f32,
+    /// Drawn behind the scene too, where nothing else is — with the sun's disc when the scene has a
+    /// sun — instead of the camera's clear colour. `false` by default: the sky lit the scene and was
+    /// never seen, so a game matched `Camera::clear_color` to it by hand, and a sky that changes
+    /// across the dome (an [`atmosphere`](Self::atmosphere)) had nowhere to show.
+    pub background: bool,
+    /// An atmosphere's haze (turbidity), or negative for a gradient — see
+    /// [`atmosphere`](Self::atmosphere).
+    haze: f32,
 }
 
 impl Sky {
@@ -401,7 +411,55 @@ impl Sky {
             horizon,
             ground,
             intensity: 1.0,
+            background: false,
+            haze: -1.0,
         }
+    }
+
+    /// The sky an atmosphere makes of the scene's sun: sunlight scattered by air (blue overhead,
+    /// pale toward the horizon, where the path through it is long) and by haze (the bright glow
+    /// round the sun), reddening as the sun goes down and its light crosses more air. It follows
+    /// the scene's sun — the `DirectionalLight` with `LightRole::Sun` — wherever that stands; with
+    /// no sun it is a night's dark dome. Drawn [behind the scene](Self::background) from the
+    /// start.
+    ///
+    /// `haze` is the air's turbidity: `2` a clear day, `4` an ordinary one, `8` and more a white,
+    /// milky sky. `ground` is what lies under the horizon (the sea's colour, a land's), which the
+    /// dome fades into below it and which lights surfaces from underneath.
+    ///
+    /// The model is Preetham, Shirley and Smits' analytic daylight (1999) in its single-scattering
+    /// form — Rayleigh and Mie extinction over the relative air mass, their two phase functions —
+    /// evaluated per direction in the shaders (`common.wgsl`'s `atmosphere_sky`): no table, no
+    /// texture, and the same function lights, reflects and is the background.
+    pub fn atmosphere(haze: f32, ground: [f32; 3]) -> Self {
+        Self {
+            zenith: [1.0; 3],
+            horizon: [0.0; 3],
+            ground,
+            intensity: 1.0,
+            background: true,
+            haze: haze.clamp(1.0, 20.0),
+        }
+    }
+
+    /// The same sky, drawn behind the scene or not — see [`background`](Self::background).
+    pub fn with_background(mut self, background: bool) -> Self {
+        self.background = background;
+        self
+    }
+
+    /// The same atmosphere tinted: each channel of it multiplied (white, the default, leaves it
+    /// as the air makes it). A gradient's colours are its own.
+    pub fn with_tint(mut self, tint: [f32; 3]) -> Self {
+        if self.haze >= 0.0 {
+            self.zenith = tint;
+        }
+        self
+    }
+
+    /// Whether this is an [`atmosphere`](Self::atmosphere).
+    pub fn is_atmosphere(&self) -> bool {
+        self.haze >= 0.0
     }
 
     /// The same colour from every direction — flat ambient light.
@@ -594,8 +652,14 @@ impl SceneUniforms {
             sky_zenith: environment.sky.map_or([0.0, 0.0, 0.0, -1.0], |s| {
                 [s.zenith[0], s.zenith[1], s.zenith[2], s.intensity.max(0.0)]
             }),
+            // An atmosphere says so in the horizon's red, which no colour holds: `−1 − haze`
+            // (`scene_environment` takes the three colours as they are, and reads it there).
             sky_horizon: environment.sky.map_or([0.0; 4], |s| {
-                [s.horizon[0], s.horizon[1], s.horizon[2], 0.0]
+                if s.haze >= 0.0 {
+                    [-1.0 - s.haze, 0.0, 0.0, 0.0]
+                } else {
+                    [s.horizon[0], s.horizon[1], s.horizon[2], 0.0]
+                }
             }),
             sky_ground: environment
                 .sky

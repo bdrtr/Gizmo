@@ -253,6 +253,7 @@ mod ui_shadow;
 pub mod visibility;
 /// Volumetric lighting — god rays through the shadow cascades.
 pub mod volumetric;
+pub mod water;
 pub mod web_profile;
 
 pub use backdrop::{

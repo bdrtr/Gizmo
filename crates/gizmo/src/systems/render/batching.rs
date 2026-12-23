@@ -2220,11 +2220,9 @@ fn upload_instances(
     // meshes the HashMap ordered last. A scene pathological enough for that to matter has a
     // budget problem the renderer should not be papering over by dropping geometry.
     renderer.ensure_instance_capacity(cache.instances.len());
-    if cache
-        .draw_items
-        .iter()
-        .any(|item| item.is_transmissive && item.camera_count > 0)
-    {
+    if cache.draw_items.iter().any(|item| {
+        (item.is_transmissive || (item.is_water && item.is_transparent)) && item.camera_count > 0
+    }) {
         renderer.ensure_behind_surface();
     }
 

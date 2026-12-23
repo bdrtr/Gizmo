@@ -105,6 +105,11 @@ fn global_entries() -> Vec<Entry> {
         // path's probes and cascades (6–10) left group 0 on the desktop, 14 since; the forward-only lit
         // layout 12 — of WebGPU's 16 a stage.
         fragment_texture(14, Dim::D2, Sample::Depth),
+        // The frame's water (`crate::water`): its waves, which the water shader's vertex stage moves
+        // the surface by and its fragment stage takes the normal from, and its colours. One uniform
+        // buffer more, of the twelve WebGPU allows a stage; on the global group because the
+        // forward-only path has no group to spare and `PlanarReflection` takes the whole of group 1.
+        buffer_entry(18, Stages::VERTEX | Stages::FRAGMENT, BufferType::Uniform),
     ];
     // Reflection probes (6–8) and the sun's cascades (9–10), for the forward-only path's lit shaders,
     // which have no irradiance group and no shadow group to read them from. **Not on the desktop**,
