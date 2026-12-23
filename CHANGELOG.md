@@ -392,6 +392,19 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A character stands on a moving kinematic body where it is, not a step behind.** The
+  character step runs before the rigid step and saw every body where the last rigid step left
+  it; a kinematic body moves *in* the rigid step. A lift's passenger was a step of the lift's
+  travel inside the deck going up and the same above it going down (4.2 cm at 2.5 m/s and 60 Hz —
+  Kazma's lift, 2026-12-23), and sideways the carry read the body's `Velocity`, the last
+  step's: the passenger was left a step behind when a platform set off and slid a step on when
+  it stopped (5 cm at 3 m/s). The characters are now stepped against the kinematic bodies where
+  this step will have put them — at a `KinematicTarget`, a step of `Velocity` on, or where a
+  `Transform` was written — and carried and pushed by the motion of this step. Nothing stops a
+  kinematic body, so that is no guess. Tests (`tests/character_lift.rs`):
+  `a_lift_keeps_its_passenger_on_its_deck`,
+  `a_sliding_platform_keeps_its_passenger_where_it_stood` (both fail without it, by those
+  figures), each for a body moved by target, by velocity and by hand.
 - **A control hint's arrows draw in the browser.** The bundled font (`bundled-font`, Noto Sans)
   has no arrows: "↑ ↓ ← →" — what a menu's hint line is made of — drew as four empty boxes in a
   web build, and correctly on every desktop, where the machine's own font has them (Kazma,

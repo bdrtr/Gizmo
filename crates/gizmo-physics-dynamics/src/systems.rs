@@ -228,14 +228,17 @@ pub fn character_controller_system(world: &World, dt: f32) {
         return;
     }
 
-    let all_colliders = gather_colliders(world);
+    let mut all_colliders = gather_colliders(world);
+    // The kinematic bodies where the rigid step that follows will have put them, and how they get
+    // there: what a character stands on and is pushed by is where it will be, not where it was.
+    let moves = foresee_kinematic_moves(world, &mut all_colliders, dt);
     // Every collider's world box once for the step, not once per character.
     let boxes: Vec<gizmo_math::Aabb> = all_colliders
         .iter()
         .map(|(_, t, c)| c.compute_aabb(t.position, t.rotation))
         .collect();
-    let carried = platform_carry(world, &all_colliders, &boxes, dt);
-    let shoved = moving_body_shoves(world, &all_colliders, &boxes);
+    let carried = platform_carry(world, &all_colliders, &boxes, &moves, dt);
+    let shoved = moving_body_shoves(world, &all_colliders, &boxes, &moves);
 
     // Yüzme modu için sahnenin PhysicsWorld'ünden fluid-zone batık sorgusu (yoksa hiç su → kara).
     // Copy olmayan bir referans; aşağıdaki unsafe component query'siyle çakışmaz (resource ayrı
@@ -425,22 +428,28 @@ fn moving_body_shoves(
     world: &World,
     colliders: &[(BodyHandle, Transform, Collider)],
     boxes: &[gizmo_math::Aabb],
+    moves: &Moves,
 ) -> Vec<(u32, gizmo_math::Vec3, Vec<(usize, Press)>)> {
     use gizmo_math::Vec3;
     let velocities = world.query::<&Velocity>();
     let walkers = world.query::<&CharacterController>();
     // The bodies in motion that are not characters: usually none, and then there is nothing to do.
+    // A kinematic body is in motion if it moves this step (`moves`), whatever its `Velocity` — the
+    // last step's — says.
     let movers: Vec<usize> = colliders
         .iter()
         .enumerate()
-        .filter(|(_, (handle, _, c))| {
+        .filter(|(i, (handle, _, c))| {
             !c.is_trigger
-                && velocities.entity(handle.id()).is_some_and(|e| {
-                    walkers.get(e).is_none()
-                        && velocities
-                            .get(e)
-                            .is_some_and(|v| v.linear.length_squared() > 1.0e-8)
-                })
+                && match moves.get(*i).copied().flatten() {
+                    Some((linear, _)) => linear.length_squared() > 1.0e-8,
+                    None => velocities.entity(handle.id()).is_some_and(|e| {
+                        walkers.get(e).is_none()
+                            && velocities
+                                .get(e)
+                                .is_some_and(|v| v.linear.length_squared() > 1.0e-8)
+                    }),
+                }
         })
         .map(|(i, _)| i)
         .collect();
@@ -529,6 +538,83 @@ fn moving_body_shoves(
     out
 }
 
+/// A kinematic body's motion over the step about to run — linear, and angular about its
+/// `Transform`'s position — for each of `colliders`, `None` where it is not known ahead (a dynamic
+/// body, static scenery, another character).
+type Moves = Vec<Option<(gizmo_math::Vec3, gizmo_math::Vec3)>>;
+
+/// Puts every kinematic body in `colliders` where the rigid step that follows this one will have
+/// it, and returns how each gets there.
+///
+/// **The character step runs before the rigid step, and saw each body where the last rigid step
+/// left it.** A kinematic body moves *in* the rigid step — to its
+/// [`KinematicTarget`](gizmo_physics_rigid::components::KinematicTarget), or by its `Velocity` —
+/// so a lift on its way up had not moved when its passenger was set down on it, and moved
+/// afterwards: the passenger stood a step of the lift's travel inside the deck going up and the
+/// same above it going down (4.2 cm at 2.5 m/s and 60 Hz; `kazma`'s lift, 2026-12-23). Sideways
+/// the carry read the body's `Velocity` — the *last* step's — so a passenger was left a step
+/// behind when a platform set off and slid a step forward when it stopped.
+///
+/// Where a kinematic body will be is no guess: nothing stops one. So the scene the characters
+/// are stepped against has
+///
+/// - a body with a target **at its target**, moving at the velocity that takes it there;
+/// - a body the rigid step integrates **a step of its `Velocity` on**;
+/// - a body moved outside the step (its `Transform` written by the game, an animation) **where
+///   it was put**, moving at the velocity of that move — it is already there, and its `Velocity`
+///   is still the last move's.
+///
+/// A kinematic body that is itself a character is left to its controller. Without a
+/// [`PhysicsWorld`](gizmo_physics_rigid::world::PhysicsWorld) (a scene stepped by hand, as this
+/// module's tests are) nothing is known about the last step and only targets are foreseen.
+fn foresee_kinematic_moves(
+    world: &World,
+    colliders: &mut [(BodyHandle, Transform, Collider)],
+    dt: f32,
+) -> Moves {
+    use gizmo_math::{Quat, Vec3};
+    use gizmo_physics_rigid::components::KinematicTarget;
+    let bodies = world.query::<&RigidBody>();
+    let targets = world.query::<&KinematicTarget>();
+    let velocities = world.query::<&Velocity>();
+    let characters = world.query::<&CharacterController>();
+    let physics = world.get_resource::<gizmo_physics_rigid::world::PhysicsWorld>();
+    colliders
+        .iter_mut()
+        .map(|(handle, transform, _)| {
+            let entity = bodies.entity(handle.id())?;
+            let body = bodies.get(entity)?;
+            if !body.is_kinematic() || characters.get(entity).is_some() {
+                return None;
+            }
+            if let Some(target) = targets.get(entity) {
+                let motion =
+                    target.velocity_from(transform.position, transform.rotation, Vec3::ZERO, dt);
+                transform.position = target.position;
+                transform.rotation = target.rotation;
+                return Some(motion);
+            }
+            let last = physics
+                .as_ref()
+                .and_then(|p| p.last_pose(entity.id(), entity.generation()))?;
+            if last.position != transform.position || last.rotation != transform.rotation {
+                // Moved outside the step: already where it is going.
+                let here = KinematicTarget::new(transform.position, transform.rotation);
+                return Some(here.velocity_from(last.position, last.rotation, Vec3::ZERO, dt));
+            }
+            if body.pose_driven {
+                // It was being moved from outside and no longer is: the rigid step stops it.
+                return Some((Vec3::ZERO, Vec3::ZERO));
+            }
+            let velocity = velocities.get(entity)?;
+            transform.position += velocity.linear * dt;
+            transform.rotation =
+                (Quat::from_scaled_axis(velocity.angular * dt) * transform.rotation).normalize();
+            Some((velocity.linear, velocity.angular))
+        })
+        .collect()
+}
+
 /// How far each grounded character's floor carries it this step: `(character id, offset)`.
 ///
 /// **A moving platform used to slide out from under the character standing on it.** The
@@ -544,6 +630,10 @@ fn moving_body_shoves(
 /// set its `Velocity` to match (a kinematic body does). Run before the step, which then snaps the
 /// feet to the floor where it now is.
 ///
+/// A kinematic body's motion is the one it makes in *this* step (`moves`, from
+/// [`foresee_kinematic_moves`]) rather than its `Velocity`, which is the last step's: the
+/// passenger sets off with the platform and stops with it.
+///
 /// Only a collider whose box (`boxes[i]`, `colliders[i]`'s) holds the short ray under the feet is
 /// cast against, and the ray goes no further than the grounded threshold. It was cast, unbounded,
 /// against every collider in the world — each terrain tile walked cell by cell to its far side —
@@ -552,6 +642,7 @@ fn platform_carry(
     world: &World,
     colliders: &[(BodyHandle, Transform, Collider)],
     boxes: &[gizmo_math::Aabb],
+    moves: &Moves,
     dt: f32,
 ) -> Vec<(u32, gizmo_math::Vec3)> {
     use gizmo_math::Vec3;
@@ -571,28 +662,30 @@ fn platform_carry(
             min: (feet - Vec3::Y * reach).into(),
             max: feet.into(),
         };
-        let mut floor: Option<(f32, BodyHandle, Vec3)> = None;
-        for ((handle, t, c), aabb) in colliders.iter().zip(boxes) {
+        let mut floor: Option<(f32, usize, Vec3)> = None;
+        for (i, ((handle, t, c), aabb)) in colliders.iter().zip(boxes).enumerate() {
             if handle.id() == entity.id() || c.is_trigger || !segment.intersects(*aabb) {
                 continue;
             }
             if let Some((d, _)) = Raycast::ray_shape_within(&ray, &c.shape, t, reach) {
                 if floor.is_none_or(|(best, ..)| d < best) {
-                    floor = Some((d, *handle, t.position));
+                    floor = Some((d, i, t.position));
                 }
             }
         }
-        let Some((d, handle, centre)) = floor else {
+        let Some((d, floor, centre)) = floor else {
             continue;
         };
-        let Some(v) = velocities
-            .entity(handle.id())
-            .and_then(|e| velocities.get(e))
-        else {
+        let Some((linear, angular)) = moves.get(floor).copied().flatten().or_else(|| {
+            velocities
+                .entity(colliders[floor].0.id())
+                .and_then(|e| velocities.get(e))
+                .map(|v| (v.linear, v.angular))
+        }) else {
             continue;
         };
         let contact = feet - Vec3::Y * d;
-        let at_contact = v.linear + v.angular.cross(contact - centre);
+        let at_contact = linear + angular.cross(contact - centre);
         if at_contact != Vec3::ZERO {
             out.push((entity.id(), at_contact * dt));
         }
