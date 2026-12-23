@@ -4,6 +4,79 @@ use crate::sprite::SpriteImageId;
 
 use super::sprite::{Sprite, SpriteSpace};
 
+/// How a tile sits in its cell: mirrored, turned by quarter turns, nudged — set per tile with
+/// [`Tilemap::set_transform`].
+///
+/// The tile is mirrored first, then turned **clockwise as seen**, about the centre of its cell
+/// (so a square tile still fills the cell; a tile that is not square keeps its own shape, turned),
+/// then moved by [`offset`](Self::offset).
+///
+/// Every tile used to be drawn upright where its cell is. One grass tile repeated is a visible
+/// stripe, which a tile-based game breaks by mirroring and turning it at random — or by drawing
+/// four copies of every tile into the tileset; a corner piece needed its three turns drawn too;
+/// and a block about to fall could be tinted but not shaken (`kazma`'s sand).
+#[derive(Debug, Clone, Copy, PartialEq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct TileTransform {
+    /// Mirror the tile left-to-right.
+    pub flip_x: bool,
+    /// Mirror the tile top-to-bottom.
+    pub flip_y: bool,
+    /// Quarter turns clockwise, after the mirroring; taken modulo 4.
+    pub quarter_turns: u8,
+    /// Moves the tile from its cell, in the map's local plane (world units, Y up). The draw path
+    /// culls by cell, with a margin of one tile: keep an offset within a tile's size.
+    pub offset: Vec2,
+}
+
+impl TileTransform {
+    /// Upright, unmirrored, in its cell — every tile's unless told otherwise.
+    pub const IDENTITY: Self = Self {
+        flip_x: false,
+        flip_y: false,
+        quarter_turns: 0,
+        offset: Vec2::ZERO,
+    };
+
+    /// Mirrored.
+    #[must_use]
+    pub fn flipped(flip_x: bool, flip_y: bool) -> Self {
+        Self {
+            flip_x,
+            flip_y,
+            ..Self::IDENTITY
+        }
+    }
+
+    /// Turned by this many quarter turns clockwise.
+    #[must_use]
+    pub fn turned(quarter_turns: u8) -> Self {
+        Self {
+            quarter_turns,
+            ..Self::IDENTITY
+        }
+    }
+
+    /// The same, moved by `offset`.
+    #[must_use]
+    pub fn with_offset(mut self, offset: Vec2) -> Self {
+        self.offset = offset;
+        self
+    }
+
+    /// One of the eight ways a square tile can sit — the four turns, mirrored or not — picked by
+    /// `n` (modulo 8): what a game feeds a hash of the cell to break up a repeated tile.
+    #[must_use]
+    pub fn variant(n: u32) -> Self {
+        Self {
+            flip_x: n & 4 != 0,
+            flip_y: false,
+            quarter_turns: (n & 3) as u8,
+            offset: Vec2::ZERO,
+        }
+    }
+}
+
 /// A grid of tiles cut from one tileset image, drawn on the entity's plane — a level's ground,
 /// walls and platforms as one component instead of one entity per tile.
 ///
@@ -46,12 +119,26 @@ pub struct Tilemap {
     /// Per-tile tints, row-major — EMPTY until the first [`set_tint`](Self::set_tint), so a map
     /// that never tints a tile carries nothing for it.
     tints: Vec<Vec4>,
+    /// Per-tile [`TileTransform`]s, row-major — empty until the first
+    /// [`set_transform`](Self::set_transform), as the tints are.
+    #[serde(default)]
+    transforms: Vec<TileTransform>,
+    /// The part of the tileset image the tileset is, as `(u0, v0, u1, v1)`: the whole image unless
+    /// the tileset was packed into an atlas with other images — then
+    /// [`SpriteRegion::uv_rect`](crate::sprite::SpriteRegion::uv_rect). `tileset_columns ×
+    /// tileset_rows` cut this rectangle.
+    #[serde(default = "whole_image")]
+    pub tileset_region: [f32; 4],
     /// [`tileset`](Self::tileset)'s name, as [`Sprite::image_name`](crate::components::Sprite::image_name)
     /// is a sprite's.
     pub tileset_name: Option<crate::sprite::ImageName>,
     /// Its tiles lit by the scene's lights, as a [`Sprite::lit`](crate::components::Sprite::lit) one is.
     #[serde(default)]
     pub lit: bool,
+}
+
+fn whole_image() -> [f32; 4] {
+    [0.0, 0.0, 1.0, 1.0]
 }
 
 impl Tilemap {
@@ -80,6 +167,8 @@ impl Tilemap {
             height,
             tiles: vec![Self::EMPTY; len],
             tints: Vec::new(),
+            transforms: Vec::new(),
+            tileset_region: whole_image(),
             tileset_name: None,
             lit: false,
         }
@@ -123,6 +212,13 @@ impl Tilemap {
             }
         }
         map
+    }
+
+    /// The tileset is only this part of its image — see [`tileset_region`](Self::tileset_region).
+    #[must_use]
+    pub fn with_tileset_region(mut self, region: [f32; 4]) -> Self {
+        self.tileset_region = region;
+        self
     }
 
     /// Replaces the tint.
@@ -206,6 +302,40 @@ impl Tilemap {
     /// Every tile back to white, and the per-tile tints dropped.
     pub fn clear_tints(&mut self) {
         self.tints = Vec::new();
+    }
+
+    /// Mirrors, turns or nudges the tile at `(x, y)` — see [`TileTransform`]. Returns `false`
+    /// outside the map. Like a tint, it stays with the cell when its tile changes.
+    pub fn set_transform(&mut self, x: u32, y: u32, transform: TileTransform) -> bool {
+        let Some(i) = self.index(x, y) else {
+            return false;
+        };
+        let transform = TileTransform {
+            quarter_turns: transform.quarter_turns % 4,
+            ..transform
+        };
+        if self.transforms.is_empty() {
+            if transform == TileTransform::IDENTITY {
+                return true;
+            }
+            self.transforms = vec![TileTransform::IDENTITY; self.tiles.len()];
+        }
+        self.transforms[i] = transform;
+        true
+    }
+
+    /// How the tile at `(x, y)` sits — [`TileTransform::IDENTITY`] unless
+    /// [`set_transform`](Self::set_transform) said otherwise, or outside the map.
+    #[must_use]
+    pub fn transform(&self, x: u32, y: u32) -> TileTransform {
+        self.index(x, y)
+            .and_then(|i| self.transforms.get(i).copied())
+            .unwrap_or(TileTransform::IDENTITY)
+    }
+
+    /// Every tile upright in its cell again, and the per-tile transforms dropped.
+    pub fn clear_transforms(&mut self) {
+        self.transforms = Vec::new();
     }
 
     /// Sets every cell of the rectangle starting at `(x, y)`, `w × h` tiles, clipped to the map.
@@ -343,14 +473,28 @@ impl Tilemap {
             .filter(move |&(_, _, t)| t < sheet)
             .map(move |(x, y, t)| {
                 let mut s = base.clone();
-                s.set_frame(t, self.tileset_columns, self.tileset_rows);
+                s.set_frame_in(
+                    self.tileset_region,
+                    t,
+                    self.tileset_columns,
+                    self.tileset_rows,
+                );
                 if !self.tints.is_empty() {
                     s.color *= self.tint(x, y);
                 }
-                (
-                    Vec2::new(x as f32 * self.tile_size.x, -(y as f32) * self.tile_size.y),
-                    s,
-                )
+                let corner = Vec2::new(x as f32 * self.tile_size.x, -(y as f32) * self.tile_size.y);
+                let pose = self.transform(x, y);
+                if pose == TileTransform::IDENTITY {
+                    return (corner, s);
+                }
+                // Mirrored in its quad, then turned about the middle of the cell: the quad is
+                // hung by its centre there, so a square tile turned still covers the cell.
+                s.flip_x = pose.flip_x;
+                s.flip_y = pose.flip_y;
+                s.anchor = Vec2::splat(0.5);
+                s.rotation = f32::from(pose.quarter_turns % 4) * std::f32::consts::FRAC_PI_2;
+                let centre = corner + self.tile_size * Vec2::new(0.5, -0.5);
+                (centre + pose.offset, s)
             })
     }
 }
@@ -409,6 +553,62 @@ mod tests {
         );
         m.clear_tints();
         assert!(m.tints.is_empty() && m.tint(1, 0) == Vec4::ONE);
+    }
+
+    /// A transform is the cell's: default tiles are drawn exactly as before (hung by the top-left
+    /// corner), a transformed one is hung by its centre in the middle of its cell, mirrored and
+    /// turned; a map that never sets one allocates nothing.
+    #[test]
+    fn a_tile_transform_mirrors_turns_and_moves_that_tile_only() {
+        let mut m = Tilemap::new(SpriteImageId(0), 2, 1, 3, 2, Vec2::new(2.0, 2.0));
+        m.fill(0, 0, 3, 2, Some(1));
+        assert!(m.set_transform(1, 0, TileTransform::IDENTITY) && m.transforms.is_empty());
+        assert!(!m.set_transform(9, 9, TileTransform::turned(1)));
+        let pose = TileTransform {
+            flip_x: true,
+            flip_y: false,
+            quarter_turns: 5,
+            offset: Vec2::new(0.25, 0.0),
+        };
+        assert!(m.set_transform(1, 1, pose));
+        assert_eq!(m.transform(1, 1).quarter_turns, 1, "turns are modulo 4");
+        let at = |x: f32, y: f32| {
+            m.tile_sprites()
+                .find(|(o, _)| *o == Vec2::new(x, y))
+                .map(|(_, s)| s)
+        };
+        // Cell (2, 1), untouched, hangs by its top-left corner at (4, −2) as it always did.
+        let plain = at(4.0, -2.0).expect("an untransformed tile is where it was");
+        assert_eq!(
+            (plain.anchor, plain.rotation, plain.flip_x),
+            (Vec2::ZERO, 0.0, false)
+        );
+        // Cell (1, 1) spans x 2..4, y −2..−4: its middle is (3, −3), plus the offset.
+        let turned = at(3.25, -3.0).expect("the transformed tile hangs by the cell's middle");
+        assert_eq!(turned.anchor, Vec2::splat(0.5));
+        assert!((turned.rotation - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
+        assert!(turned.flip_x && !turned.flip_y);
+        assert_eq!(
+            turned.uv_rect, plain.uv_rect,
+            "the same tile of the tileset"
+        );
+        m.set(1, 1, Some(0));
+        assert_eq!(m.transform(1, 1).quarter_turns, 1, "it stays with the cell");
+        m.clear_transforms();
+        assert!(m.transforms.is_empty() && m.transform(1, 1) == TileTransform::IDENTITY);
+        // The eight variants are eight different ways to sit.
+        let all: Vec<TileTransform> = (0..8).map(TileTransform::variant).collect();
+        assert!((0..8).all(|i| (0..i).all(|j| all[i] != all[j])));
+    }
+
+    /// A tileset packed into an atlas: its cells are cut from its region of the image.
+    #[test]
+    fn a_tileset_in_an_atlas_region_is_cut_from_the_region() {
+        let mut m = Tilemap::new(SpriteImageId(0), 2, 2, 1, 1, Vec2::ONE)
+            .with_tileset_region([0.0, 0.5, 0.5, 1.0]);
+        m.set(0, 0, Some(3));
+        let (_, tile) = m.tile_sprites().next().unwrap();
+        assert_eq!(tile.uv_rect, [0.25, 0.75, 0.5, 1.0]);
     }
 
     fn map() -> Tilemap {

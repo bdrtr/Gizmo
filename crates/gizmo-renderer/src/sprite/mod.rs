@@ -1816,6 +1816,43 @@ mod tests {
         assert!(inst.corners[0][1] > inst.corners[2][1]);
     }
 
+    /// **A tile mirrored and turned still covers its own cell**, whichever of the eight ways it
+    /// sits, and one quarter turn clockwise takes the image's top-left corner to the cell's
+    /// top-right. (Turned about its top-left corner, where an upright tile hangs, it would land in
+    /// the neighbouring cell.)
+    #[test]
+    fn a_turned_tile_covers_its_cell() {
+        use crate::components::{TileTransform, Tilemap};
+        let mut map = Tilemap::new(SpriteImageId(0), 1, 1, 2, 2, Vec2::new(2.0, 2.0));
+        map.set(1, 1, Some(0));
+        // Cell (1, 1) of 2 × 2 tiles: x 2..4, y −4..−2 in the map's plane.
+        let corners_of = |map: &Tilemap| {
+            let (offset, tile) = map.tile_sprites().next().unwrap();
+            let model = Mat4::from_translation(offset.extend(0.0));
+            let (inst, _) = place(&tile, model, Mat4::IDENTITY, SCREEN).unwrap();
+            inst.corners.map(|c| Vec2::new(c[0], c[1]))
+        };
+        for n in 0..8 {
+            map.set_transform(1, 1, TileTransform::variant(n));
+            let c = corners_of(&map);
+            let lo = c.iter().fold(Vec2::splat(f32::MAX), |a, b| a.min(*b));
+            let hi = c.iter().fold(Vec2::splat(f32::MIN), |a, b| a.max(*b));
+            assert!(
+                (lo - Vec2::new(2.0, -4.0)).length() < 1e-4
+                    && (hi - Vec2::new(4.0, -2.0)).length() < 1e-4,
+                "variant {n} left its cell: {lo:?}..{hi:?}"
+            );
+        }
+        map.set_transform(1, 1, TileTransform::turned(1));
+        let c = corners_of(&map);
+        assert!(
+            (c[0] - Vec2::new(4.0, -2.0)).length() < 1e-4,
+            "top-left went to {:?}",
+            c[0]
+        );
+        assert!((c[1] - Vec2::new(4.0, -4.0)).length() < 1e-4, "{:?}", c[1]);
+    }
+
     /// `rotation` is CSS's `rotate` about the anchor: a 40 × 4 line anchored at its left middle and
     /// turned a quarter points DOWN the screen (clockwise as seen), its start still at the anchor; a world
     /// sprite turns the same way as seen from in front, in its own plane.

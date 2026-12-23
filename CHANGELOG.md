@@ -50,6 +50,26 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A tile is mirrored, turned and nudged in its cell: `Tilemap::set_transform`, `TileTransform`.**
+  Every tile was drawn upright where its cell is. One grass tile repeated is a visible stripe, a
+  corner piece needed its three turns drawn into the tileset, and a block about to fall could be
+  tinted but not shaken (Kazma, 2026-12-22: "no flip, turn or offset per tile"). A tile now
+  carries a `TileTransform` — `flip_x`, `flip_y`, `quarter_turns` clockwise, an `offset` in the
+  map's plane — kept with its cell like a tint and allocated on first use; `TileTransform::variant(n)`
+  is one of the eight ways a square tile sits, for a hash of the cell. A transformed tile is hung
+  by its centre in the middle of its cell, so a turn keeps it there; untouched tiles are queued
+  exactly as before. Tests: `a_tile_transform_mirrors_turns_and_moves_that_tile_only`,
+  `a_turned_tile_covers_its_cell` (fails when the tile is turned about the corner it hung by).
+- **A sheet packed into an atlas animates: `SpriteAnimation::within`, `Sprite::set_frame_in`,
+  `Tilemap::tileset_region`.** The frame arithmetic took the whole image for the sheet, so a walk
+  cycle packed beside other images showed slices of the atlas, and an animated sheet — or a
+  tileset — had to stay an image of its own: one more texture and one more draw call per kind
+  (Kazma, 2026-12-22, read from the code; 2026-12-24 its rock, bat and mole share one atlas).
+  `within(region)` takes the part of the image the sheet is, as `SpriteRegion::uv_rect` gives
+  it; `set_frame_in` / `with_frame_in` and `sheet_frame_in` are the same for a still frame, and
+  `tileset_region` for a tilemap's tileset. Tests:
+  `an_animation_inside_an_atlas_region_stays_inside_it` (fails without it: frame 0 is the
+  image's left quarter), `a_tileset_in_an_atlas_region_is_cut_from_the_region`.
 - **A widget of the game's own keeps ←/→: `gizmo::ui::SidewaysKeys`.** `UiNavigation::sideways`
   is "this frame's left/right steps for the focused element", and on any element but a `Slider`
   or a `Dropdown` — spared by name — the press that gave the step also moved the focus to the

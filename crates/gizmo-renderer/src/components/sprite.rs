@@ -181,6 +181,14 @@ impl Sprite {
         self
     }
 
+    /// [`with_frame`](Self::with_frame) for a sheet that is only a part of the image — see
+    /// [`set_frame_in`](Self::set_frame_in).
+    #[must_use]
+    pub fn with_frame_in(mut self, region: [f32; 4], index: u32, columns: u32, rows: u32) -> Self {
+        self.set_frame_in(region, index, columns, rows);
+        self
+    }
+
     /// Changes the frame in place — what an animation system calls every tick. See
     /// [`with_frame`](Self::with_frame).
     pub fn set_frame(&mut self, index: u32, columns: u32, rows: u32) {
@@ -188,6 +196,25 @@ impl Sprite {
             self.uv_rect = rect;
         }
     }
+
+    /// [`set_frame`](Self::set_frame) for a sheet that is only a **part** of the image — a sheet
+    /// packed into an atlas with other images ([`SpriteRegion::uv_rect`](crate::sprite::SpriteRegion::uv_rect)),
+    /// or one strip of a larger sheet. The cells are cut from `region`, not from the whole image.
+    pub fn set_frame_in(&mut self, region: [f32; 4], index: u32, columns: u32, rows: u32) {
+        if let Some(rect) = sheet_frame_in(region, index, columns, rows) {
+            self.uv_rect = rect;
+        }
+    }
+}
+
+/// Cell `index` of a `columns × rows` grid laid over `region` of an image (`(u0, v0, u1, v1)`), as
+/// a UV rectangle of the image. `None` for an empty grid. The whole image is `[0, 0, 1, 1]`.
+#[must_use]
+pub fn sheet_frame_in(region: [f32; 4], index: u32, columns: u32, rows: u32) -> Option<[f32; 4]> {
+    let [u0, v0, u1, v1] = region;
+    let (w, h) = (u1 - u0, v1 - v0);
+    sheet_frame(index, columns, rows)
+        .map(|[a, b, c, d]| [u0 + a * w, v0 + b * h, u0 + c * w, v0 + d * h])
 }
 
 /// Cell `index` of a `columns × rows` grid, as a UV rectangle. `None` for an empty grid.
@@ -237,6 +264,14 @@ pub struct SpriteAnimation {
     /// Seconds into the run. Kept below one loop's length while looping, so a long-running
     /// animation does not lose precision.
     elapsed: f32,
+    /// The part of the image the sheet is, as `(u0, v0, u1, v1)` — the whole image unless
+    /// [`within`](Self::within) said otherwise.
+    #[serde(default = "whole_image")]
+    region: [f32; 4],
+}
+
+fn whole_image() -> [f32; 4] {
+    [0.0, 0.0, 1.0, 1.0]
 }
 
 impl SpriteAnimation {
@@ -252,7 +287,33 @@ impl SpriteAnimation {
             looping: true,
             playing: true,
             elapsed: 0.0,
+            region: whole_image(),
         }
+    }
+
+    /// The sheet is only this part of the image — `(u0, v0, u1, v1)`, as
+    /// [`SpriteRegion::uv_rect`](crate::sprite::SpriteRegion::uv_rect) gives it for a sheet packed
+    /// into an atlas — and `columns × rows` cut **it**, not the image.
+    ///
+    /// The frame arithmetic took the whole image for the sheet, so a walk cycle packed into an atlas
+    /// beside the tiles and the HUD showed slices of the atlas: an animated sheet had to stay an
+    /// image of its own, one more texture and one more draw call per character kind.
+    #[must_use]
+    pub fn within(mut self, region: [f32; 4]) -> Self {
+        self.region = region;
+        self
+    }
+
+    /// The part of the image the sheet is — see [`within`](Self::within).
+    #[must_use]
+    pub fn region(&self) -> [f32; 4] {
+        self.region
+    }
+
+    /// The UV rectangle of the frame showing now, or `None` for a sheet with no cells.
+    #[must_use]
+    pub fn frame_rect(&self) -> Option<[f32; 4]> {
+        sheet_frame_in(self.region, self.frame(), self.columns, self.rows)
     }
 
     /// Plays once and stops on the last frame — see [`finished`](Self::finished).
@@ -357,7 +418,7 @@ pub fn sprite_animation_system(world: &mut gizmo_core::World, dt: f32) {
         .iter_mut()
         .filter_map(|(entity, mut anim)| {
             anim.advance(dt);
-            sheet_frame(anim.frame(), anim.columns, anim.rows).map(|rect| (entity, rect))
+            anim.frame_rect().map(|rect| (entity, rect))
         })
         .collect();
     let mut sprites = world.query_mut::<&mut Sprite>();
@@ -406,6 +467,41 @@ pub(crate) fn unresolved_image() -> SpriteImageId {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// **A sheet that is a part of its image animates inside that part.** A 4 × 1 walk strip
+    /// packed into the right half of an atlas's lower half: frame 2 is the third quarter of THAT
+    /// rectangle. The arithmetic used to cut the whole image, and showed a slice of the atlas.
+    #[test]
+    fn an_animation_inside_an_atlas_region_stays_inside_it() {
+        let region = [0.5, 0.5, 1.0, 1.0];
+        let mut world = gizmo_core::World::new();
+        let id = world.spawn_bundle((
+            Sprite::world(SpriteImageId(0), Vec2::ONE),
+            SpriteAnimation::new(4, 1, 0, 3, 10.0).within(region),
+        ));
+        let rect = |w: &gizmo_core::World| w.query::<&Sprite>().get(id).unwrap().uv_rect;
+        sprite_animation_system(&mut world, 0.0);
+        assert_eq!(rect(&world), [0.5, 0.5, 0.625, 1.0], "frame 0");
+        sprite_animation_system(&mut world, 0.25);
+        assert_eq!(rect(&world), [0.75, 0.5, 0.875, 1.0], "frame 2");
+        for _ in 0..40 {
+            sprite_animation_system(&mut world, 0.07);
+            let [u0, v0, u1, v1] = rect(&world);
+            assert!(
+                u0 >= 0.5 && u1 <= 1.0 && v0 >= 0.5 && v1 <= 1.0,
+                "a frame left the region: {:?}",
+                rect(&world)
+            );
+        }
+        // Without a region the sheet is the image, as before.
+        assert_eq!(
+            SpriteAnimation::new(4, 2, 5, 5, 1.0).frame_rect(),
+            Some([0.25, 0.5, 0.5, 1.0])
+        );
+        let mut still = Sprite::world(SpriteImageId(0), Vec2::ONE);
+        still.set_frame_in(region, 1, 2, 2);
+        assert_eq!(still.uv_rect, [0.75, 0.5, 1.0, 0.75]);
+    }
 
     #[test]
     fn frames_count_left_to_right_then_down_and_wrap() {
