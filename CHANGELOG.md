@@ -50,6 +50,17 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A character climbs: `CharacterController::climbing`.** While the game sets it — it knows where
+  its ladders are — the land step applies no gravity and `target_velocity.y` is the climbing speed,
+  up or down, with X and Z the walk they always are; at a zero `y` the character hangs where it
+  is. It stands on the ground it climbs down to, a jump can fire from anywhere on the climb
+  (cleared in the step that asks for it: a climber's vertical speed is the one asked for), and
+  letting go leaves the usual coyote grace. On land `target_velocity.y` did nothing, so a ladder
+  was the game rewriting the character around the step — `gravity` zeroed and put back, `Velocity`
+  written by hand each step, the coyote timer refilled so that the jump off still fired. Found
+  writing Kazma (2026-12-23). Tests: `a_climbing_character_moves_at_the_speed_asked_and_hangs`,
+  `a_climber_jumps_off` (fails without the grace the climb keeps: the jump asked for after a
+  second on the ladder never fires).
 - **A bad network between a client and its server, on purpose: `client_server::link::ConditionedLink`.**
   A UDP relay that delays, jitters, loses and duplicates what crosses it (`NetworkConditions`:
   seconds one way, a share lost), for the authoritative half of `gizmo-net` — the rollback half had

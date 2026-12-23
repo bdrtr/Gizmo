@@ -23,10 +23,11 @@ use serde::{Deserialize, Serialize};
 /// ray from its eyes): `QueryFilter::excluding` its handle, or put characters on a layer and mask
 /// it off.
 ///
-/// Six fields are `#[serde(skip)]` (`is_grounded`, `coyote_timer`, `jump_buffer_timer`,
-/// `drop_through_timer`, `is_submerged`, `triggers`), so a scene reload restores a character
-/// with no coyote grace, no buffered jump or drop, neither grounded nor submerged and inside no
-/// trigger until its first step re-derives them; the tuning fields round-trip intact.
+/// Eight fields are `#[serde(skip)]` (`is_grounded`, `coyote_timer`, `jump_buffer_timer`,
+/// `drop_through_timer`, `climbing`, `crushed`, `is_submerged`, `triggers`), so a scene reload
+/// restores a character with no coyote grace, no buffered jump or drop, not climbing, neither
+/// grounded nor submerged, caught in nothing and inside no trigger until its first step
+/// re-derives them; the tuning fields round-trip intact.
 ///
 /// **One-way platforms** ([`Collider::one_way`](crate::Collider::one_way)) are honoured: the
 /// character jumps up through one, walks through its sides, and lands on its top — but only
@@ -106,7 +107,8 @@ pub struct CharacterController {
     /// On land only X and Z are honoured; vertical motion comes from `gravity` and
     /// `jump_speed`, so a non-zero `y` will not lift the character — though it does still
     /// count toward the vector's length, which the on-ground slope projection preserves, and
-    /// so inflates the resulting horizontal speed. While submerged all three components are
+    /// so inflates the resulting horizontal speed. While [`climbing`](Self::climbing) `y` is the
+    /// climbing speed, and counts toward nothing else. While submerged all three components are
     /// used, which is what lets a swimmer aim up and down. It is a velocity, not a per-step
     /// displacement — the step applies `dt` itself — and it persists until overwritten, so it
     /// must be set back to `Vec3::ZERO` to stop.
@@ -156,6 +158,25 @@ pub struct CharacterController {
     /// rate. Solid colliders are unaffected. `#[serde(skip)]`.
     #[serde(skip)]
     pub drop_through_timer: f32,
+
+    /// Whether the character is **climbing** this step: holding on to a ladder, a vine, a rope,
+    /// a wall with handholds. An **input**, like `target_velocity` — the game knows where its
+    /// ladders are and writes it; the step never changes it. `#[serde(skip)]`.
+    ///
+    /// While it is set the land step applies no gravity and `target_velocity.y` is the climbing
+    /// speed, up or down; X and Z are the walk they always are, so a climber can shuffle
+    /// sideways, and with a zero `y` the character hangs where it is. Walls and ceilings stop it
+    /// as they stop a jump, and going down it stands on the ground it reaches (`is_grounded`
+    /// says so, as ever). A jump can fire from anywhere on the climb, and letting go leaves the
+    /// usual coyote grace — **but a jump fired while this is still set is overwritten by the next
+    /// step's climbing speed**: to jump off, clear it in the step that asks for the jump.
+    /// Swimming takes precedence, as it does over walking.
+    ///
+    /// Without it `target_velocity.y` does nothing on land, and a ladder was the game rewriting
+    /// the character around the step: `gravity` zeroed and put back, `Velocity` written by hand
+    /// every step, the coyote timer refilled so that the jump off still fired (Kazma).
+    #[serde(skip)]
+    pub climbing: bool,
 
     // ── Su / yüzme ──────────────────────────────────────────
     /// Net upward lift acceleration while submerged (m/s²). 0 = neutral buoyancy, >0 rises to the
@@ -226,6 +247,7 @@ impl Default for CharacterController {
             jump_buffer_time: 0.1,
             jump_buffer_timer: 0.0,
             drop_through_timer: 0.0,
+            climbing: false,
             buoyancy: 2.0,
             water_drag: 2.0,
             swim_acceleration: 8.0,

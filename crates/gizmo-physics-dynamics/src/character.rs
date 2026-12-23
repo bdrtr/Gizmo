@@ -408,14 +408,23 @@ fn land_step(
         kcc.jump_buffer_timer -= dt;
     }
 
+    // Climbing (a ladder, a vine): the vertical speed is the one asked for, and letting go
+    // leaves the grace a ledge leaves. Below, a climber going down is put on the ground it
+    // reaches like anyone else, and gravity is not applied.
+    if kcc.climbing {
+        kcc.coyote_timer = kcc.coyote_time;
+        vel.linear.y = kcc.target_velocity.y;
+    }
+
     // Snap to ground if close enough
     if kcc.is_grounded && vel.linear.y <= 0.0 {
         transform.position.y -= ground_dist - radius;
         vel.linear.y = 0.0;
     }
 
-    // Process Jump (Buffered and Coyote)
-    if kcc.jump_buffer_timer > 0.0 && kcc.coyote_timer > 0.0 {
+    // Process Jump (Buffered and Coyote). A climber has something to push off from wherever it
+    // is, whatever its coyote time.
+    if kcc.jump_buffer_timer > 0.0 && (kcc.coyote_timer > 0.0 || kcc.climbing) {
         tracing::debug!(
             entity = ?_entity,
             jump_speed = kcc.jump_speed,
@@ -430,7 +439,7 @@ fn land_step(
     }
 
     // 2. Apply Gravity
-    if !kcc.is_grounded {
+    if !kcc.is_grounded && !kcc.climbing {
         vel.linear.y -= kcc.gravity * dt;
     }
 }
@@ -442,7 +451,13 @@ fn horizontal_move(
     mut ground_normal: Vec3,
     _entity: BodyHandle,
 ) -> Vec3 {
-    let mut desired_move = kcc.target_velocity;
+    // A climber's `y` is its climbing speed (`land_step`), not part of its walk.
+    let wanted = if kcc.climbing {
+        Vec3::new(kcc.target_velocity.x, 0.0, kcc.target_velocity.z)
+    } else {
+        kcc.target_velocity
+    };
+    let mut desired_move = wanted;
 
     if kcc.is_grounded {
         if ground_normal.length_squared() < 1e-6 {
@@ -454,7 +469,7 @@ fn horizontal_move(
         if slope_angle <= kcc.max_slope_angle {
             desired_move = desired_move - ground_normal * desired_move.dot(ground_normal);
             if desired_move.length_squared() > 1e-6 {
-                desired_move = desired_move.normalize() * kcc.target_velocity.length();
+                desired_move = desired_move.normalize() * wanted.length();
             }
         } else {
             // Sliding down steep slope using new slope_slide_speed.
@@ -1685,6 +1700,111 @@ mod tests {
             );
         }
         (transform, kcc)
+    }
+
+    /// The ground alone: `platform_scene` without its platform.
+    fn open_ground() -> Vec<(BodyHandle, Transform, Collider)> {
+        vec![(
+            BodyHandle::from_id(1),
+            Transform::new(Vec3::new(0.0, -0.5, 0.0)),
+            box_collider(50.0, 0.5, 0.5),
+        )]
+    }
+
+    /// **A climbing character goes up and down at the speed asked for and hangs where it is.**
+    /// On land `target_velocity.y` did nothing, so a ladder was the game rewriting the character
+    /// around the step — gravity zeroed, the vertical velocity written by hand (Kazma).
+    /// Discriminating: without `climbing` read by the land step the character never leaves the
+    /// ground (centre y stays 0.9).
+    #[test]
+    fn a_climbing_character_moves_at_the_speed_asked_and_hangs() {
+        // Up at 2 m/s for a second, sideways at 1 m/s all the while; then a second holding still.
+        let (t, kcc) = run_character(&open_ground(), 0.9, 5.0, 2.0, |frame, kcc| {
+            kcc.climbing = true;
+            kcc.target_velocity = if frame < 60 {
+                Vec3::new(1.0, 2.0, 0.0)
+            } else {
+                Vec3::ZERO
+            };
+        });
+        assert!(
+            (t.position.y - 2.9).abs() < 0.05,
+            "a second up at 2 m/s from 0.9, then hanging: centre y = {} (2.9)",
+            t.position.y
+        );
+        // The climb is not part of the walk: a metre sideways, not √5.
+        assert!(
+            (t.position.x - 1.0).abs() < 0.05,
+            "a second sideways at 1 m/s: x = {} (1.0)",
+            t.position.x
+        );
+        assert!(!kcc.is_grounded, "hanging two metres up is not standing");
+
+        // Down again: it stands on the ground it reaches, and stops there.
+        let (t, kcc) = run_character(&open_ground(), 0.9, 5.0, 3.0, |frame, kcc| {
+            kcc.climbing = true;
+            kcc.target_velocity = Vec3::new(0.0, if frame < 60 { 2.0 } else { -2.0 }, 0.0);
+        });
+        assert!(kcc.is_grounded, "climbed down to y = {}", t.position.y);
+        assert!(
+            (t.position.y - 0.9).abs() < 0.02,
+            "back on the ground: centre y = {} (0.9)",
+            t.position.y
+        );
+
+        // Letting go is falling.
+        let (t, kcc) = run_character(&open_ground(), 0.9, 5.0, 3.0, |frame, kcc| {
+            kcc.climbing = frame < 60;
+            kcc.target_velocity = Vec3::new(0.0, if frame < 60 { 2.0 } else { 0.0 }, 0.0);
+        });
+        assert!(kcc.is_grounded && (t.position.y - 0.9).abs() < 0.02);
+    }
+
+    /// **A climber can jump off, however long it has hung there.** The jump needs coyote grace,
+    /// which runs out a tenth of a second after the feet leave the ground: a ladder done by hand
+    /// had to refill the timer itself. Discriminating: without the grace kept by the climb, the
+    /// jump asked for after a second on the ladder never fires and the character just drops.
+    #[test]
+    fn a_climber_jumps_off() {
+        let mut top = f32::MIN;
+        let mut fired_at = None;
+        let colliders = open_ground();
+        let collider = box_collider(0.3, 0.9, 0.3);
+        let mut transform = Transform::new(Vec3::new(0.0, 0.9, 0.0));
+        let mut vel = Velocity::new(Vec3::ZERO);
+        let mut kcc = CharacterController {
+            jump_speed: 6.0,
+            ..Default::default()
+        };
+        let dt = 1.0 / 60.0;
+        for frame in 0..240 {
+            // Up for half a second (1 m), hang for a second, then let go and jump.
+            kcc.climbing = frame < 90;
+            kcc.target_velocity = Vec3::new(0.0, if frame < 30 { 2.0 } else { 0.0 }, 0.0);
+            if frame == 90 {
+                kcc.jump_buffer_timer = 0.1;
+            }
+            update_character(
+                BodyHandle::from_id(0),
+                &mut kcc,
+                &mut transform,
+                &mut vel,
+                &collider,
+                &colliders,
+                None,
+                dt,
+            );
+            if frame >= 90 && fired_at.is_none() && vel.linear.y > 5.0 {
+                fired_at = Some(frame);
+            }
+            top = top.max(transform.position.y);
+        }
+        assert_eq!(fired_at, Some(90), "the jump off the ladder did not fire");
+        // From 1.9 (a metre up the ladder), 6 m/s rises 6² / (2 · 9.81) = 1.83 m.
+        assert!(
+            (top - 3.73).abs() < 0.1,
+            "the jump's top: centre y = {top} (3.73)"
+        );
     }
 
     /// Jump on frame 10 (the character has settled by then).
