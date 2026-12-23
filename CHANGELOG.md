@@ -365,6 +365,18 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A ray that meets a box on an edge reports the face it came through.** `Raycast::ray_box`
+  read the normal back from the hit point — every face it lay within 1e-4 of, summed — so on an
+  edge it was a diagonal: a ray straight down onto the rim of a floor's box came back as a 45°
+  slope. Where a level is several colliders side by side (a tile map in chunks, each its own
+  static body), a character whose step put its centre on a seam asked the ground for its slope,
+  was told 45° by both boxes, and walked that step at 3.54 m/s of 5 (Kazma, 2026-12-23, the
+  first time its ground was more than one collider). The normal is now the face of the slab that
+  set the ray's parameter — the way in, or from inside the way out — and where two tie exactly,
+  the one the ray is more head-on to. Tests:
+  `a_ray_onto_an_edge_reports_the_face_it_came_through`,
+  `a_character_keeps_its_speed_over_the_seam_between_two_floors` (both fail without it: a
+  diagonal normal; the slowest step 3.54).
 - **A body coming down on a character catches it, and so does a floor carrying it up into a
   ceiling.** A moving body that comes into a character pushes it aside, and one that has pushed it
   as far as it will go is named in `CharacterController::crushed`. That was sideways only: a body

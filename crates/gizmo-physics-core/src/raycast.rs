@@ -138,11 +138,24 @@ impl Raycast {
     /// `is_empty`, so a box with `min > max` produces a meaningless answer rather
     /// than `None`.
     pub fn ray_aabb(ray: &Ray, aabb: &Aabb) -> Option<f32> {
+        Self::ray_aabb_face(ray, aabb).map(|(t, _)| t)
+    }
+
+    /// [`ray_aabb`](Self::ray_aabb), with the outward unit normal of the face the ray crosses
+    /// there: the one it comes in through, or — starting inside — the one it leaves by.
+    ///
+    /// **The face is the slab that set the parameter, not whatever faces the hit point lies
+    /// near.** A ray that meets the box on an edge has still come through one face: straight down
+    /// onto the rim of a floor it has come through the top. When two slabs tie exactly (a
+    /// diagonal ray into an edge) the face the ray is more head-on to is the one reported.
+    fn ray_aabb_face(ray: &Ray, aabb: &Aabb) -> Option<(f32, Vec3)> {
         // tmin gerçek giriş (negatif olabilir), tmax çıkış. (Eskiden tmin=0'dan
         // başlıyordu → ışın kutunun İÇİNDE başlarsa t=0 dönüp `origin` yüzey üstünde
         // olmadığından çağıran sahte normal üretiyordu.)
         let mut tmin: f32 = f32::NEG_INFINITY;
         let mut tmax = f32::INFINITY;
+        // The axis of the slab that set each bound, and how head-on the ray is to it.
+        let (mut enter, mut leave) = ((1usize, 0.0f32), (1usize, 0.0f32));
 
         for i in 0..3 {
             let origin = match i {
@@ -180,6 +193,12 @@ impl Raycast {
                     std::mem::swap(&mut t1, &mut t2);
                 }
 
+                if t1 > tmin || (t1 == tmin && dir.abs() > enter.1) {
+                    enter = (i, dir.abs());
+                }
+                if t2 < tmax || (t2 == tmax && dir.abs() > leave.1) {
+                    leave = (i, dir.abs());
+                }
                 tmin = tmin.max(t1);
                 tmax = tmax.min(t2);
 
@@ -193,7 +212,19 @@ impl Raycast {
             return None; // tüm kutu ışının arkasında
         }
         // İçeriden başlama: tmin<0 ise çıkış yüzeyini (tmax) döndür → geçerli yüzey noktası/normal.
-        Some(if tmin < 0.0 { tmax } else { tmin })
+        // The way in faces against the ray, the way out along it.
+        let (t, axis, along) = if tmin < 0.0 {
+            (tmax, leave.0, 1.0)
+        } else {
+            (tmin, enter.0, -1.0)
+        };
+        let mut normal = Vec3::ZERO;
+        normal[axis] = along * ray.direction[axis].signum();
+        // A ray with no direction bounds nothing: there is no face to name.
+        if ray.direction[axis] == 0.0 {
+            normal = Vec3::Y;
+        }
+        Some((t, normal))
     }
 
     /// Test ray against sphere
@@ -245,13 +276,16 @@ impl Raycast {
     /// metres along its **own** local axes, so the full box measures
     /// `2 * half_extents`.
     ///
-    /// Returns the ray parameter and the world-space unit face normal. The normal
-    /// is recovered by testing the local hit point against each face within 1e-4,
-    /// which has two consequences: a hit on an edge or corner reports the
-    /// normalised sum of the faces it matched (a diagonal, not a face normal), and
-    /// if no face matches at all the fallback is `Vec3::Y`. As with
-    /// [`ray_aabb`](Self::ray_aabb), a ray starting inside reports the exit face,
-    /// whose outward normal points along the ray.
+    /// Returns the ray parameter and the world-space unit normal of the face the ray
+    /// crosses there — the face it comes in through, also when it meets the box on
+    /// an edge or a corner. As with [`ray_aabb`](Self::ray_aabb), a ray starting
+    /// inside reports the exit face, whose outward normal points along the ray.
+    ///
+    /// Until 2026-12-23 the normal was read back from the hit point: every face it
+    /// lay within 1e-4 of, summed. On an edge that is a diagonal — a ray straight
+    /// down onto the seam between two flush boxes of a floor reported a 45° slope,
+    /// and a character walking over the seam lost a third of its speed for a step
+    /// (Kazma, whose level is several colliders side by side).
     pub fn ray_box(
         ray: &Ray,
         center: Vec3,
@@ -268,30 +302,8 @@ impl Raycast {
         // Create AABB in local space
         let local_aabb = Aabb::from_center_half_extents(Vec3::ZERO, half_extents);
 
-        if let Some(t) = Self::ray_aabb(&local_ray, &local_aabb) {
-            let local_hit = local_ray.point_at(t);
-
-            // Calculate normal in local space
-            let mut normal = Vec3::ZERO;
-
-            let epsilon = 1e-4;
-            for i in 0..3 {
-                if (local_hit[i] - half_extents[i]).abs() < epsilon {
-                    normal[i] = 1.0;
-                }
-                if (local_hit[i] + half_extents[i]).abs() < epsilon {
-                    normal[i] = -1.0;
-                }
-            }
-            normal = normal.try_normalize().unwrap_or(Vec3::Y);
-
-            // Transform normal back to world space
-            let world_normal = rotation * normal;
-
-            Some((t, world_normal))
-        } else {
-            None
-        }
+        // The face's normal, back in world space.
+        Self::ray_aabb_face(&local_ray, &local_aabb).map(|(t, normal)| (t, rotation * normal))
     }
 
     /// Möller–Trumbore against one triangle, in whatever frame the caller is working in.
@@ -1509,5 +1521,46 @@ mod tests {
                 .is_none(),
             "…and so does the other one, on the barycentrics rather than the epsilon"
         );
+    }
+    /// **A ray that meets a box on an edge has come through one face, and that is the normal.**
+    /// The normal used to be read back from the hit point — every face it lay within 1e-4 of,
+    /// summed — so a ray straight down onto the rim of a floor's box reported a 45° slope: at the
+    /// seam between two flush boxes of a floor, from both of them.
+    /// Discriminating: with the normal read from the hit point each of these is a diagonal.
+    #[test]
+    fn a_ray_onto_an_edge_reports_the_face_it_came_through() {
+        let half = Vec3::new(8.0, 0.5, 0.5);
+        let floor = |x: f32| Vec3::new(x, -0.5, 0.0);
+        // Straight down onto the seam at x = 16 of two boxes, 0..16 and 16..32, from each.
+        for (centre, origin_x) in [(8.0, 16.0), (24.0, 16.0), (8.0, 16.0 - 5.0e-5)] {
+            let ray = Ray::new(Vec3::new(origin_x, 1.0, 0.0), Vec3::NEG_Y);
+            let (t, n) = Raycast::ray_box(&ray, floor(centre), Quat::IDENTITY, half)
+                .expect("the seam is part of both boxes");
+            assert!((t - 1.0).abs() < 1e-5, "t = {t}");
+            assert_eq!(
+                n,
+                Vec3::Y,
+                "down onto the rim at x = {origin_x}: normal {n:?}"
+            );
+        }
+        // Level with the top, into the box's end: the end face.
+        let ray = Ray::new(Vec3::new(-3.0, 0.0, 0.0), Vec3::X);
+        let (_, n) = Raycast::ray_box(&ray, floor(8.0), Quat::IDENTITY, half).unwrap();
+        assert_eq!(n, Vec3::NEG_X);
+        // From inside, out through the top at its rim: the top, along the ray.
+        let ray = Ray::new(Vec3::new(16.0, -0.5, 0.0), Vec3::Y);
+        let (t, n) = Raycast::ray_box(&ray, floor(8.0), Quat::IDENTITY, half).unwrap();
+        assert!((t - 0.5).abs() < 1e-5);
+        assert_eq!(n, Vec3::Y);
+        // Diagonally into the edge itself: the face the ray is more head-on to.
+        let dir = Vec3::new(1.0, -2.0, 0.0).normalize();
+        let ray = Ray::new(Vec3::new(0.0, 0.0, 0.0) - dir * 3.0, dir);
+        let (_, n) = Raycast::ray_box(&ray, floor(8.0), Quat::IDENTITY, half).unwrap();
+        assert_eq!(n, Vec3::Y, "a steep ray into the top-left edge");
+        // A turned box: the face's normal turns with it.
+        let quarter = Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
+        let ray = Ray::new(Vec3::new(0.0, 5.0, 0.0), Vec3::NEG_Y);
+        let (_, n) = Raycast::ray_box(&ray, Vec3::ZERO, quarter, Vec3::new(1.0, 2.0, 1.0)).unwrap();
+        assert!((n - Vec3::Y).length() < 1e-5, "normal {n:?}");
     }
 }

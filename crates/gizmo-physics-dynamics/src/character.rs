@@ -1807,6 +1807,60 @@ mod tests {
         );
     }
 
+    /// **A character walks over the seam between two flush floors at the speed it walks.** A
+    /// level in several colliders side by side — a tile map in chunks — has a seam wherever two
+    /// meet, and a character whose step lands its centre on one (it does, walking 1/12 m a step
+    /// from a whole-number start) asked the ground under it for its slope: the ray down onto the
+    /// rim of a box came back with the diagonal of the top and the end face, 45°, and the walk
+    /// was turned down it — 3.54 m/s of 5 for that step (Kazma's chunked ground).
+    /// Discriminating: with the box normal read off the hit point the slowest step is 3.54.
+    #[test]
+    fn a_character_keeps_its_speed_over_the_seam_between_two_floors() {
+        let floors: Vec<(BodyHandle, Transform, Collider)> = [8.0, 24.0]
+            .into_iter()
+            .enumerate()
+            .map(|(i, x)| {
+                (
+                    BodyHandle::from_id(i as u32 + 1),
+                    Transform::new(Vec3::new(x, -0.5, 0.0)),
+                    box_collider(8.0, 0.5, 0.5),
+                )
+            })
+            .collect();
+        let collider = Collider::capsule(0.3, 0.15);
+        let mut transform = Transform::new(Vec3::new(1.5, 0.45, 0.0));
+        let mut vel = Velocity::new(Vec3::ZERO);
+        let mut kcc = CharacterController::default();
+        let dt = 1.0 / 60.0;
+        let (mut slowest, mut lowest, mut airborne) = (f32::MAX, f32::MAX, 0);
+        for frame in 0..300 {
+            kcc.target_velocity = Vec3::new(5.0, 0.0, 0.0);
+            let before = transform.position.x;
+            update_character(
+                BodyHandle::from_id(0),
+                &mut kcc,
+                &mut transform,
+                &mut vel,
+                &collider,
+                &floors,
+                None,
+                dt,
+            );
+            if frame > 5 {
+                slowest = slowest.min((transform.position.x - before) / dt);
+                lowest = lowest.min(transform.position.y);
+                airborne += usize::from(!kcc.is_grounded);
+            }
+        }
+        // It crossed the seam at x = 16 (and its centre stood on it: 1.5 + 174/12).
+        assert!(transform.position.x > 25.0, "x = {}", transform.position.x);
+        assert!(slowest > 4.99, "the slowest step was {slowest:.2} m/s of 5");
+        assert!(
+            lowest > 0.44 && airborne == 0,
+            "y down to {lowest}, {airborne} steps in the air"
+        );
+    }
+
     /// Jump on frame 10 (the character has settled by then).
     fn jump_at_10(frame: usize, kcc: &mut CharacterController) {
         if frame == 10 {
