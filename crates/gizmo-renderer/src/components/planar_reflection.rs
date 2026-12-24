@@ -28,6 +28,13 @@ pub struct PlanarReflection {
     /// How much it reflects head-on, `0..=1`. 1 is a mirror; 0.02 is water or glass, which still
     /// reflects everything at a grazing angle.
     pub reflectance: f32,
+    /// A plain capture: the scene drawn again without the passes that work over the finished
+    /// picture — ambient occlusion and the volumetric light, a full-screen pass each. What they add
+    /// a reflection broken up by waves does not show, and on an open sea they were a fifth of the
+    /// frame, spent on the mirror. `false` (the default) is the whole draw, as a looking-glass
+    /// wants; [`plain`](Self::plain) asks for this.
+    #[serde(default)]
+    pub plain: bool,
 }
 
 impl Default for PlanarReflection {
@@ -36,6 +43,7 @@ impl Default for PlanarReflection {
             local_normal: Vec3::Y,
             local_offset: 0.0,
             reflectance: 1.0,
+            plain: false,
         }
     }
 }
@@ -62,6 +70,14 @@ impl PlanarReflection {
     pub fn facing(mut self, normal: Vec3, offset: f32) -> Self {
         self.local_normal = normal;
         self.local_offset = offset;
+        self
+    }
+
+    /// The same mirror with a [plain](Self::plain) capture: no ambient occlusion and no volumetric
+    /// light in what it reflects.
+    #[must_use]
+    pub fn plain(mut self) -> Self {
+        self.plain = true;
         self
     }
 

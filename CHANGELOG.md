@@ -50,6 +50,17 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A mirror can ask for a plain capture.** A `PlanarReflection` draws the scene again, whole —
+  the passes over the finished picture included: ambient occlusion and the volumetric light, a
+  full-screen pass each. On Karayel's open sea, where the mirror is the water and its waves break
+  the reflection up, those two were 1.8 ms of a 19 ms frame at 1920×1080, spent on a picture in
+  which they cannot be told (measured with the frame's own GPU timer: the volumetric march 1.5 ms
+  and ambient occlusion 0.3 ms in the mirror's view; the frame went from 19.1 to 16.9 ms, and the
+  pictures are the same to the eye). `PlanarReflection::plain()` leaves the two out of that
+  mirror's capture — put aside for its view, as the frame's history already is for every mirror.
+  The default is the whole draw, as a looking-glass wants; a mirror saved before this loads whole.
+  Tests: `a_mirror_is_whole_until_it_is_asked_to_be_plain`; on a GPU,
+  `a_plain_capture_reflects_the_scene_without_the_air_s_light` (`crates/gizmo/tests/planar.rs`).
 - **A sea has a shore: lees where its waves die down, and surf over a bottom that comes up.**
   A sea was the same sea everywhere. The swell that ran in the open ran as high up a beach and
   into a bay, and all a shore had was the hand's width of foam that anything standing in water

@@ -148,6 +148,21 @@ mod tests {
     /// A floor at y = 1, reflecting upward.
     const FLOOR: Vec4 = Vec4::new(0.0, 1.0, 0.0, -1.0);
 
+    /// A mirror is whole unless it is asked to be plain, and one saved before it could be asked
+    /// loads whole.
+    #[test]
+    fn a_mirror_is_whole_until_it_is_asked_to_be_plain() {
+        use crate::components::PlanarReflection;
+        assert!(!PlanarReflection::new().plain);
+        assert!(!PlanarReflection::water().plain);
+        let plain = PlanarReflection::water().plain();
+        assert!(plain.plain && plain.reflectance == PlanarReflection::water().reflectance);
+        let mut saved = serde_json::to_value(plain).expect("a mirror serialises");
+        saved.as_object_mut().expect("as a map").remove("plain");
+        let old: PlanarReflection = serde_json::from_value(saved).expect("an old mirror loads");
+        assert_eq!(old, PlanarReflection::water());
+    }
+
     #[test]
     fn a_reflection_mirrors_across_the_plane_and_fixes_points_on_it() {
         assert_eq!(

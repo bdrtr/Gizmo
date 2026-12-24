@@ -1283,7 +1283,7 @@ fn capture_planar_reflections(
     let frustum = crate::math::Frustum::from_matrix(&(projection * Camera::view(eye, turn)));
 
     // Which mirrors, decided before anything is drawn.
-    let visible: Vec<(Entity, gizmo_math::Vec4)> = {
+    let visible: Vec<(Entity, gizmo_math::Vec4, bool)> = {
         let transforms = world.query::<&gizmo_physics_core::components::GlobalTransform>();
         let meshes = world.query::<&crate::renderer::components::Mesh>();
         let renderers = world.query::<&MeshRenderer>();
@@ -1301,7 +1301,11 @@ fn capture_planar_reflections(
                     let placed = model * Mat4::from_translation(mesh.center_offset);
                     frustum.intersects_aabb(mesh.bounds.transform(&placed))
                 });
-                (in_view && plane.truncate().dot(eye) + plane.w > 0.0).then_some((*id, plane))
+                (in_view && plane.truncate().dot(eye) + plane.w > 0.0).then_some((
+                    *id,
+                    plane,
+                    reflection.plain,
+                ))
             })
             .collect()
     };
@@ -1313,7 +1317,7 @@ fn capture_planar_reflections(
     let taa = renderer.taa.take();
     let ssgi = renderer.ssgi.take();
     let history = renderer.previous_view_proj.take();
-    for (owner, plane) in visible {
+    for (owner, plane, plain) in visible {
         if !renderer.planar.prepare(owner.id(), size) {
             let texture = renderer.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("planar_reflection"),
@@ -1380,6 +1384,9 @@ fn capture_planar_reflections(
             });
         // The HDR target stands in for the output view: a capture stops before the post chain.
         let hdr = renderer.post.hdr_texture_view.clone();
+        // A plain capture (`PlanarReflection::plain`) is drawn without ambient occlusion and without
+        // the volumetric light: put aside for this view, as the frame's history is for every mirror.
+        let spared = plain.then(|| (renderer.ssao.take(), renderer.volumetric.take()));
         draw_camera_view(
             world,
             &mut encoder,
@@ -1391,6 +1398,10 @@ fn capture_planar_reflections(
             false,
             Some(fixed),
         );
+        if let Some((ssao, volumetric)) = spared {
+            renderer.ssao = ssao;
+            renderer.volumetric = volumetric;
+        }
         let Renderer { planar, post, .. } = renderer;
         planar.record_copy(&mut encoder, &post.hdr_texture, owner.id());
         renderer.queue.submit(std::iter::once(encoder.finish()));
