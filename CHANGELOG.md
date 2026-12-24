@@ -540,6 +540,16 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Mirrored water takes its clouds from its capture, not twice a pixel from the sky.** Water
+  with a `PlanarReflection` lays its capture over the sky each face reflects for itself, where the
+  capture shows something that is not the sky it would mirror — and worked the sky out twice to
+  do it, once along the face's own reflection and once along a flat mirror's. With clouds in the
+  sky (`Sky::with_clouds`) that was the cloud field twice for every pixel of water, over half the
+  screen: 1.1 ms of a 1920×1080 frame in Karayel. Both are now the clear sky: the clouds are in
+  the capture, count there as what stands over the water does, and come from it as a ship's
+  reflection does. The frame went from 16.9 to 15.8 ms and the water looks as it did. Water
+  without a mirror reflects the clouded sky as before. Test, on a GPU:
+  `mirrored_water_shows_the_clouds_it_is_under` (`crates/gizmo/tests/ocean.rs`).
 - **A particle ends in the tint its emitter asked for.** `ParticleEmitter::color_end` — "tint at
   death; fading out is done by ending at zero alpha" — reached nothing: a GPU particle carried one
   tint, so it kept the one it was born with all its life and was faded out over the last fifth of

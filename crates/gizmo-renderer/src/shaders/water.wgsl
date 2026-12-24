@@ -429,6 +429,19 @@ fn sky(dir: vec3<f32>, roughness: f32) -> vec3<f32> {
     );
 }
 
+// The same sky without its clouds (`Sky::with_clouds`: an atmosphere keeps them in its horizon's green
+// and blue): what a mirrored surface lays its capture over, which has the clouds in it already.
+fn clear_sky(dir: vec3<f32>, roughness: f32) -> vec3<f32> {
+    var horizon = scene.sky_horizon.rgb;
+    if (horizon.r < 0.0) {
+        horizon = vec3<f32>(horizon.r, 0.0, 0.0);
+    }
+    return scene_environment(
+        dir, roughness, scene.sky_zenith, horizon, scene.sky_ground.rgb, scene.environment_preset,
+        scene.environment_preset_b, scene.environment_blend_t, scene.sun_direction,
+    );
+}
+
 @vertex
 fn vs_main(@builtin(instance_index) instance_idx: u32, input: VertexInput) -> VertexOutput {
     var out: VertexOutput;
@@ -593,16 +606,19 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
     // The capture is the scene in a flat mirror. That is right for what stands on the water and wrong
     // for the sky: each face of a rough sea reflects the sky from its own direction — bright horizon
     // on the faces turned up to it, dark zenith on the others — and one flat mirror's sky on every
-    // face is what made the surface an oiled sheet. So the sky is each face's own (`sky(R)`), and the
-    // capture is laid over it only where it shows something that is not the sky it would mirror.
+    // face is what made the surface an oiled sheet. So the sky is each face's own (`clear_sky(R)`), and
+    // the capture is laid over it only where it shows something that is not the sky it would mirror.
+    // The clear sky, on both hands: clouds are in the capture, and come from there as a ship does
+    // (worked out per face as well they were worked out twice a pixel, over half the screen — a
+    // millisecond of a 1080p frame — and stood in the water twice wherever the two disagreed).
     let captured = textureSample(t_diffuse, s_diffuse, mirror_uv).rgb;
     var flat_r = reflect(-view_dir, vec3<f32>(0.0, 1.0, 0.0));
     flat_r.y = abs(flat_r.y) + 0.02;
-    let mirrored_sky = sky(normalize(flat_r), 0.0);
+    let mirrored_sky = clear_sky(normalize(flat_r), 0.0);
     let apart = captured - mirrored_sky;
     let scale = max(dot(captured, vec3<f32>(0.33)), dot(mirrored_sky, vec3<f32>(0.33))) + 0.02;
     let standing = smoothstep(0.08, 0.3, length(apart) / scale);
-    let reflected = mix(sky(R, rough), captured, standing);
+    let reflected = mix(clear_sky(R, rough), captured, standing);
     let f = in.reflectance + (1.0 - in.reflectance) * fresnel;
 #else
     let reflected = sky(R, rough);

@@ -600,6 +600,58 @@ fn clouds_fill_their_share_of_the_sky_and_the_water_reflects_them() {
     );
 }
 
+/// **Water with a mirror shows the clouds it is under**: they are in its capture, and come from
+/// there (the sky each face reflects for itself is the clear one — worked out per face as well, the
+/// clouds were worked out twice a pixel). Still water under a clouded sky is another picture from
+/// still water under a clear one, over much of it.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn mirrored_water_shows_the_clouds_it_is_under() {
+    let under = |sky: Sky| {
+        draw(move |scene| {
+            scene.renderer.sky = Some(sky);
+            scene
+                .renderer
+                .set_water(Water::new(Sea::still(0.0)).with_foam(0.0));
+            let world = &mut *scene.world;
+            let water = world.spawn_bundle((
+                Transform::new(Vec3::ZERO),
+                GlobalTransform::default(),
+                MeshData::new(ocean_grid(4.0, 64, 0)),
+                MaterialDesc::new().with_water(Vec4::new(1.0, 1.0, 1.0, 1.0)),
+                MeshRenderer::new(),
+            ));
+            world.add_component(water, PlanarReflection::water().plain());
+            world.spawn_bundle((
+                Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_arc(
+                    Vec3::NEG_Z,
+                    Vec3::new(-0.9848, -0.1736, 0.0),
+                )),
+                GlobalTransform::default(),
+                DirectionalLight::new(Vec3::new(1.0, 0.8, 0.6), 3.0, LightRole::Sun),
+            ));
+            camera(world, Vec3::new(0.0, 1.5, 0.0), 0.0, -0.12);
+        })
+    };
+    let air = Sky::atmosphere(3.0, [0.02, 0.06, 0.09]);
+    let (Some(clear), Some(clouded)) = (under(air), under(air.with_clouds(Clouds::new(0.85))))
+    else {
+        return;
+    };
+    let lower = SIZE as usize * SIZE as usize * 3 / 5;
+    let differing = clear[lower..]
+        .iter()
+        .zip(&clouded[lower..])
+        .filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 10))
+        .count() as f32
+        / (SIZE as usize * SIZE as usize - lower) as f32;
+    assert!(
+        differing > 0.2,
+        "the mirrored water under the clouds is the water under a clear sky over all but \
+         {differing} of it"
+    );
+}
+
 /// A choppy sea under a low sun's sky, seen from just above it looking along it: plain, or with a
 /// mirror's capture to reflect by (`PlanarReflection::water`), and with or without a red block
 /// standing in it ahead.
