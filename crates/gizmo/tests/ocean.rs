@@ -1037,3 +1037,81 @@ fn water_takes_the_sun_s_shadow() {
         "with no slab the same foam is {same_place}, as bright as the rest ({in_sun})"
     );
 }
+
+/// The sharpest edge in a picture of the sky: the largest step between two neighbouring pixels,
+/// 0–255, over what the pixels either side of them step by — a soft field has slopes, and next
+/// to a slope another like it; a cut has flat sky on both sides.
+fn sharpest_edge(frame: &[[u8; 3]]) -> f32 {
+    let size = SIZE as usize;
+    let light = |x: usize, y: usize| {
+        let p = frame[y * size + x];
+        (f32::from(p[0]) + f32::from(p[1]) + f32::from(p[2])) / 3.0
+    };
+    let mut sharpest = 0.0f32;
+    for y in 2..size - 2 {
+        for x in 2..size - 2 {
+            let across = [
+                light(x - 1, y) - light(x - 2, y),
+                light(x, y) - light(x - 1, y),
+                light(x + 1, y) - light(x, y),
+            ];
+            let down = [
+                light(x, y - 1) - light(x, y - 2),
+                light(x, y) - light(x, y - 1),
+                light(x, y + 1) - light(x, y),
+            ];
+            for d in [across, down] {
+                sharpest = sharpest.max(d[1].abs() - d[0].abs().max(d[2].abs()));
+            }
+        }
+    }
+    sharpest
+}
+
+/// **Clouds have no edges.** The sky all round, in eight pictures looking up from the horizon
+/// under a high sun (its disc out of them): nowhere a cut — a step from one pixel to the next with
+/// flat sky either side. There was one: a sharp-cornered patch of cloud standing in a soft sky,
+/// where the cells of the clouds' noise round one lattice point did not meet (each cell worked the
+/// point's value out by its own expression, in floats, and a driver gave the point two values).
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn clouds_have_no_edges() {
+    let mut worst = (0.0f32, 0usize);
+    for turn in 0..8 {
+        let yaw = turn as f32 * std::f32::consts::FRAC_PI_4;
+        let frame = draw(move |scene| {
+            scene.renderer.sky = Some(
+                Sky::atmosphere(3.4, [0.015, 0.05, 0.075])
+                    .with_clouds(Clouds::new(0.5).drifting(0.6, 14.0)),
+            );
+            let world = &mut *scene.world;
+            world.spawn_bundle((
+                Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_arc(
+                    Vec3::NEG_Z,
+                    Vec3::new(0.05, -0.99, 0.05).normalize(),
+                )),
+                GlobalTransform::default(),
+                DirectionalLight::new(Vec3::new(1.0, 0.9, 0.8), 3.0, LightRole::Sun),
+            ));
+            camera(world, Vec3::new(0.0, 2.0, 0.0), yaw, 0.8);
+        });
+        let Some(frame) = frame else {
+            return;
+        };
+        if let Ok(dir) = std::env::var("OCEAN_DUMP") {
+            let mut bytes = format!("P6 {SIZE} {SIZE} 255\n").into_bytes();
+            bytes.extend(frame.iter().flatten());
+            let _ = std::fs::write(format!("{dir}/clouds-{turn}.ppm"), bytes);
+        }
+        let edge = sharpest_edge(&frame);
+        if edge > worst.0 {
+            worst = (edge, turn);
+        }
+    }
+    assert!(
+        worst.0 < 7.0,
+        "the sharpest edge in the sky is a step of {} of 255, looking {} eighths of a turn round",
+        worst.0,
+        worst.1
+    );
+}

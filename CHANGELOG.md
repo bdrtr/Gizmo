@@ -540,6 +540,21 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A sky's clouds have no sharp-cornered patches in them; nor has the water's foam.** Seen in
+  Karayel (2026-12-25): a square-cornered piece of cloud standing in a soft sky, a little off the
+  sun, in every picture — it moved with the clouds. The clouds' noise (and the water's, the same
+  code) gave each lattice point a value by a hash worked out in floats: `fract(p · 0.1031)` and
+  two more products. A point is asked for by the four cells round it, each with its own
+  expression (`i`, `i + (1, 0)`, …), and a compiler free to reorder each its own way gave one
+  point two values — the hash turns a last bit's difference into any difference — so the cells
+  round it did not meet. (An NVIDIA driver; the same arithmetic on a CPU has no such point, which
+  is how it was told from a fault in the noise.) The hash is now worked out on whole numbers, as
+  whole numbers, and has one answer. A sky's clouds stand elsewhere than they did, and so do the
+  water's gusts and foam's breaks: the fields are as they were, their values are not. It costs
+  what the old one did (Karayel's water pass: 2.85 ms before, 2.83 after).
+  Test, on a GPU (`crates/gizmo/tests/ocean.rs`): `clouds_have_no_edges` — the sky all round in
+  eight pictures, and nowhere a step from one pixel to the next with flat sky either side: 13 of
+  255 before, in four of the eight; 4.3 after.
 - **Water works out only what a pixel can show.** Measured in Karayel (2026-12-25, 1920 × 1080,
   RTX 3050 laptop), where the sea's pass was a quarter of the frame — 4.14 ms of 15.5 — by leaving
   one part of `water.wgsl` out at a time: the chop's eight trains 1.14 ms, twelve of the sea's

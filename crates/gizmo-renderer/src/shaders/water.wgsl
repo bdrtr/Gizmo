@@ -299,9 +299,13 @@ fn sea_surface(p: vec2<f32>, t: f32, footprint: f32) -> SeaSurface {
 
 // A cheap value noise, 0..1, for breaking foam up.
 fn hash2(p: vec2<f32>) -> f32 {
-    let q = fract(p * vec2<f32>(0.1031, 0.1030));
-    let r = q + dot(q, q.yx + 33.33);
-    return fract((r.x + r.y) * r.x);
+    // On whole numbers, as whole numbers: see `cloud_hash` in `common.wgsl` — on floats, one lattice
+    // point could be given two values by the cells that share it, and those cells did not meet.
+    let cell = vec2<u32>(vec2<i32>(p));
+    var h = cell.x * 0x9E3779B1u + cell.y * 0x85EBCA77u;
+    h = (h ^ (h >> 15u)) * 0x2C1B3C6Du;
+    h = h ^ (h >> 13u);
+    return f32(h >> 8u) * (1.0 / 16777216.0);
 }
 
 fn value_noise(p: vec2<f32>) -> f32 {
@@ -331,7 +335,7 @@ fn foam_lace(p: vec2<f32>, t: f32) -> f32 {
     for (var y = -1; y <= 1; y += 1) {
         for (var x = -1; x <= 1; x += 1) {
             let g = vec2<f32>(f32(x), f32(y));
-            let h = vec2<f32>(hash2(cell + g), hash2(cell + g + vec2<f32>(17.3, 5.9)));
+            let h = vec2<f32>(hash2(cell + g), hash2(cell + g + vec2<f32>(17.0, 6.0)));
             let at = g + 0.5 + 0.38 * sin(t * (0.5 + h.yx) + 6.2831853 * h) - f;
             let d = dot(at, at);
             if (d < nearest) {

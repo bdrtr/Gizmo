@@ -578,10 +578,20 @@ fn air_mass(cos_zenith: f32) -> f32 {
 }
 
 // A noise for the clouds: value noise, 0 … 1, and five octaves of it.
+// A lattice point's value, 0 … 1: `p` is whole numbers.
 fn cloud_hash(p: vec2<f32>) -> f32 {
-    let q = fract(p * vec2<f32>(0.1031, 0.1030));
-    let r = q + dot(q, q.yx + 33.33);
-    return fract((r.x + r.y) * r.x);
+    // On whole numbers, as whole numbers. It was `fract(sin…)`'s cousin on floats — `fract(p · 0.1031)`
+    // and two more products — and a lattice point is asked for by the four cells round it, each
+    // with its own expression (`i`, `i + (1, 0)`, …): a compiler free to reorder each its own way
+    // gave one point two values, and the hash turns a last bit's difference into any difference.
+    // The cells round such a point did not meet: a sharp-edged square of cloud, or of foam, standing
+    // in a soft field (seen in Karayel's sky, 2026-12-25, on an NVIDIA driver; the same arithmetic
+    // on a CPU has no such point). Integer arithmetic has one answer.
+    let cell = vec2<u32>(vec2<i32>(p));
+    var h = cell.x * 0x9E3779B1u + cell.y * 0x85EBCA77u;
+    h = (h ^ (h >> 15u)) * 0x2C1B3C6Du;
+    h = h ^ (h >> 13u);
+    return f32(h >> 8u) * (1.0 / 16777216.0);
 }
 
 fn cloud_noise(p: vec2<f32>) -> f32 {
