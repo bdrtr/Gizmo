@@ -50,6 +50,21 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`DrawDistance` — a whole model's level of detail.** `LodGroup` chooses between meshes of one
+  entity; a model of many (a glTF island: its ground, its trees, its harbour, its lamps) had
+  nothing, and Karayel chose by hand which island got the detailed model and which the plain
+  stand-in — so the far islands were never more than stand-ins, however near the ship came.
+  `DrawDistance::within(m)` on the detailed model and `DrawDistance::beyond(m)` on the stand-in,
+  in the same place, and one of the two is drawn (`between(near, far)` for a middle level). Out
+  of its range an entity is hidden with all below it, through the same door as `IsHidden`: not
+  drawn, casting nothing, its lights dark — so each model carries its own lamps. The frame's
+  preparation keeps it (`OutOfDrawDistance`, by the distance from the frame's camera to the
+  entity's origin), with a band of three hundredths either side of an edge in which an entity
+  stays as it was: a camera idling on the edge flicks nothing.
+  Tests: `a_model_and_its_stand_in_change_places_at_the_edge`; on a GPU, through the game's own
+  frame — which draws from a copy of the world, where the mark first did not arrive
+  (`the_copy_holds_every_type_the_draw_reads` caught it) —
+  `crates/gizmo/tests/draw_distance.rs`'s `a_model_and_its_stand_in_are_drawn_one_at_a_time`.
 - **`PlanarReflection::without_shadows()` — a mirror's capture that draws no shadow pass.** A
   mirror's view planned the sun's four maps and the lights' as the frame's own does: the scene's
   shadow casters drawn again for a picture seen rippled in water. In Karayel (2026-12-25) that

@@ -1581,6 +1581,10 @@ pub fn prepare_frame(world: &mut World, renderer: &mut Renderer) {
     // culled (the classic "empty screen" footgun) and doesn't have to hand-run the
     // transform systems every frame.
     ensure_global_transforms(world);
+    // What the frame's camera is out of the `DrawDistance` of is hidden for this frame, with all below
+    // it (`OutOfDrawDistance`, which `collect_hidden` asks about with `IsHidden`).
+    let eye = camera_world_position(world, crate::renderer::components::active_camera(world));
+    hidden::keep_draw_distances(world, eye);
 
     // **Materials, both directions.** A scene that has just loaded carries `MaterialDesc`s and no
     // `Material` — descriptions are what a file can hold — so they were resolved above, before the
@@ -2054,7 +2058,7 @@ pub use text::{
 };
 
 mod hidden;
-pub use hidden::collect_hidden;
+pub use hidden::{collect_hidden, keep_draw_distances};
 
 mod view;
 use view::draw_camera_view;

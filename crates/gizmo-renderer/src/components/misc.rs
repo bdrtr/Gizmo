@@ -447,6 +447,85 @@ mod lod_tests {
     }
 }
 
+/// Draws this entity, and everything below it, only while the frame's camera is within a range of
+/// distances from it — a whole model's level of detail. A [`LodGroup`] is one mesh's; a model of
+/// many meshes (a glTF's island: its ground, its trees, its harbour) had none, and a game that
+/// wanted a plain stand-in for it far off chose by hand which of the two to load where. Two
+/// entities in one place, the detailed model [`within`](Self::within) a distance and the plain one
+/// [`beyond`](Self::beyond) it, are now drawn one at a time.
+///
+/// It is a full hide, as [`IsHidden`](gizmo_core::component::IsHidden) is, and through the same
+/// door: out of its range the entity and its subtree are not drawn, cast no shadow, and their
+/// lights light nothing — so each of the two models can carry its own lamps. The frame's
+/// preparation keeps it ([`OutOfDrawDistance`]), by the distance from the frame's camera to the
+/// entity's origin; every view of the frame — a mirror's, a probe's — draws what the camera's does.
+///
+/// The switch is a hard one, with a band about each edge (three hundredths of it either way) in
+/// which the entity stays as it was: a camera idling on the edge does not flick it, and a pair
+/// sharing an edge change places at once.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct DrawDistance {
+    /// Drawn from this far, metres. 0: from the camera's own place.
+    pub nearest: f32,
+    /// Drawn out to this far, metres. Infinity: however far.
+    pub farthest: f32,
+}
+
+impl DrawDistance {
+    /// The share of an edge, either way, within which the entity stays as it was.
+    pub const BAND: f32 = 0.03;
+
+    /// Drawn while the camera is within `metres`.
+    #[must_use]
+    pub fn within(metres: f32) -> Self {
+        Self {
+            nearest: 0.0,
+            farthest: metres.max(0.0),
+        }
+    }
+
+    /// Drawn while the camera is `metres` away or further.
+    #[must_use]
+    pub fn beyond(metres: f32) -> Self {
+        Self {
+            nearest: metres.max(0.0),
+            farthest: f32::INFINITY,
+        }
+    }
+
+    /// Drawn while the camera is between `nearest` and `farthest` metres away.
+    #[must_use]
+    pub fn between(nearest: f32, farthest: f32) -> Self {
+        Self {
+            nearest: nearest.max(0.0),
+            farthest: farthest.max(nearest.max(0.0)),
+        }
+    }
+
+    /// Whether the entity is drawn with the camera `distance` away, having been `shown` or not the
+    /// frame before: inside the range less the band it is, outside the range and the band it is
+    /// not, and in a band it stays as it was.
+    #[must_use]
+    pub fn shows(&self, distance: f32, shown: bool) -> bool {
+        let slack = if shown {
+            1.0 + Self::BAND
+        } else {
+            1.0 - Self::BAND
+        };
+        let tight = if shown {
+            1.0 - Self::BAND
+        } else {
+            1.0 + Self::BAND
+        };
+        distance >= self.nearest * tight && distance <= self.farthest * slack
+    }
+}
+
+/// Marks an entity the frame's camera is out of its [`DrawDistance`] of: hidden, with all below it,
+/// as an `IsHidden` one is. Kept by the frame's preparation; a game does not set it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct OutOfDrawDistance;
+
 /// A particle emitter: how fast to spawn, and what each particle starts and ends as. The frame's
 /// preparation turns what it owes into particles of the GPU particle system
 /// ([`crate::gpu_particles`]), at the emitter entity's own transform; they are simulated and drawn

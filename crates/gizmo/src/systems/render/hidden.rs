@@ -40,8 +40,44 @@ use std::collections::HashSet;
 use gizmo_core::component::{Children, IsHidden};
 use gizmo_core::world::World;
 use gizmo_core::Query;
+use gizmo_renderer::components::{DrawDistance, OutOfDrawDistance};
 
-/// Every entity that must not be drawn: those carrying `IsHidden`, and everything below them.
+/// Marks every entity with a [`DrawDistance`] that `camera` is out of the range of
+/// (`OutOfDrawDistance`), and unmarks those it is back in range of: the distance is from the camera
+/// to the entity's origin as its `GlobalTransform` has it, its own `Transform` failing that. Called
+/// by the frame's preparation, after the transforms are settled; [`collect_hidden`] then hides the
+/// marked ones with all below them.
+pub fn keep_draw_distances(world: &mut World, camera: gizmo_math::Vec3) {
+    let changes: Vec<(Entity, bool)> = {
+        let placed = world.query::<&gizmo_physics_core::components::GlobalTransform>();
+        let local = world.query::<&gizmo_physics_core::components::Transform>();
+        let out = world.query::<&OutOfDrawDistance>();
+        world
+            .query::<(gizmo_core::Entity, &DrawDistance)>()
+            .iter()
+            .filter_map(|(entity, range)| {
+                let at = placed
+                    .get(entity)
+                    .map(|g| g.matrix.w_axis.truncate())
+                    .or_else(|| local.get(entity).map(|t| t.position))?;
+                let shown = out.get(entity).is_none();
+                let shows = range.shows((at - camera).length(), shown);
+                (shows != shown).then_some((entity, shows))
+            })
+            .collect()
+    };
+    for (entity, shows) in changes {
+        if shows {
+            world.remove_component::<OutOfDrawDistance>(entity);
+        } else {
+            world.add_component(entity, OutOfDrawDistance);
+        }
+    }
+}
+
+/// Every entity that must not be drawn: those carrying `IsHidden`, those the frame's camera is out
+/// of their `DrawDistance` of (`OutOfDrawDistance`, kept by [`keep_draw_distances`]), and
+/// everything below them.
 ///
 /// The two views are passed rather than a `&World` so the call site keeps naming `IsHidden` — the
 /// gate `gizmo-studio/tests/render_parity.rs` asserts is in the *code* of both draw paths, on the
@@ -57,6 +93,12 @@ pub fn collect_hidden(world: &World, children: &Query<'_, &Children>) -> HashSet
         .iter()
         .map(|(entity, _)| entity)
         .collect();
+    stack.extend(
+        world
+            .query::<(gizmo_core::Entity, &OutOfDrawDistance)>()
+            .iter()
+            .map(|(entity, _)| entity),
+    );
     // The set doubles as the visited set. A `Parent`/`Children` cycle should be impossible, but
     // "should be" is what makes an infinite loop in a render pass; descending only into ids the
     // set did not already have makes the walk terminate whatever the hierarchy looks like.
@@ -69,6 +111,57 @@ pub fn collect_hidden(world: &World, children: &Query<'_, &Children>) -> HashSet
         }
     }
     out
+}
+
+#[cfg(test)]
+mod draw_distance_tests {
+    use super::*;
+    use gizmo_core::hierarchy::HierarchyExt;
+    use gizmo_math::Vec3;
+    use gizmo_physics_core::components::Transform;
+
+    /// **A model within a distance and its stand-in beyond it are drawn one at a time**, with all
+    /// below them: near, the stand-in and its child are hidden; far, the model and its child are;
+    /// and in the band about the edge each stays as it was, whichever way the camera came.
+    #[test]
+    fn a_model_and_its_stand_in_change_places_at_the_edge() {
+        let mut world = World::new();
+        let near = world.spawn_bundle((Transform::new(Vec3::ZERO), DrawDistance::within(100.0)));
+        let far = world.spawn_bundle((Transform::new(Vec3::ZERO), DrawDistance::beyond(100.0)));
+        let (leaf, light) = (world.spawn(), world.spawn());
+        world.add_child(near, leaf);
+        world.add_child(far, light);
+        let free = world.spawn_bundle((Transform::new(Vec3::ZERO),));
+        let hidden_at = |world: &mut World, distance: f32| {
+            keep_draw_distances(world, Vec3::new(distance, 0.0, 0.0));
+            collect_hidden(world, &world.query::<&Children>())
+        };
+        let close = hidden_at(&mut world, 40.0);
+        assert!(close.contains(&far) && close.contains(&light));
+        assert!(!close.contains(&near) && !close.contains(&leaf) && !close.contains(&free));
+        // Going out: unchanged in the band, changed past it.
+        let leaving = hidden_at(&mut world, 102.0);
+        assert!(
+            leaving.contains(&far) && !leaving.contains(&near),
+            "in the band, as it was"
+        );
+        let away = hidden_at(&mut world, 104.0);
+        assert!(away.contains(&near) && away.contains(&leaf));
+        assert!(!away.contains(&far) && !away.contains(&light) && !away.contains(&free));
+        // Coming back: unchanged in the band again, changed past its near side.
+        let returning = hidden_at(&mut world, 98.0);
+        assert!(
+            returning.contains(&near) && !returning.contains(&far),
+            "in the band, as it was"
+        );
+        let back = hidden_at(&mut world, 96.0);
+        assert!(back.contains(&far) && !back.contains(&near));
+        // The rule itself.
+        let ring = DrawDistance::between(10.0, 50.0);
+        assert!(ring.shows(30.0, false) && !ring.shows(5.0, true) && !ring.shows(80.0, true));
+        assert!(DrawDistance::beyond(10.0).shows(1.0e9, false));
+        assert!(DrawDistance::within(10.0).shows(0.0, false));
+    }
 }
 
 #[cfg(test)]

@@ -84,6 +84,8 @@ gizmo_core::impl_component!(
     LodGroup,
     LodLevel,
     LodGroupDesc,
+    DrawDistance,
+    OutOfDrawDistance,
     ParticleEmitter,
     EditorRenderTarget,
     GameRenderTarget,
