@@ -392,6 +392,48 @@ fn a_wake_whitens_the_water_where_it_is_laid() {
 /// **Water takes the sun's shadow.** White water under a slanting sun, a slab hanging over part of
 /// it: the foam in the slab's shadow is darker than the foam in the sun. (It was as bright: the
 /// water's shader held the shadow maps and did not read them.)
+/// A matt floor under an atmosphere, with a sun too faint to light it itself: what lights it is the
+/// sky, which is the day's while the sun is up and the night's once it is down. The forward-only path
+/// lights by a cube of the sky that was drawn without the sun (`EnvInputs` left it out of a set sky's
+/// inputs, as a hand-set gradient has no use for it), so there an atmosphere lit every surface by
+/// its night at noon.
+fn floor_under(to_sun: Vec3) -> Option<f32> {
+    let frame = draw(move |scene| {
+        scene.renderer.sky = Some(Sky::atmosphere(3.0, [0.1, 0.1, 0.1]));
+        let world = &mut *scene.world;
+        world.spawn_bundle((
+            Transform::new(Vec3::new(0.0, -1.0, 0.0)).with_scale(Vec3::new(40.0, 1.0, 40.0)),
+            GlobalTransform::default(),
+            MeshSource("standard_cube".into()),
+            MaterialDesc::new().with_pbr(Vec4::new(0.9, 0.9, 0.9, 1.0), 1.0, 0.0),
+            MeshRenderer::new(),
+        ));
+        world.spawn_bundle((
+            Transform::new(Vec3::ZERO)
+                .with_rotation(Quat::from_rotation_arc(Vec3::NEG_Z, -to_sun.normalize())),
+            GlobalTransform::default(),
+            DirectionalLight::new(Vec3::ONE, 1.0e-4, LightRole::Sun),
+        ));
+        camera(world, Vec3::new(0.0, 6.0, 0.0), 0.0, -1.2);
+    })?;
+    Some(brightness(mean(&frame, (0.3, 0.7), (0.4, 0.8))))
+}
+
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn an_atmosphere_lights_by_its_day_while_the_sun_is_up() {
+    let (Some(day), Some(night)) = (
+        floor_under(Vec3::new(0.5, 0.7, 0.2)),
+        floor_under(Vec3::new(0.5, -0.5, 0.2)),
+    ) else {
+        return;
+    };
+    assert!(
+        day > 0.3 && day > 2.5 * night,
+        "a floor under a day's sky is {day} of 1, under a night's {night}"
+    );
+}
+
 /// Clouds fill about their share of the sky, more of it the more cover they are given and none of
 /// it at none; where they are, the sky is another colour; and water under them reflects them.
 #[test]

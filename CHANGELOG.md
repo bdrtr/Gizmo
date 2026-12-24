@@ -506,6 +506,19 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **On the forward-only path an atmosphere lights by its day.** That path lights and reflects by
+  a cube of the sky, drawn again only when what the sky depends on changes (`EnvInputs`), and a
+  set sky's inputs left the sun out — right for a hand-set gradient, which has no use for it,
+  and wrong for `Sky::atmosphere`, which is made of the sun's light: its cube was drawn with no
+  sun in the sky, so every surface was lit by the atmosphere's night at noon, and a sun that
+  moved never drew the cube again. (The sky behind the scene was right: it is worked out per
+  pixel.) An atmosphere's inputs are now the sun as well, and its clouds, whose drift counts in
+  steps of a twentieth of their layer's height so that clouds going over do not draw the cube
+  again every frame. Found adding clouds for Karayel (2026-12-24); wrong since the atmosphere
+  went in. Tests: `only_what_the_environment_depends_on_redraws_it` (extended); on a GPU,
+  `an_atmosphere_lights_by_its_day_while_the_sun_is_up` (`crates/gizmo/tests/ocean.rs`), which
+  measured a floor at 0.14 of 1 under noon and under night alike on the forward-only path, and
+  0.51 against 0.14 on the deferred.
 - **A wake is bands of foam over churned water, not discs of white paint.** A wake was round
   patches, each drawn alone: a trail was scalloped unless its patches were crowded, a bow's arms
   were a row of separate discs, and the foam was one flat white with a hard edge — "the foam is

@@ -66,7 +66,10 @@ impl EnvInputs {
     /// The parts of a frame's uniforms that the environment depends on, for a cube `size` texels across
     /// with `levels` mips — **only** those, so a change to anything else leaves the cube as it is. What
     /// `scene_environment` in `common.wgsl` reads: a set sky (`zenith.a ≥ 0`) its three colours and its
-    /// intensity, and nothing of the presets or the sun; otherwise the preset, the one blended towards
+    /// intensity, and nothing of the presets or — a gradient — of the sun; an atmosphere (a horizon
+    /// whose red is negative) the sun too, which is what its light is made of, and its clouds, their
+    /// drift in steps ([`CLOUD_DRIFT_STEP`]) so that clouds going over do not draw the cube again every
+    /// frame; otherwise the preset, the one blended towards
     /// and how far only while it is blended towards, and the sun only for a preset that places one
     /// (`preset_uses_sun`) — its direction only while the scene has one, since a missing sun's
     /// placeholder is not where the preset's own stands.
@@ -74,13 +77,30 @@ impl EnvInputs {
     /// Every input went in as it stood until 2026-11-12, so a turning sun drew the cube again every
     /// frame under Studio Neutral, which has no sun: `nisanci` with its sun turning ran at 63 fps on an
     /// Adreno 618, where it runs at about 157.
+    ///
+    /// An atmosphere went in as a gradient does, without the sun, until 2026-12-24: its cube was drawn
+    /// with no sun in the sky, so on the forward-only path `Sky::atmosphere` lit every surface by its
+    /// night at noon.
     pub(crate) fn of(u: &SceneUniforms, size: u32, levels: u32) -> Self {
         if u.sky_zenith[3] >= 0.0 {
+            let atmosphere = u.sky_horizon[0] < 0.0;
+            let (drift, sun_direction) = if atmosphere {
+                (
+                    (u.sky_horizon[2] / CLOUD_DRIFT_STEP).round() * CLOUD_DRIFT_STEP,
+                    if u.sun_direction[3] > 0.5 {
+                        u.sun_direction
+                    } else {
+                        [0.0; 4]
+                    },
+                )
+            } else {
+                (u.sky_horizon[2], [0.0; 4])
+            };
             return Self {
                 zenith: u.sky_zenith,
-                horizon: [u.sky_horizon[0], u.sky_horizon[1], u.sky_horizon[2], 0.0],
+                horizon: [u.sky_horizon[0], u.sky_horizon[1], drift, 0.0],
                 ground: [u.sky_ground[0], u.sky_ground[1], u.sky_ground[2], 0.0],
-                sun_direction: [0.0; 4],
+                sun_direction,
                 params: [0, 0, size, levels],
                 blend: [0.0; 4],
             };
@@ -112,6 +132,12 @@ impl EnvInputs {
         }
     }
 }
+
+/// How far an atmosphere's clouds drift (in their layer's heights: `Clouds::uniform`) before the cube
+/// that lights the forward-only path is drawn again: a twentieth, 125 m of the layer — every dozen
+/// seconds in a fresh breeze. What the cube lights by is the clouds' share of the dome, which their
+/// drifting changes slowly; what is seen behind the scene is not the cube and moves every frame.
+pub(crate) const CLOUD_DRIFT_STEP: f32 = 0.05;
 
 /// Whether environment preset `preset` places a sun by the scene's (`preset_sun` in `common.wgsl`):
 /// Sunset Gold (0) and Classic Daylight, which is every number past Midnight Neon (2). Studio Neutral
@@ -614,6 +640,33 @@ mod tests {
             &sky,
             |u| u.environment_preset = 2,
             "a preset under a set sky",
+        );
+
+        // An atmosphere is made of the sun's light: the sun draws it again, and its clouds do once
+        // they have drifted a step.
+        let mut air = uniforms();
+        air.sky_horizon = [-4.0, 0.4, 1.0, 0.0];
+        differs(&air, |u| u.sun_direction[0] = 0.3, "an atmosphere's sun");
+        differs(
+            &air,
+            |u| u.sun_direction[3] = 0.0,
+            "an atmosphere's sun going",
+        );
+        differs(&air, |u| u.sky_horizon[1] = 0.8, "more cloud");
+        same(
+            &air,
+            |u| u.sky_horizon[2] += 0.2 * CLOUD_DRIFT_STEP,
+            "clouds drifting a fifth of a step",
+        );
+        differs(
+            &air,
+            |u| u.sky_horizon[2] += CLOUD_DRIFT_STEP,
+            "clouds a step on",
+        );
+        assert_eq!(
+            of(&air).sun_direction,
+            air.sun_direction,
+            "the cube is drawn with the sun the scene has"
         );
 
         let sunset = presets();
