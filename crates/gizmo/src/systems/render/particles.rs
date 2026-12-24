@@ -228,6 +228,7 @@ fn particle(emitter: &ParticleEmitter, origin: Vec3, rng: &mut gizmo_math::Rng) 
         velocity: [velocity.x, velocity.y, velocity.z],
         max_life: life,
         color: emitter.color_start.into(),
+        color_end: emitter.color_end.into(),
         size_start: emitter.size_start,
         size_end: emitter.size_end,
         gravity_scale: emitter.gravity_scale,
@@ -238,6 +239,25 @@ fn particle(emitter: &ParticleEmitter, origin: Vec3, rng: &mut gizmo_math::Rng) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A particle is born with its emitter's two tints: the one it starts in and the one it ends
+    /// in. The second reached nothing — a particle had one tint — so `color_end` did nothing.
+    #[test]
+    fn an_emitter_s_particles_carry_both_its_tints() {
+        let mut emitter = ParticleEmitter::one_shot(3);
+        emitter.color_start = gizmo_math::Vec4::new(1.0, 0.0, 0.0, 0.8);
+        emitter.color_end = gizmo_math::Vec4::new(0.0, 0.0, 1.0, 0.0);
+        let mut out = Vec::new();
+        let mut rng = gizmo_math::Rng::with_stream(1, 2);
+        emit(&mut emitter, Vec3::ZERO, 1.0 / 60.0, &mut rng, &mut out);
+        assert_eq!(out.len(), 3);
+        for p in &out {
+            assert_eq!(p.color, [1.0, 0.0, 0.0, 0.8]);
+            assert_eq!(p.color_end, [0.0, 0.0, 1.0, 0.0]);
+        }
+        // The record is five `vec4`s, as the shaders read it.
+        assert_eq!(std::mem::size_of::<GpuParticle>(), 80);
+    }
 
     /// A fracture's dust reaches the draw through the frame's `ParticleSpawns`, in the batch the
     /// emitters' particles are in — as many particles as its impact asks for, at its impact point —

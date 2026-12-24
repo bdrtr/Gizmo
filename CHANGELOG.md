@@ -506,6 +506,21 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A particle ends in the tint its emitter asked for.** `ParticleEmitter::color_end` — "tint at
+  death; fading out is done by ending at zero alpha" — reached nothing: a GPU particle carried one
+  tint, so it kept the one it was born with all its life and was faded out over the last fifth of
+  it, whatever the emitter said. Smoke and spray could not thin as they aged (they stood at full
+  alpha and then went), and fire that should redden never did. `GpuParticle` has a `color_end`,
+  the record is 80 bytes (five `vec4`s; the end tint is vertex location 5, as 4 is the quad's
+  corner), and the draw goes from the one tint to the other over the particle's age; the fade in
+  over the first tenth and out over the last fifth stays, whatever the tints. **A `GpuParticle`
+  written out by hand needs the new field**: `color_end` the same as `color` is what it had (the
+  engine's own, the demos' and `dunya`'s rain are written so). An emitter's particles change
+  with this — they now do what `color_end` says: the default preset's fire reddens and thins from
+  birth. Found writing Karayel's spray (2026-12-24). Tests:
+  `an_emitter_s_particles_carry_both_its_tints`; on a GPU,
+  `a_particle_goes_from_its_first_tint_to_its_last` (`crates/gizmo/tests/particles.rs`), which
+  fails with the tint held.
 - **On the forward-only path an atmosphere lights by its day.** That path lights and reflects by
   a cube of the sky, drawn again only when what the sky depends on changes (`EnvInputs`), and a
   set sky's inputs left the sun out — right for a hand-set gradient, which has no use for it,

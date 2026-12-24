@@ -1,4 +1,4 @@
-/// One GPU-simulated particle: 64 bytes that are stepped by a compute pass and then drawn, with
+/// One GPU-simulated particle: 80 bytes that are stepped by a compute pass and then drawn, with
 /// no copy in between, as the instance data [`GpuParticle::desc`] describes.
 ///
 /// A particle is respawned rather than removed — the buffer's length never changes, and a dead
@@ -21,8 +21,15 @@ pub struct GpuParticle {
     /// How long it lives, in seconds; `life / max_life` is the 0→1 age the shader fades and scales
     /// by. `0` is never drawn.
     pub max_life: f32,
-    /// Tint, RGBA.
+    /// Tint at spawn, RGBA.
     pub color: [f32; 4],
+    /// Tint at death: the shader goes from [`color`](Self::color) to this over the particle's age.
+    /// The same as `color` holds the tint, as every particle did until 2026-12-24 — there was only
+    /// the one, so [`ParticleEmitter::color_end`](crate::components::ParticleEmitter::color_end)
+    /// reached nothing, and smoke or spray could not thin out as it aged: it stood at its full
+    /// alpha and went in the last fifth of its life. (That last fifth, and the first tenth, still
+    /// fade it in and out, whatever the two tints.)
+    pub color_end: [f32; 4],
     /// Billboard size at spawn.
     pub size_start: f32,
     /// Billboard size at death; the shader interpolates between the two over the particle's age.
@@ -31,14 +38,15 @@ pub struct GpuParticle {
     /// pulls it: `1` falls as every particle did before this, `0` floats, below `0` rises — smoke and
     /// steam, which climb at `-gravity_scale × gravity / drag` once the drag has caught up.
     pub gravity_scale: f32,
-    /// Padding to 64 bytes — and to a whole `vec4` attribute slot, since the sizes are read as
+    /// Padding to 80 bytes — and to a whole `vec4` attribute slot, since the sizes are read as
     /// one.
     pub _padding: f32,
 }
 
 impl GpuParticle {
-    /// This struct as a per-instance vertex layout — four `vec4`s at locations 0..=3 covering the
-    /// whole record, so the simulation buffer is bound directly as instance data.
+    /// This struct as a per-instance vertex layout — five `vec4`s covering the whole record, at
+    /// locations 0..=3 and 5 (4 is the quad's corner: `billboard_pipeline`), so the simulation
+    /// buffer is bound directly as instance data.
     pub fn desc<'a>() -> wgpu::VertexBufferLayout<'a> {
         wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<GpuParticle>() as wgpu::BufferAddress,
@@ -61,6 +69,11 @@ impl GpuParticle {
                 }, // color
                 wgpu::VertexAttribute {
                     offset: 48,
+                    shader_location: 5,
+                    format: wgpu::VertexFormat::Float32x4,
+                }, // color at death
+                wgpu::VertexAttribute {
+                    offset: 64,
                     shader_location: 3,
                     format: wgpu::VertexFormat::Float32x4,
                 }, // sizes + padding

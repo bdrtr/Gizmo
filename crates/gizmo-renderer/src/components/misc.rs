@@ -482,7 +482,10 @@ pub struct ParticleEmitter {
     pub size_end: f32,
     /// Tint at spawn, RGBA.
     pub color_start: gizmo_math::Vec4,
-    /// Tint at death. Fading out is done by ending at zero alpha.
+    /// Tint at death: a particle goes from [`color_start`](Self::color_start) to this over its
+    /// life. Fading out is done by ending at zero alpha. (This reached nothing until 2026-12-24:
+    /// a particle kept its first tint and went in the last fifth of its life, so an emitter's
+    /// smoke could not thin as it aged, and one that ended in another colour never got there.)
     pub color_end: gizmo_math::Vec4,
     /// How much of the particle system's gravity pulls its particles: `1` (the default) falls,
     /// `0` floats, below `0` rises — smoke and steam. With the system's drag they climb at

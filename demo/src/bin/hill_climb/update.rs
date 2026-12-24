@@ -208,8 +208,9 @@ pub(super) fn update(
                                 velocity: [vx, vy, vz],
                                 max_life: 0.8,
                                 color: [0.55, 0.45, 0.35, 0.5], // Brownish dust
+                                color_end: [0.55, 0.45, 0.35, 0.5],
                                 size_start: 0.2 + rand::random::<f32>() * 0.2, // Very small
-                                size_end: 0.8 + rand::random::<f32>() * 0.4, // Small dissipation
+                                size_end: 0.8 + rand::random::<f32>() * 0.4,   // Small dissipation
                                 gravity_scale: 1.0,
                                 _padding: 0.0,
                             });

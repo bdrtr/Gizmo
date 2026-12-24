@@ -1002,6 +1002,12 @@ fn showcase_gpu() -> impl FnMut(&World, &mut Renderer) + Send + 'static {
                         controls.particle_color_b,
                         1.0,
                     ], // Parlak renkli
+                    color_end: [
+                        controls.particle_color_r,
+                        controls.particle_color_g,
+                        controls.particle_color_b,
+                        1.0,
+                    ],
                     size_start: 0.5,
                     size_end: 0.01,
                     gravity_scale: 1.0,

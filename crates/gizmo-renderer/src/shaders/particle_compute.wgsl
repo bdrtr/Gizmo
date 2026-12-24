@@ -4,6 +4,7 @@ struct Particle {
     velocity: vec3<f32>,
     max_life: f32,
     color: vec4<f32>,
+    color_end: vec4<f32>,
     size_start: f32,
     size_end: f32,
     gravity_scale: f32, // how much of the gravity pulls it: 1 falls, 0 floats, below 0 rises

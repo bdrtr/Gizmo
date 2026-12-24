@@ -25,6 +25,7 @@ struct ParticleInstance {
     @location(1) vel_maxlife: vec4<f32>, // xyz: vel, w: max_life
     @location(2) color: vec4<f32>,       
     @location(3) sizes: vec4<f32>, // x: start_size, y: end_size
+    @location(5) color_end: vec4<f32>, // the tint at death (4 is the quad's corner)
 };
 
 struct VertexOutput {
@@ -134,8 +135,10 @@ fn vs_main(
 
     out.clip_position = scene.view_proj * vec4<f32>(world_pos, 1.0);
 
-    // Ömür başında fade-in, sonunda fade-out (yumuşak doğuş/ölüm).
-    var alpha = instance.color.a;
+    // The tint goes from the one at spawn to the one at death (`GpuParticle::color_end`)…
+    let tint = mix(instance.color, instance.color_end, progress);
+    // … and fades in over the first tenth of the life and out over the last fifth, whatever they are.
+    var alpha = tint.a;
     if (progress > 0.8) {
         alpha *= (1.0 - progress) / 0.2;
     }
@@ -143,7 +146,7 @@ fn vs_main(
         alpha *= progress / 0.1;
     }
 
-    out.color = vec4<f32>(instance.color.rgb, alpha);
+    out.color = vec4<f32>(tint.rgb, alpha);
     out.uv = quad_pos * 2.0;
     out.world_pos = world_pos;
     out.progress = progress;

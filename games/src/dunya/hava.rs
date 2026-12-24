@@ -153,6 +153,7 @@ pub(super) fn raindrops(eye: Vec3, ahead: Vec3, rain: f32, clock: f32) -> Vec<Gp
                 velocity: [1.5, -12.0 - r(4) * 3.0, 0.4],
                 max_life: 1.9,
                 color: [0.78, 0.82, 0.92, 0.6],
+                color_end: [0.78, 0.82, 0.92, 0.6],
                 size_start: 0.06,
                 size_end: 0.06,
                 gravity_scale: 1.0,
