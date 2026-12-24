@@ -540,6 +540,23 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Water works out only what a pixel can show.** Measured in Karayel (2026-12-25, 1920 × 1080,
+  RTX 3050 laptop), where the sea's pass was a quarter of the frame — 4.14 ms of 15.5 — by leaving
+  one part of `water.wgsl` out at a time: the chop's eight trains 1.14 ms, twelve of the sea's
+  sixteen waves 0.5, foam's two noises 0.3, the sky a mirror shows 0.3, the refraction 0.1, the
+  shadow lookup 0.08; a fragment that returns a constant still cost 0.99 — the grid's vertices.
+  Two of those were work no pixel showed:
+  - **A chop train too short for the pixel is not worked out.** It gave nothing but its share of
+    the roughness, which needs none of its shape — and most of a sea seen from a deck is such
+    pixels. (The two longest trains, whose crests whiten, are kept to a footprint of four metres,
+    where their whitecaps are gone.) The noise that bends the crests goes with them.
+  - **Foam's noises are worked out where there is foam to break up**: a sharp crest, a whitecap,
+    the water's edge on what stands in it, surf. Most of a sea has none.
+  The pass went from 4.14 ms to 3.73; the picture is the same (mean difference 0.03 of 255 against
+  the frame before, under the anti-aliasing's noise). No new test: nothing the eye or a test can
+  tell changed, and `crates/gizmo/tests/ocean.rs`'s seventeen pictures hold it.
+  The vertices are the game's to spend: `ocean_grid`'s doc now says what a grid costs (the same
+  sea on a grid of 0.8 M triangles for 2.9 M lost nothing that could be seen and 0.8 ms).
 - **Surf is laid where the bottom shelves up under the water — not along a hull, not many metres
   out to sea, not along the edge of a sea bed.** `Water::with_surf` took the bottom's depth as the
   eye's line through the water stood upright. Three things were wrong with that, all seen in

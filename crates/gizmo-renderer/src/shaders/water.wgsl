@@ -248,10 +248,25 @@ fn sea_surface(p: vec2<f32>, t: f32, footprint: f32) -> SeaSurface {
     let wind = normalize(water.waves[0].xy + vec2<f32>(1.0e-5, 0.0));
     // In patches, as a breeze lays them: stronger here, nearly glass there.
     let gusts = 0.35 + 1.3 * value_noise(p * 0.045 + wind * t * 0.4) * value_noise(p * 0.013 - wind * t * 0.1);
-    let warp = vec2<f32>(value_noise(p * 0.083 + 3.1), value_noise(p * 0.083 + 17.7)) - 0.5;
+    // (What bends the crests is wanted only where a train is worked out: see the loop.)
+    var warp = vec2<f32>(0.0);
+    if (footprint < 4.0) {
+        warp = vec2<f32>(value_noise(p * 0.083 + 3.1), value_noise(p * 0.083 + 17.7)) - 0.5;
+    }
     var chop = 0.0;
     var length_m = 5.6;
     for (var j = 0u; j < 8u; j += 1u) {
+        // A train too short for the pixel to show is not worked out: all it gives is its share of the
+        // roughness, which needs none of its shape. (Its crests' whitecaps, the two longest trains',
+        // are gone by a footprint of four metres.) Most of a sea seen from a deck is such pixels, and
+        // the trains — a noise and three sines each, eight a pixel — were a quarter of the water's cost.
+        let shown = smoothstep(1.5, 7.0, length_m / footprint);
+        if (shown <= 0.0 && (j >= 2u || footprint > 4.0)) {
+            let unseen = 0.075 * water.shape.z * gusts * (0.5 + 0.5 * lee);
+            unresolved += unseen * unseen * 0.5;
+            length_m *= 0.66;
+            continue;
+        }
         let ang = (fract(f32(j) * 0.61803 + 0.21) - 0.5) * 2.0 * min(0.8 + 0.11 * f32(j), 1.5);
         let ca = cos(ang);
         let sa = sin(ang);
@@ -636,23 +651,18 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
     var lit = body * (1.0 - f) + reflected * f + glitter;
 
     // ── Foam: where a crest is pulled sharp, and where the water meets what stands in it ──
-    let breakup = foam_noise(in.rest, time);
+    // What breaks it up — two drifting noises — is worked out only where there is foam to break up:
+    // over most of a sea there is none, and they were a twelfth of the water's cost.
+    let foams = step(0.001, water.shape.w);
     let threshold = mix(0.3, 0.95, water.shape.w);
-    var foam = clamp((threshold - surface.jacobian) / 0.32, 0.0, 1.0) * step(0.001, water.shape.w);
-    let fine = foam_noise(in.rest * 3.1, time * 1.3);
-    foam *= clamp(breakup * 2.6 - 0.7, 0.0, 1.0) * clamp(fine * 2.4 - 0.5, 0.0, 1.0) * clamp(1.0 - footprint * 0.35, 0.0, 1.0)
-        + clamp(footprint * 0.35, 0.0, 1.0) * 0.4;
+    let crest_foam = clamp((threshold - surface.jacobian) / 0.32, 0.0, 1.0) * foams;
     // Whitecaps: where the breeze is laid on, the chop's highest crests break.
-    let caps = clamp((surface.chop - (1.25 - 0.6 * water.shape.w)) * 4.0, 0.0, 1.0) * step(0.001, water.shape.w)
-        * clamp(fine * 2.0 - 0.3, 0.0, 1.0) * clamp(1.0 - footprint * 0.25, 0.0, 1.0);
-    foam = max(foam, caps);
+    let cap_foam = clamp((surface.chop - (1.25 - 0.6 * water.shape.w)) * 4.0, 0.0, 1.0) * foams
+        * clamp(1.0 - footprint * 0.25, 0.0, 1.0);
     // A hand's width of it along the eye's line through the water, thinning outward.
-    let contact = clamp(1.0 - depth_here / 0.28, 0.0, 1.0);
-    foam = max(foam, contact * contact * clamp(breakup * 2.2 - 0.3, 0.0, 1.0) * step(0.001, water.shape.w));
-    // Surf (`Water::surf`): over a bottom that comes up under the surface the water whitens — whole at
-    // its edge, where a wave runs out over the sand, thinning into lace out to the depth given — in
-    // bands that wash in (their phase runs with the depth, so they lie along the shore). Worked out
-    // only over a bottom so near.
+    let contact = clamp(1.0 - depth_here / 0.28, 0.0, 1.0) * foams;
+    // (The bottom under this point, for surf: worked out here, where every pixel passes, because it
+    // is read from what is behind neighbouring pixels.)
     let surf_reach = water.absorb.w;
     // How what is behind the water lies, from its points under neighbouring pixels: its face, turned
     // up. From it, two things.
@@ -675,7 +685,24 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
     // out from it was a dotted white line drawn along that edge.
     let told = 1.0 - smoothstep(0.5, 1.0, fwidth(depth_here) / (0.5 * depth_here + 0.5));
     let shelving = smoothstep(0.35, 0.75, face.y) * told;
-    if (surf_reach > 0.0 && bottom < surf_reach && shelving > 0.0 && water.shape.w > 0.001) {
+    let surfs = surf_reach > 0.0 && bottom < surf_reach && shelving > 0.0 && water.shape.w > 0.001;
+    var breakup = 0.5;
+    if (crest_foam > 0.0 || contact > 0.0 || surfs) {
+        breakup = foam_noise(in.rest, time);
+    }
+    var foam = 0.0;
+    if (crest_foam > 0.0 || cap_foam > 0.0) {
+        let fine = foam_noise(in.rest * 3.1, time * 1.3);
+        foam = crest_foam * (clamp(breakup * 2.6 - 0.7, 0.0, 1.0) * clamp(fine * 2.4 - 0.5, 0.0, 1.0) * clamp(1.0 - footprint * 0.35, 0.0, 1.0)
+            + clamp(footprint * 0.35, 0.0, 1.0) * 0.4);
+        foam = max(foam, cap_foam * clamp(fine * 2.0 - 0.3, 0.0, 1.0));
+    }
+    foam = max(foam, contact * contact * clamp(breakup * 2.2 - 0.3, 0.0, 1.0));
+    // Surf (`Water::surf`): over a bottom that comes up under the surface the water whitens — whole at
+    // its edge, where a wave runs out over the sand, thinning into lace out to the depth given — in
+    // bands that wash in (their phase runs with the depth, so they lie along the shore). Worked out
+    // only over a bottom so near.
+    if (surfs) {
         let shoal = (1.0 - bottom / surf_reach) * shelving;
         let wash = 0.5 + 0.5 * sin(bottom / surf_reach * 8.0 + time * 1.1 + breakup * 4.0);
         let edge = clamp(1.0 - bottom / (0.18 * surf_reach), 0.0, 1.0);
