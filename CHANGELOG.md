@@ -469,6 +469,13 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A wake thins into lace.** White water laid by `Renderer::set_wake` was a sheet that dimmed: at
+  half strength the whole band was still white (it measured 1.0 of the way from open water to a
+  fresh wake, everywhere). Foam is there or it is not: as a patch weakens, holes open at the
+  middles of a drifting net's cells until only its threads are left (`foam_lace`, `foam_cover`
+  in `water.wgsl`). And where patches overlap, the strongest counts, not their sum — a trail of
+  them thins as each does instead of staying whole until the last has gone. Test, on a GPU:
+  `a_thinning_wake_breaks_into_lace` (`crates/gizmo/tests/ocean.rs`), which fails on the old shader.
 - **A lamp shows through a thin sheet as the sun does.** `Material::subsurface` let only the sun
   through: a lantern behind a sail, a candle in a paper shade lit nothing on the side turned from
   them. Point, spot, directional and rectangle lights now pass through as the sun's light does —

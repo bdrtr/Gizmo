@@ -266,6 +266,38 @@ fn foam_noise(p: vec2<f32>, t: f32) -> f32 {
         + 0.15 * value_noise(p * 9.1 + drift * 2.3);
 }
 
+// Foam's lace: 1 along the walls between the cells of a drifting, jittered grid one unit across,
+// falling to 0 toward their middles — the net that white water thins into as its bubbles burst.
+fn foam_lace(p: vec2<f32>, t: f32) -> f32 {
+    let cell = floor(p);
+    let f = fract(p);
+    var nearest = 8.0;
+    var second = 8.0;
+    for (var y = -1; y <= 1; y += 1) {
+        for (var x = -1; x <= 1; x += 1) {
+            let g = vec2<f32>(f32(x), f32(y));
+            let h = vec2<f32>(hash2(cell + g), hash2(cell + g + vec2<f32>(17.3, 5.9)));
+            let at = g + 0.5 + 0.38 * sin(t * (0.5 + h.yx) + 6.2831853 * h) - f;
+            let d = dot(at, at);
+            if (d < nearest) {
+                second = nearest;
+                nearest = d;
+            } else if (d < second) {
+                second = d;
+            }
+        }
+    }
+    return 1.0 - clamp((sqrt(second) - sqrt(nearest)) * 3.2, 0.0, 1.0);
+}
+
+// How white the water is where foam covers `cover` of it (0 … 1): whole where it is thick, and as it
+// thins, holes opening at the middles of the lace's cells until only its threads are left. `streaks`
+// (0 … 1) tears it unevenly. Not a dimmer sheet: foam is white or it is not there.
+fn foam_cover(cover: f32, lace: f32, streaks: f32) -> f32 {
+    let body = lace * 0.7 + streaks * 0.3;
+    return clamp((body - (1.0 - cover * 1.5)) / 0.45, 0.0, 1.0) * step(0.001, cover);
+}
+
 // How far past the surface point `world_position` the opaque world is along the eye's line through
 // `pixel`, from the depth the frame had before anything blended was drawn: the water's depth there, as
 // the eye sees through it. Negative when that point is in front of the surface (a bent line that landed
@@ -295,7 +327,9 @@ fn wake_at(p: vec2<f32>) -> f32 {
     for (var i = 0u; i < n; i += 1u) {
         let w = water.wakes[i];
         let d = distance(p, w.xy) / max(w.z, 1.0e-3);
-        white += w.w * clamp(1.0 - d * d, 0.0, 1.0);
+        // The strongest patch here, not their sum: a trail of overlapping patches thins as each of
+        // them does, instead of staying whole until the last has gone.
+        white = max(white, w.w * clamp(1.0 - d * d, 0.0, 1.0));
     }
     return clamp(white, 0.0, 1.0);
 }
@@ -496,10 +530,12 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
     // A hand's width of it along the eye's line through the water, thinning outward.
     let contact = clamp(1.0 - depth_here / 0.28, 0.0, 1.0);
     foam = max(foam, contact * contact * clamp(breakup * 2.2 - 0.3, 0.0, 1.0) * step(0.001, water.shape.w));
-    // The wake a game laid: thick where it is fresh, breaking into streaks and holes as it thins.
-    let wake = wake_at(in.world_position.xz);
+    // The wake a game laid: whole where it is fresh, thinning into lace and then threads. Two sizes of
+    // lace, most of a metre and a hand's breadth; past where a pixel resolves them, their mean.
+    let resolved = clamp(1.0 - footprint * 0.35, 0.0, 1.0);
+    let lace = mix(0.45, max(foam_lace(in.rest * 1.4, time * 0.7), foam_lace(in.rest * 4.6 + 7.3, time) * 0.6), resolved);
     let streaks = foam_noise(in.rest * 2.3, time * 1.7) * 0.6 + foam_noise(in.rest * 0.7, time) * 0.4;
-    foam = max(foam, clamp(wake * 2.2 - 1.9 * (1.0 - streaks * 0.9) * (1.0 - wake * 0.55), 0.0, 1.0));
+    foam = max(foam, foam_cover(wake_at(in.world_position.xz), lace, streaks));
     let foam_lit = water.foam.rgb * (sky_up * 0.9 + sun_in * 0.75);
     lit = mix(lit, foam_lit, clamp(foam, 0.0, 1.0));
 

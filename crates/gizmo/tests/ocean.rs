@@ -392,6 +392,50 @@ fn a_wake_whitens_the_water_where_it_is_laid() {
 /// **Water takes the sun's shadow.** White water under a slanting sun, a slab hanging over part of
 /// it: the foam in the slab's shadow is darker than the foam in the sun. (It was as bright: the
 /// water's shader held the shadow maps and did not read them.)
+/// A wake that has thinned is white in threads with dark water between them — foam is there or it
+/// is not — and not a dimmer sheet of the same shape.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_thinning_wake_breaks_into_lace() {
+    let sun = Vec3::new(0.3, 1.0, 0.2);
+    let band = |strength: f32| -> Vec<WakePoint> {
+        (-8..=8)
+            .map(|i| WakePoint::new(Vec2::new(i as f32 * 1.5, 0.0), 6.0, strength))
+            .collect()
+    };
+    let (Some(thick), Some(thin), Some(bare)) = (
+        water_from_above(band(1.0), sun, false),
+        water_from_above(band(0.4), sun, false),
+        water_from_above(Vec::new(), sun, false),
+    ) else {
+        return;
+    };
+    // The middle of the band, clear of its edges and of the sun's glint.
+    let pixels = |f: &[[u8; 3]]| -> Vec<f32> {
+        let at = |v: f32| (v * SIZE as f32) as usize;
+        (at(0.55)..at(0.72))
+            .flat_map(|row| (at(0.44)..at(0.56)).map(move |col| (row, col)))
+            .map(|(row, col)| {
+                let p = f[row * SIZE as usize + col];
+                (f32::from(p[0]) + f32::from(p[1]) + f32::from(p[2])) / 765.0
+            })
+            .collect()
+    };
+    let mean = |v: &[f32]| v.iter().sum::<f32>() / v.len() as f32;
+    let (white, water) = (mean(&pixels(&thick)), mean(&pixels(&bare)));
+    let mut thin = pixels(&thin);
+    thin.sort_by(f32::total_cmp);
+    // How far from open water (0) to the whole wake (1) a pixel is.
+    let toward_white = |p: f32| (p - water) / (white - water);
+    let foam = thin.iter().filter(|p| toward_white(**p) > 0.7).count() as f32 / thin.len() as f32;
+    let darkest = toward_white(thin[thin.len() / 10]);
+    assert!(
+        foam > 0.2 && foam < 0.8 && darkest < 0.6,
+        "of a wake at four tenths of its strength {foam} is white, and its darkest tenth is {darkest} of the way \
+         from open water ({water}) to the whole wake ({white})"
+    );
+}
+
 #[test]
 #[ignore = "requires a GPU adapter"]
 fn water_takes_the_sun_s_shadow() {
