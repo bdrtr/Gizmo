@@ -13,7 +13,7 @@ use gizmo::core::input::Input;
 use gizmo::math::{Sea, Wave};
 use gizmo::prelude::*;
 use gizmo::renderer::components::{LightRole, MeshData};
-use gizmo::renderer::water::{ocean_grid, Water};
+use gizmo::renderer::water::{ocean_grid, WakePoint, Water};
 use gizmo::renderer::Sky;
 use gizmo::simple::{GpuFrames, SimpleSceneState};
 
@@ -255,6 +255,11 @@ fn the_sky_that_lights_the_scene_is_behind_it() {
         high[2] / high[0].max(1e-3) > glow[2] / glow[0].max(1e-3),
         "away from a low sun the sky is bluer: {high:?} against {glow:?}"
     );
+    // Ozone takes the yellow-green out of a low sun's long path: without it this corner is olive.
+    assert!(
+        high[2] > high[1],
+        "away from a low sun the sky is blue, not green: {high:?}"
+    );
     let Some(hidden) = sky_frame(Sky::atmosphere(3.0, [0.02, 0.06, 0.09]).with_background(false))
     else {
         return;
@@ -312,5 +317,117 @@ fn water_shows_what_is_under_it_and_hides_it_with_depth() {
     assert!(
         deep.iter().all(|c| *c < 0.25) && deep[0] < mid[0],
         "thirty metres down: {deep:?}"
+    );
+}
+
+/// Still water seen from straight above under a sun `sun_from` shines from, with `wake` laid on it
+/// and, if asked, a slab hanging three metres over the strip `x` −6 … −2.
+fn water_from_above(wake: Vec<WakePoint>, to_sun: Vec3, slab: bool) -> Option<Vec<[u8; 3]>> {
+    draw(move |scene| {
+        scene.renderer.sky = Some(Sky::uniform([0.15, 0.15, 0.15]));
+        scene
+            .renderer
+            .set_water(Water::new(Sea::still(0.0)).with_ripples(0.0));
+        scene.renderer.set_wake(&wake);
+        let world = &mut *scene.world;
+        water_surface(world, 0.5, 48, 1.0);
+        world.spawn_bundle((
+            Transform::new(Vec3::ZERO)
+                .with_rotation(Quat::from_rotation_arc(Vec3::NEG_Z, -to_sun.normalize())),
+            GlobalTransform::default(),
+            DirectionalLight::new(Vec3::ONE, 3.0, LightRole::Sun),
+        ));
+        if slab {
+            world.spawn_bundle((
+                Transform::new(Vec3::new(-4.0, 3.0, 0.0)).with_scale(Vec3::new(2.0, 0.1, 5.0)),
+                GlobalTransform::default(),
+                MeshSource("standard_cube".into()),
+                MaterialDesc::new().with_pbr(Vec4::new(0.5, 0.5, 0.5, 1.0), 0.8, 0.0),
+                MeshRenderer::new(),
+            ));
+        }
+        camera(world, Vec3::new(0.0, 22.0, 0.0), 0.0, -1.5607);
+    })
+}
+
+fn brightness(c: [f32; 3]) -> f32 {
+    (c[0] + c[1] + c[2]) / 3.0
+}
+
+/// **A wake whitens the water where it is laid, and nowhere else.** A run of patches along the
+/// middle of the frame is a white band there; the water beside it is as dark as water with no wake
+/// at all.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_wake_whitens_the_water_where_it_is_laid() {
+    let wake: Vec<WakePoint> = (0..13)
+        .map(|i| WakePoint::new(Vec2::new(i as f32 - 6.0, 0.0), 1.6, 1.0))
+        .collect();
+    let sun = Vec3::new(0.2, 1.0, 0.1);
+    let (Some(laid), Some(bare)) = (
+        water_from_above(wake, sun, false),
+        water_from_above(Vec::new(), sun, false),
+    ) else {
+        return;
+    };
+    // Seen from above with the camera's top toward +X, the band runs up the middle of the frame; a
+    // strip well to one side of it is open water. (Below the middle: the sun's glint is above it.)
+    let band = |f: &[[u8; 3]]| brightness(mean(f, (0.48, 0.52), (0.55, 0.7)));
+    let beside = |f: &[[u8; 3]]| brightness(mean(f, (0.15, 0.25), (0.55, 0.7)));
+    assert!(
+        band(&laid) > 0.7 && band(&laid) > 1.5 * beside(&laid),
+        "the wake is {} and the water beside it {}",
+        band(&laid),
+        beside(&laid)
+    );
+    assert!(
+        (beside(&laid) - beside(&bare)).abs() < 0.03 && (band(&bare) - beside(&bare)).abs() < 0.05,
+        "without a wake the middle is {} and the side {}; with one the side is {}",
+        band(&bare),
+        beside(&bare),
+        beside(&laid)
+    );
+}
+
+/// **Water takes the sun's shadow.** White water under a slanting sun, a slab hanging over part of
+/// it: the foam in the slab's shadow is darker than the foam in the sun. (It was as bright: the
+/// water's shader held the shadow maps and did not read them.)
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn water_takes_the_sun_s_shadow() {
+    // White water over the whole middle of the frame.
+    let wake: Vec<WakePoint> = (0..9)
+        .flat_map(|i| (0..5).map(move |j| (i, j)))
+        .map(|(i, j)| {
+            WakePoint::new(
+                Vec2::new(i as f32 * 2.0 - 8.0, j as f32 * 2.0 - 4.0),
+                3.2,
+                1.0,
+            )
+        })
+        .collect();
+    // The sun 45° up on the −X side, shining toward +X: the slab's shadow falls three metres to its +X.
+    let sun = Vec3::new(-1.0, 1.0, 0.0);
+    let (Some(shaded), Some(open)) = (
+        water_from_above(wake.clone(), sun, true),
+        water_from_above(wake, sun, false),
+    ) else {
+        return;
+    };
+    // The slab covers x −6 … −2 (and hides the water under it from above); its shadow lies on
+    // x −3 … 1, of which −1.5 … 0.5 is clear of the slab. The frame is about 25 m across, +X up it.
+    let patch = |f: &[[u8; 3]], x: f32| {
+        let v = 0.5 - x / 25.4;
+        brightness(mean(f, (0.45, 0.55), (v - 0.02, v + 0.02)))
+    };
+    let (in_shadow, in_sun) = (patch(&shaded, -0.5), patch(&shaded, 5.0));
+    assert!(
+        in_shadow < 0.8 * in_sun,
+        "the foam in the slab's shadow is {in_shadow}, in the sun {in_sun}"
+    );
+    let same_place = patch(&open, -0.5);
+    assert!(
+        (same_place - in_sun).abs() < 0.1 * in_sun,
+        "with no slab the same foam is {same_place}, as bright as the rest ({in_sun})"
     );
 }

@@ -4,6 +4,11 @@
 // pipeline: the waves were frozen at t = 1.0 in a shader nobody was drawing.
 // No shadow group; skeleton/instance from #{SKELETON_GROUP}/#{INSTANCE_GROUP} (3/4 native, 2/3 web).
 #import gizmo::common::{SceneUniforms, apply_fog, scene_environment, D_GGX, V_SmithJointGGX}
+#ifdef SUN_SHADOWS
+#ifndef SUN_SHADOW_PER_VERTEX
+#import gizmo::common::{sun_shadow_visibility, receiver_axes, shadow_distance_fade}
+#endif
+#endif
 #import gizmo::fog::height_fog
 
 @group(0) @binding(0)
@@ -24,6 +29,10 @@ struct WaterUniforms {
     foam: vec4<f32>,
     // rgb = absorption per metre.
     absorb: vec4<f32>,
+    // The wake (`Renderer::set_wake`): the circle that holds it (x, z, radius) and how many patches
+    // it has; then the patches, each x, z, radius, strength.
+    wake_bounds: vec4<f32>,
+    wakes: array<vec4<f32>, 64>,
 };
 @group(0) @binding(18)
 var<uniform> water: WaterUniforms;
@@ -36,6 +45,16 @@ var t_behind: texture_2d<f32>;
 var s_behind: sampler;
 @group(0) @binding(14)
 var t_behind_depth: texture_depth_2d;
+
+// The sun's cascades (the desktop's shadow group, which the water's layout has always held).
+#ifdef SUN_SHADOWS
+#ifndef SUN_SHADOW_PER_VERTEX
+@group(#{SUN_SHADOW_GROUP}) @binding(#{SUN_SHADOW_TEXTURE_BINDING})
+var t_shadow: texture_depth_2d_array;
+@group(#{SUN_SHADOW_GROUP}) @binding(#{SUN_SHADOW_SAMPLER_BINDING})
+var s_shadow: sampler_comparison;
+#endif
+#endif
 
 @group(1) @binding(0)
 var t_diffuse: texture_2d<f32>;
@@ -264,6 +283,23 @@ fn water_depth(pixel: vec2<i32>, world_position: vec3<f32>, view_dir: vec3<f32>)
     return dot(world_position - h.xyz / h.w, view_dir);
 }
 
+// How white the wake is at the world point `p` (`Renderer::set_wake`): the sum of its patches, each
+// falling off to nothing at its radius. A pixel outside the circle that holds the wake looks at none.
+fn wake_at(p: vec2<f32>) -> f32 {
+    let bounds = water.wake_bounds;
+    if (bounds.w < 0.5 || distance(p, bounds.xy) > bounds.z) {
+        return 0.0;
+    }
+    var white = 0.0;
+    let n = u32(bounds.w);
+    for (var i = 0u; i < n; i += 1u) {
+        let w = water.wakes[i];
+        let d = distance(p, w.xy) / max(w.z, 1.0e-3);
+        white += w.w * clamp(1.0 - d * d, 0.0, 1.0);
+    }
+    return clamp(white, 0.0, 1.0);
+}
+
 // The scene's sky along `dir`, `roughness` rough: what the lit shaders light and reflect by.
 fn sky(dir: vec3<f32>, roughness: f32) -> vec3<f32> {
     return scene_environment(
@@ -354,7 +390,32 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
 
     let has_sun = scene.sun_direction.w;
     let L = normalize(-scene.sun_direction.xyz);
-    let sun = scene.sun_color.xyz * scene.sun_color.w * has_sun;
+    // What stands between the sun and this point of the water — a hull, a cliff — shades it.
+    var lit_by_sun = 1.0;
+#ifdef SUN_SHADOWS
+#ifndef SUN_SHADOW_PER_VERTEX
+    let view_depth = dot(in.world_position - scene.camera_pos.xyz, scene.camera_forward.xyz);
+    let shadow_fade = shadow_distance_fade(view_depth, scene.cascade_splits.w);
+    if (has_sun > 0.5 && shadow_fade > 0.0) {
+        var cascade = 3u;
+        if (view_depth < scene.cascade_splits.z) { cascade = 2u; }
+        if (view_depth < scene.cascade_splits.y) { cascade = 1u; }
+        if (view_depth < scene.cascade_splits.x) { cascade = 0u; }
+        // The still surface's plane: the waves' slopes would only make the shadow's edge crawl.
+        let flat_n = vec3<f32>(0.0, 1.0, 0.0);
+        let axes = receiver_axes(dpdx(in.world_position), dpdy(in.world_position), flat_n);
+        lit_by_sun = mix(
+            1.0,
+            sun_shadow_visibility(
+                t_shadow, s_shadow, scene.light_view_proj[cascade], i32(cascade), scene.cascade_params.y,
+                in.world_position, flat_n, axes, L, scene.shadow_bias.xy, scene.camera_forward.w,
+            ),
+            shadow_fade,
+        );
+    }
+#endif
+#endif
+    let sun = scene.sun_color.xyz * scene.sun_color.w * has_sun * lit_by_sun;
     let sky_up = sky(vec3<f32>(0.0, 1.0, 0.0), 1.0);
 
     // ── The body: what comes back out of the water ──
@@ -429,11 +490,16 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
     let breakup = foam_noise(in.rest, time);
     let threshold = mix(0.3, 0.95, water.shape.w);
     var foam = clamp((threshold - surface.jacobian) / 0.32, 0.0, 1.0) * step(0.001, water.shape.w);
-    foam *= clamp(breakup * 2.4 - 0.55, 0.0, 1.0) * clamp(1.0 - footprint * 0.35, 0.0, 1.0)
-        + clamp(footprint * 0.35, 0.0, 1.0) * 0.45;
+    let fine = foam_noise(in.rest * 3.1, time * 1.3);
+    foam *= clamp(breakup * 2.6 - 0.7, 0.0, 1.0) * clamp(fine * 2.4 - 0.5, 0.0, 1.0) * clamp(1.0 - footprint * 0.35, 0.0, 1.0)
+        + clamp(footprint * 0.35, 0.0, 1.0) * 0.4;
     // A hand's width of it along the eye's line through the water, thinning outward.
     let contact = clamp(1.0 - depth_here / 0.28, 0.0, 1.0);
     foam = max(foam, contact * contact * clamp(breakup * 2.2 - 0.3, 0.0, 1.0) * step(0.001, water.shape.w));
+    // The wake a game laid: thick where it is fresh, breaking into streaks and holes as it thins.
+    let wake = wake_at(in.world_position.xz);
+    let streaks = foam_noise(in.rest * 2.3, time * 1.7) * 0.6 + foam_noise(in.rest * 0.7, time) * 0.4;
+    foam = max(foam, clamp(wake * 2.2 - 1.9 * (1.0 - streaks * 0.9) * (1.0 - wake * 0.55), 0.0, 1.0));
     let foam_lit = water.foam.rgb * (sky_up * 0.9 + sun_in * 0.75);
     lit = mix(lit, foam_lit, clamp(foam, 0.0, 1.0));
 

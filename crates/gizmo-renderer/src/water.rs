@@ -15,7 +15,11 @@
 //!   toward the sun, and — while it is drawn blended, `albedo.a < 1` — the scene **behind** it
 //!   bent by the surface and absorbed over [`clarity`](Water::clarity) metres, so a hull's
 //!   underwater lines and a shore's shallows show and fade;
-//! - **foam** where a crest is pulled sharp and where the water meets what stands in it.
+//! - **foam** where a crest is pulled sharp, where the water meets what stands in it, and where a
+//!   game lays a **wake** ([`WakePoint`], [`Renderer::set_wake`](crate::Renderer::set_wake)): the
+//!   white water a hull leaves astern and throws from its bow;
+//! - it takes the **sun's shadow** (on the desktop): what stands over it darkens its glitter, the
+//!   light in its body and its foam.
 //!
 //! The mesh is the game's: any flat grid in the XZ plane. The waves are placed in **world** space,
 //! so a grid that follows the camera ([`ocean_grid`]) shows a sea that stays where it is.
@@ -48,6 +52,69 @@ pub struct Water {
     pub ripples: f32,
     /// How far the scene behind the surface is bent, `0` (not at all) to about `2`.
     pub refraction: f32,
+}
+
+/// The most [`WakePoint`]s the water draws ([`Renderer::set_wake`](crate::Renderer::set_wake)).
+pub const MAX_WAKE_POINTS: usize = 64;
+
+/// A patch of white water: where a hull has just been, where its bow breaks the sea.
+///
+/// A wake is a run of these — a game drops one every couple of metres a ship travels, lets each
+/// widen and fade as it ages, and hands the lot to
+/// [`Renderer::set_wake`](crate::Renderer::set_wake) every frame. Patches closer together than
+/// their radius read as one band. The water breaks them up with the same drifting noise as its
+/// crests' foam, lights them as it lights that, and they ride the waves: a patch is a place on
+/// the sea, not a decal over it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WakePoint {
+    /// Where, in the world's XZ plane.
+    pub position: gizmo_math::Vec2,
+    /// How far from there the white water reaches, metres.
+    pub radius: f32,
+    /// How white, `0` (gone) to `1`.
+    pub strength: f32,
+}
+
+impl WakePoint {
+    /// A patch at `position` reaching `radius` metres, `strength` white.
+    #[must_use]
+    pub fn new(position: gizmo_math::Vec2, radius: f32, strength: f32) -> Self {
+        Self {
+            position,
+            radius,
+            strength,
+        }
+    }
+}
+
+/// The wake as the shader reads it: a row a patch (`x`, `z`, radius, strength), and the circle
+/// that holds them all with their count — outside it a pixel does not look at any.
+fn wake_rows(points: &[WakePoint]) -> ([[f32; 4]; MAX_WAKE_POINTS], [f32; 4]) {
+    let mut rows = [[0.0; 4]; MAX_WAKE_POINTS];
+    let live: Vec<&WakePoint> = points
+        .iter()
+        .filter(|p| p.strength > 0.0 && p.radius > 0.0 && p.position.is_finite())
+        .take(MAX_WAKE_POINTS)
+        .collect();
+    if live.is_empty() {
+        return (rows, [0.0; 4]);
+    }
+    let (mut lo, mut hi) = (live[0].position, live[0].position);
+    for (row, p) in rows.iter_mut().zip(&live) {
+        *row = [p.position.x, p.position.y, p.radius, p.strength.min(1.0)];
+        lo = lo.min(p.position - gizmo_math::Vec2::splat(p.radius));
+        hi = hi.max(p.position + gizmo_math::Vec2::splat(p.radius));
+    }
+    let centre = (lo + hi) * 0.5;
+    (
+        rows,
+        [
+            centre.x,
+            centre.y,
+            (hi - lo).length() * 0.5,
+            live.len() as f32,
+        ],
+    )
 }
 
 impl Default for Water {
@@ -151,6 +218,8 @@ impl Water {
                 self.sea.max_height(),
             ],
             absorb: [absorb.x, absorb.y, absorb.z, 0.0],
+            wake_bounds: [0.0; 4],
+            wakes: [[0.0; 4]; MAX_WAKE_POINTS],
         }
     }
 }
@@ -172,12 +241,18 @@ pub(crate) struct WaterUniform {
     foam: [f32; 4],
     /// Absorption per metre, by channel.
     absorb: [f32; 4],
+    /// The circle that holds the wake (`x`, `z`, radius) and how many patches it has.
+    wake_bounds: [f32; 4],
+    /// The wake's patches: `x`, `z`, radius, strength.
+    wakes: [[f32; 4]; MAX_WAKE_POINTS],
 }
 
 /// The water's uniform buffer on group 0 (binding 18), and what is in it.
 pub(crate) struct WaterState {
     pub(crate) buffer: wgpu::Buffer,
     pub(crate) water: Water,
+    /// The wake as last written (`wake_rows`).
+    wake: ([[f32; 4]; MAX_WAKE_POINTS], [f32; 4]),
 }
 
 impl WaterState {
@@ -191,13 +266,31 @@ impl WaterState {
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             },
         );
-        Self { buffer, water }
+        Self {
+            buffer,
+            water,
+            wake: ([[0.0; 4]; MAX_WAKE_POINTS], [0.0; 4]),
+        }
+    }
+
+    fn write(&self, queue: &wgpu::Queue) {
+        let mut uniform = self.water.uniform();
+        (uniform.wakes, uniform.wake_bounds) = self.wake;
+        queue.write_buffer(&self.buffer, 0, bytemuck::bytes_of(&uniform));
     }
 
     pub(crate) fn set(&mut self, queue: &wgpu::Queue, water: Water) {
         if water != self.water {
             self.water = water;
-            queue.write_buffer(&self.buffer, 0, bytemuck::bytes_of(&water.uniform()));
+            self.write(queue);
+        }
+    }
+
+    pub(crate) fn set_wake(&mut self, queue: &wgpu::Queue, points: &[WakePoint]) {
+        let wake = wake_rows(points);
+        if wake != self.wake {
+            self.wake = wake;
+            self.write(queue);
         }
     }
 }
@@ -379,11 +472,44 @@ mod tests {
         }
     }
 
-    /// The uniform is rows of four floats — 592 bytes, the size `water.wgsl` declares — and says
+    /// A wake is packed with the circle that holds it: a pixel outside that circle looks at none of
+    /// its patches. Patches that are gone are left out, and the sixty-fifth is not drawn.
+    #[test]
+    fn a_wake_is_packed_with_the_circle_that_holds_it() {
+        use gizmo_math::Vec2;
+        let (rows, bounds) = wake_rows(&[]);
+        assert_eq!((rows[0], bounds), ([0.0; 4], [0.0; 4]));
+        let wake = [
+            WakePoint::new(Vec2::new(10.0, 0.0), 2.0, 1.0),
+            WakePoint::new(Vec2::new(0.0, 0.0), 3.0, 0.0),
+            WakePoint::new(Vec2::new(20.0, 0.0), 4.0, 1.5),
+        ];
+        let (rows, bounds) = wake_rows(&wake);
+        assert_eq!(rows[0], [10.0, 0.0, 2.0, 1.0]);
+        assert_eq!(
+            rows[1],
+            [20.0, 0.0, 4.0, 1.0],
+            "the faded patch is left out"
+        );
+        assert_eq!(bounds[3], 2.0);
+        // From x = 8 to x = 24, z = −4 to 4: every patch is inside the circle.
+        assert_eq!((bounds[0], bounds[1]), (16.0, 0.0));
+        for p in [&wake[0], &wake[2]] {
+            assert!(
+                p.position.distance(Vec2::new(bounds[0], bounds[1])) + p.radius <= bounds[2] + 1e-4
+            );
+        }
+        let many: Vec<WakePoint> = (0..80)
+            .map(|i| WakePoint::new(Vec2::new(i as f32, 0.0), 1.0, 1.0))
+            .collect();
+        assert_eq!(wake_rows(&many).1[3], MAX_WAKE_POINTS as f32);
+    }
+
+    /// The uniform is rows of four floats — the size `water.wgsl` declares — and says
     /// what the water is: its waves as the sea packs them, its level, its colours.
     #[test]
     fn the_water_uniform_is_what_the_shader_declares() {
-        assert_eq!(std::mem::size_of::<WaterUniform>(), (32 + 5) * 16);
+        assert_eq!(std::mem::size_of::<WaterUniform>(), (32 + 5 + 1 + 64) * 16);
         let sea = Sea::from_wind(0.3, 9.0, 1.5);
         let water = Water::new(sea).with_clarity(6.0).with_foam(0.25);
         let u = water.uniform();

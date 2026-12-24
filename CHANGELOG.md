@@ -50,6 +50,19 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Water carries a wake and takes the sun's shadow: `Renderer::set_wake`, `water::WakePoint`.**
+  A ship crossed the ocean and left it as it found it, and lay on it without a shadow: the water
+  shader had foam only where a crest broke or the surface met something, and never read the
+  shadow maps (Karayel, 2026-12-24). `set_wake(&[WakePoint])` lays up to `MAX_WAKE_POINTS` (64)
+  patches of white water — a place on the surface, a radius, a strength — which the surface
+  draws as foam, broken into streaks that drift, densest at a patch's middle; a game drops them
+  along a hull's track and lets them widen and fade. The uniform carries the circle that holds
+  them all, so water outside it pays one comparison. And the sun's light on the water — its
+  glitter, the light through the crests, the foam's brightness — is weighed by the cascades'
+  visibility at the still surface's plane, as a lit mesh's is, so a hull's shadow lies on the
+  water beside it. Tests, on a GPU (`crates/gizmo/tests/ocean.rs`, `--ignored`):
+  `a_wake_whitens_the_water_where_it_is_laid` and `water_takes_the_sun_s_shadow`, both of which
+  fail with the shader's term switched off; and `a_wake_is_packed_with_the_circle_that_holds_it`.
 - **Water is an ocean: `Renderer::set_water`, `gizmo::renderer::water::{Water, ocean_grid}`.**
   `MaterialType::Water` drew a pale sheet: four fixed waves placed by the mesh's own coordinates
   (two tiles did not meet), a constant for the sky it reflected, Phong for the sun, nothing of
@@ -447,6 +460,12 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A low sun's sky is not olive.** `Sky::atmosphere` reddened the sun by Rayleigh and Mie
+  extinction alone, and what was left of a low sun's light scattered into a green-grey dome — the
+  corner of the sky away from a 10° sun measured (0.51, 0.56, 0.56). Ozone's absorption of
+  yellow-green over the sun's path (the Chappuis band) is what keeps a twilight zenith blue; it is
+  now in the sun's extinction. `the_sky_that_lights_the_scene_is_behind_it` asserts the far corner
+  is bluer than it is green, which fails without it.
 - **A character stands on a moving kinematic body where it is, not a step behind.** The
   character step runs before the rigid step and saw every body where the last rigid step left
   it; a kinematic body moves *in* the rigid step. A lift's passenger was a step of the lift's

@@ -1192,6 +1192,13 @@ impl Renderer {
         self.scene.water.set(&self.queue, water);
     }
 
+    /// Lays the wake on the water: the patches of white water it draws from now on (up to
+    /// [`MAX_WAKE_POINTS`](crate::water::MAX_WAKE_POINTS); an empty slice clears it). See
+    /// [`WakePoint`](crate::water::WakePoint).
+    pub fn set_wake(&mut self, points: &[crate::water::WakePoint]) {
+        self.scene.water.set_wake(&self.queue, points);
+    }
+
     /// The frame's water, as last set (the default until then).
     #[must_use]
     pub fn water(&self) -> crate::water::Water {

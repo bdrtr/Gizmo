@@ -602,7 +602,10 @@ fn atmosphere_sky(dir: vec3<f32>, roughness: f32, haze: f32, tint: vec3<f32>, gr
     // Sunlight where it enters the view ray, reddened by the air it has crossed; nothing after the
     // sun is well under the horizon.
     let dusk = smoothstep(-0.12, 0.02, to_sun.y) * sun.w;
-    let sunlight = exp(-tau_sun) * dusk;
+    // Ozone takes the yellow-green out of a long path (the Chappuis band): what keeps a low sun's
+    // light from going olive and turns the twilight zenith blue.
+    let ozone = vec3<f32>(0.012, 0.052, 0.006) * sun_mass;
+    let sunlight = exp(-tau_sun - ozone) * dusk;
 
     let mu = dot(d, to_sun);
     let phase_r = 0.0596831 * (1.0 + mu * mu);
