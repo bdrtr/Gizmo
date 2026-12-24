@@ -65,7 +65,7 @@
 #ifdef LOBES
 #import gizmo::pbr_ext::{compute_direct_lighting_anisotropic, subsurface_ambient, anisotropic_reflection, coat_env_attenuation, coat_env_specular, layer_clear_coat, subsurface_light}
 #endif
-#import gizmo::surface::{Surface, tangent_frame, handedness_under, clip_height, clipped_away, clip_cap, rain_on, rain_ripples, ripple_footprint, wet_surface, Beads, bead_density, rain_beads, beaded}
+#import gizmo::surface::{Surface, tangent_frame, handedness_under, sway_reach, wind_sway, clip_height, clipped_away, clip_cap, rain_on, rain_ripples, ripple_footprint, wet_surface, Beads, bead_density, rain_beads, beaded}
 #ifdef CUSTOM_SURFACE
 #import gizmo::surface::{SurfaceInput}
 #import gizmo::custom_surface::{material_surface}
@@ -391,7 +391,14 @@ fn vs_main(@builtin(instance_index) instance_idx: u32, input: VertexInput) -> Ve
 
     // Objenin Vertex'ini dünya evrenine taşı (Model space -> Skin space -> World space)
     let skinned_pos = skin_mat * vec4<f32>(input.position, 1.0);
-    let world_pos = model * vec4<f32>(skinned_pos.xyz, 1.0);
+    let rest_pos = model * vec4<f32>(skinned_pos.xyz, 1.0);
+    // What sways is carried by the wind from where it rests, as the G-buffer's vertex stage carries it.
+    let reach = sway_reach(inst.texture) * input.color.a;
+    var world_pos = rest_pos;
+    if (reach > 0.0) {
+        let sway_normal = inverse_transpose_3x3(mat3x3<f32>(model[0].xyz, model[1].xyz, model[2].xyz)) * (inverse_transpose_3x3(mat3x3<f32>(skin_mat[0].xyz, skin_mat[1].xyz, skin_mat[2].xyz)) * input.normal);
+        world_pos = vec4<f32>(rest_pos.xyz + wind_sway(rest_pos.xyz, sway_normal, reach, scene.wind.xyz, scene.cascade_params.z), 1.0);
+    }
     out.world_position = world_pos.xyz;
 #ifndef SUN_SHADOW_PER_VERTEX
     out.surface_local = input.position;

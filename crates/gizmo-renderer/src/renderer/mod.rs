@@ -1192,6 +1192,19 @@ impl Renderer {
         self.scene.water.set(&self.queue, water);
     }
 
+    /// Sets the wind over the scene, or stills it (`None`): what moves every surface that sways
+    /// ([`MeshRenderer::sway`](crate::components::MeshRenderer::sway)) from now on. See
+    /// [`Wind`](crate::frame_uniforms::Wind).
+    pub fn set_wind(&mut self, wind: Option<crate::frame_uniforms::Wind>) {
+        self.scene.wind = wind;
+    }
+
+    /// The wind, as last set (`None`: still air).
+    #[must_use]
+    pub fn wind(&self) -> Option<crate::frame_uniforms::Wind> {
+        self.scene.wind
+    }
+
     /// Lays the wake on the water: the patches of white water it draws from now on (up to
     /// [`MAX_WAKE_POINTS`](crate::water::MAX_WAKE_POINTS); an empty slice clears it). See
     /// [`WakePoint`](crate::water::WakePoint).
@@ -2565,14 +2578,15 @@ mod tests {
     #[test]
     fn test_gpu_uniform_struct_sizes() {
         // Extremely critical alignment checks to prevent runtime pipeline crashes on GPU
-        // 64 bytes a light of `LightData` and 4 of its shadow's entry, 3 312 fixed (3 328 with `display_fog`,
+        // 64 bytes a light of `LightData` and 4 of its shadow's entry, 3 328 fixed since the wind, 2026-12-24
+        // (3 312 before; 3 328 with `display_fog`,
         // 2026-11-28 to 2026-11-30; 656 until the
         // local shadow layers, 2026-11-11; 3 216 until the wetness, 3 232 until the rain map, 2026-11-19).
-        let expect_scene = 3312 + crate::frame_uniforms::MAX_LIGHTS * 68;
+        let expect_scene = 3328 + crate::frame_uniforms::MAX_LIGHTS * 68;
         assert_eq!(
             std::mem::size_of::<crate::gpu_types::SceneUniforms>(),
             expect_scene,
-            "SceneUniforms size shifted from 3312 + 68*MAX_LIGHTS bytes!"
+            "SceneUniforms size shifted from 3328 + 68*MAX_LIGHTS bytes!"
         );
         assert_eq!(
             std::mem::size_of::<crate::gpu_types::LightData>(),

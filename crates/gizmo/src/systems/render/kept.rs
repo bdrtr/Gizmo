@@ -98,8 +98,12 @@ pub(super) fn prepare(
     let sz = drawn_model.z_axis.truncate().length();
     let radius = local_r * sx.max(sy).max(sz);
     // ONE `Aabb::transform` for every decision about this object: culling, the shadow maps, the
-    // scene's extent.
+    // scene's extent. Widened by as far as the wind can carry it, if it sways.
     let aabb = mesh.bounds.transform(&drawn_model);
+    let aabb = match mesh_renderer.sway > 0.0 {
+        true => aabb.expand(crate::renderer::Wind::reach(mesh_renderer.sway)),
+        false => aabb,
+    };
 
     // What the shader is handed, which is not always what was authored: a PLACED backdrop rides the
     // same pipeline as a locked one, and that pipeline adds the camera position in the vertex
@@ -130,6 +134,7 @@ pub(super) fn prepare(
     .with_texture_of(mat)
     .with_shadow_receiving(mesh_renderer.receives_shadows)
     .with_clip(mesh_renderer.clip_above)
+    .with_sway(mesh_renderer.sway)
     .with_fog_of_war(mesh_renderer.fog_of_war);
     // How much a mirror reflects, for its shader alone: no other pipeline draws this batch while it
     // has a capture, and the plain one ignores `ambient`.

@@ -645,6 +645,15 @@ pub struct MeshRenderer {
     /// Honoured by every surface the engine draws and a game's `SurfaceMaterial` and `CustomMaterial`; a
     /// blended draw is exempt over the share of the pixel it covers.
     pub fog_of_war: bool,
+    /// How far the wind moves it, metres: cloth, a flag, leaves. 0 (the default) is rigid.
+    ///
+    /// Under a [`Wind`](crate::frame_uniforms::Wind) (`Renderer::set_wind`) each vertex is carried
+    /// out along its normal and a little down the wind, by ripples that run down the wind, as far
+    /// as this times the vertex's weight — its colour's alpha, which is 1 unless the mesh was
+    /// painted: 0 pins a vertex (a sail's edge on its yard, a leaf's stem). In every pass, so the
+    /// shadow sways with it; its box is widened by twice this for culling. Stored in 5 mm steps,
+    /// to ten metres. Lit surfaces only (`Pbr`, a game's `CustomSurface`).
+    pub sway: f32,
 }
 
 /// What an object contributes to the shadow maps and to the picture.
@@ -685,7 +694,14 @@ impl MeshRenderer {
             render_order: 0,
             clip_above: None,
             fog_of_war: true,
+            sway: 0.0,
         }
+    }
+
+    /// Builder form: `MeshRenderer::new().with_sway(0.3)` — see [`sway`](Self::sway).
+    pub fn with_sway(mut self, metres: f32) -> Self {
+        self.sway = metres.max(0.0);
+        self
     }
 
     /// Builder form: `MeshRenderer::new().with_lod_bias(2.0)`.

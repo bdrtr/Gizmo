@@ -83,6 +83,8 @@ pub struct SceneState {
     pub(crate) forward_probes: ForwardProbes,
     /// The frame's water and its uniform on group 0 (`crate::water`).
     pub(crate) water: crate::water::WaterState,
+    /// The wind (`Renderer::set_wind`); `None` is still air.
+    pub(crate) wind: Option<crate::frame_uniforms::Wind>,
     /// What draws `Renderer::sky` behind the scene (`Sky::background`): group 0 and three vertices.
     pub sky_background_pipeline: wgpu::RenderPipeline,
     /// Whether the forward-only path's lit pipelines are built with the sun's shadow (`SUN_SHADOWS`):
@@ -1558,6 +1560,7 @@ pub fn build_scene_pipelines(device: &wgpu::Device, queue: &wgpu::Queue) -> Scen
         env_cube,
         forward_probes,
         water,
+        wind: None,
         sky_background_pipeline,
         forward_sun_shadows: false,
         forward_local_light_maps: false,

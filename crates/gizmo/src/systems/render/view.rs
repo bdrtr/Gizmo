@@ -709,6 +709,10 @@ fn scene_setup(
                 wetness: renderer.wetness,
                 rainfall: renderer.rainfall,
                 rain_map,
+                wind: renderer.wind(),
+                since_last_frame: world
+                    .get_resource::<crate::core::time::Time>()
+                    .map_or(0.0, |t| t.dt()),
             },
             // Every path draws the sun's cascades and the local lights' layers unless a game says not
             // to (`ShadowSettings::draws_maps`: `enabled`, and on the forward-only path `forward_only`).
@@ -736,6 +740,9 @@ fn upload_scene(
 ) {
     let light_view_projs: [[[f32; 4]; 4]; 4] =
         setup.cascade_view_projs.map(|m| m.to_cols_array_2d());
+    // The wind, for the passes that have no scene block: a surface that sways casts the shadow of
+    // where it has swayed to.
+    let wind = renderer.wind().map_or([0.0; 3], |w| w.uniform());
 
     // The local lights' shadow layers: the array grown to hold them, each layer's matrix where its
     // pass reads it.
@@ -784,11 +791,14 @@ fn upload_scene(
         renderer.queue.write_buffer(
             renderer.scene.view_local_shadow_buffer(i),
             0,
-            bytemuck::bytes_of(&crate::renderer::gpu_types::ShadowVsUniform::new(
-                layer.view_proj.to_cols_array_2d(),
-                cam_pos.to_array(),
-                elapsed_time,
-            )),
+            bytemuck::bytes_of(
+                &crate::renderer::gpu_types::ShadowVsUniform::new(
+                    layer.view_proj.to_cols_array_2d(),
+                    cam_pos.to_array(),
+                    elapsed_time,
+                )
+                .with_wind(wind),
+            ),
         );
     }
 
@@ -809,11 +819,14 @@ fn upload_scene(
         renderer.queue.write_buffer(
             renderer.scene.view_shadow_cascade_buffer(i),
             0,
-            bytemuck::bytes_of(&crate::renderer::gpu_types::ShadowVsUniform::new(
-                *light_view_proj,
-                cam_pos.to_array(),
-                elapsed_time,
-            )),
+            bytemuck::bytes_of(
+                &crate::renderer::gpu_types::ShadowVsUniform::new(
+                    *light_view_proj,
+                    cam_pos.to_array(),
+                    elapsed_time,
+                )
+                .with_wind(wind),
+            ),
         );
     }
     // Whether this view's air has anything to scatter: without, the volumetric passes are skipped. Its
@@ -827,6 +840,7 @@ fn upload_scene(
                 setup.frame.camera.view_proj,
                 cam_pos,
                 elapsed_time,
+                wind,
             );
         }
     }

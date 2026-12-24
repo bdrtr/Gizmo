@@ -542,7 +542,8 @@ pub struct ShadowVsUniform {
     /// `SurfaceInput::camera_position` when its shadow is cut where it is.
     pub camera_position: [f32; 4],
     /// `x`: the frame's clock, `SceneUniforms::cascade_params.z`'s, which a surface that cuts itself
-    /// by time reads; the rest unused.
+    /// by time reads; `yzw`: the frame's wind ([`Wind::uniform`](crate::frame_uniforms::Wind::uniform)),
+    /// by which a surface that sways is moved in this pass as it is in the frame.
     pub params: [f32; 4],
 }
 
@@ -561,6 +562,14 @@ impl ShadowVsUniform {
             camera_position: [x, y, z, 1.0],
             params: [elapsed_time, 0.0, 0.0, 0.0],
         }
+    }
+
+    /// The same pass under the frame's `wind` ([`Wind::uniform`](crate::frame_uniforms::Wind::uniform)):
+    /// a surface that sways casts the shadow of where it has swayed to.
+    #[must_use]
+    pub fn with_wind(mut self, wind: [f32; 3]) -> Self {
+        [self.params[1], self.params[2], self.params[3]] = wind;
+        self
     }
 }
 
@@ -685,8 +694,12 @@ pub struct SceneUniforms {
     /// gives it: 0 = none, else its first layer + 1, with `LOCAL_SHADOW_CUBE` set for six layers.
     /// Four slots to a row — a uniform array's elements sit 16 bytes apart.
     pub light_shadows: [[u32; 4]; crate::frame_uniforms::MAX_LIGHTS / 4],
-    // Total: 3 312 + 68·MAX_LIGHTS bytes (20 720 at MAX_LIGHTS = 256). The 64 KiB uniform floor
-    // caps this layout at 915 lights — checked by `frame_uniforms`'s
+    /// `Renderer::set_wind`: xy = the wind's velocity along world X and Z (m/s), z = how gusty it
+    /// is, w = seconds since the last frame (where a swaying surface was then, for its motion
+    /// vector). Zeros: still air. Read through `gizmo::surface::wind_sway`.
+    pub wind: [f32; 4],
+    // Total: 3 328 + 68·MAX_LIGHTS bytes (20 736 at MAX_LIGHTS = 256). The 64 KiB uniform floor
+    // caps this layout at 914 lights — checked by `frame_uniforms`'s
     // `the_scene_block_fits_the_uniform_binding_floor_…`.
 }
 
@@ -725,6 +738,11 @@ impl From<&crate::local_shadows::LocalShadowLayer> for LocalShadowLayerRaw {
 pub const INSTANCE_CLIPPED: u32 = 1;
 /// `InstanceRaw::texture.w`'s flag for an object the fog of war leaves alone ([`InstanceRaw::with_fog_of_war`]).
 pub const INSTANCE_FOG_EXEMPT: u32 = 2;
+/// `InstanceRaw::texture.w`'s two flags: the bits above them are the instance's sway
+/// ([`InstanceRaw::with_sway`]).
+const INSTANCE_FLAGS: u32 = INSTANCE_CLIPPED | INSTANCE_FOG_EXEMPT;
+/// What one step of an instance's sway is, in metres: `surface.wgsl`'s `sway_reach` reads it back.
+pub const SWAY_STEP: f32 = 0.005;
 
 /// One draw's per-instance record: its transform and the material values that do not live in a
 /// bind group.
@@ -889,6 +907,18 @@ impl InstanceRaw {
             Some(h) => (h, (flags | INSTANCE_CLIPPED) as f32),
             None => (0.0, flags as f32),
         };
+        self
+    }
+
+    /// Carry [`MeshRenderer::sway`](crate::components::MeshRenderer::sway) in `texture.w`, above its
+    /// two flag bits: metres in steps of [`SWAY_STEP`], to 2 047 of them (ten metres), which with
+    /// the flags is a whole number an `f32` holds exactly.
+    #[must_use]
+    #[inline]
+    pub fn with_sway(mut self, metres: f32) -> Self {
+        let flags = self.texture[3] as u32 & INSTANCE_FLAGS;
+        let steps = (metres.max(0.0) / SWAY_STEP).round().min(2047.0) as u32;
+        self.texture[3] = (flags | (steps << 2)) as f32;
         self
     }
 
@@ -1272,7 +1302,7 @@ mod tests {
             80,
             "LocalShadowLayerRaw = mat4 + vec4"
         );
-        // The fixed part is 3 312 bytes (3 328 with `display_fog`, 2026-11-28 to 2026-11-30; 560 until `fog` / `fog_shape` and `shadow_bias` were
+        // The fixed part is 3 328 bytes since `wind`, 2026-12-24 (3 312 before; 3 328 with `display_fog`, 2026-11-28 to 2026-11-30; 560 until `fog` / `fog_shape` and `shadow_bias` were
         // appended, 2026-11-02; 608 until the three `sky_*` rows, 2026-11-03; 656 until the local
         // shadow layers, 2026-11-11; 3 216 until `wetness`, 3 232 until the rain map, 2026-11-19); each light slot is 64 bytes of `LightData` and 4 of
         // `light_shadows`. Expressed against MAX_LIGHTS so raising the light ceiling does not
@@ -1280,9 +1310,53 @@ mod tests {
         // layout drifts).
         assert_eq!(
             std::mem::size_of::<SceneUniforms>(),
-            3312 + crate::frame_uniforms::MAX_LIGHTS * 68,
+            3328 + crate::frame_uniforms::MAX_LIGHTS * 68,
             "SceneUniforms total"
         );
+    }
+
+    /// An instance's sway rides `texture.w` above the two flags, in 5 mm steps the shader reads back
+    /// (`surface.wgsl`'s `sway_reach`: `f32(u32(w) >> 2) * 0.005`), and neither disturbs the other.
+    #[test]
+    fn an_instance_s_sway_rides_above_its_flags() {
+        let reach = |i: &InstanceRaw| ((i.texture[3] as u32) >> 2) as f32 * SWAY_STEP;
+        let flags = |i: &InstanceRaw| i.texture[3] as u32 & 3;
+        let plain = InstanceRaw::new(
+            [[0.0; 4]; 4],
+            [1.0; 4],
+            0.5,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            [0.0; 3],
+            [0.0; 3],
+        );
+        assert_eq!((reach(&plain), flags(&plain)), (0.0, 0));
+        for metres in [0.0, 0.005, 0.08, 0.3, 1.0, 10.0] {
+            let swaying = plain
+                .with_clip(Some(2.5))
+                .with_sway(metres)
+                .with_fog_of_war(false);
+            assert!(
+                (reach(&swaying) - metres).abs() < SWAY_STEP * 0.51,
+                "{metres} m rode as {}",
+                reach(&swaying)
+            );
+            assert_eq!(flags(&swaying), INSTANCE_CLIPPED | INSTANCE_FOG_EXEMPT);
+            assert_eq!(swaying.texture[2], 2.5, "the cut's height is kept");
+            // Set again, and with the flags changed after: neither is lost.
+            let again = swaying.with_sway(metres).with_clip(None);
+            assert!((reach(&again) - metres).abs() < SWAY_STEP * 0.51);
+            assert_eq!(flags(&again), INSTANCE_FOG_EXEMPT);
+        }
+        assert_eq!(
+            reach(&plain.with_sway(1.0e6)),
+            2047.0 * SWAY_STEP,
+            "held to its ten metres"
+        );
+        assert_eq!(reach(&plain.with_sway(-1.0)), 0.0);
     }
 
     #[test]

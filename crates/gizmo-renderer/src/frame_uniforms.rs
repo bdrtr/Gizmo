@@ -72,7 +72,7 @@ use gizmo_math::{Mat4, Vec3};
 /// many lights are actually in view.
 ///
 /// Why not more: the light array lives in the *uniform* block, 64 bytes a light and 4 more for its
-/// shadow's entry, so the hard ceiling is `(65536 - 3312) / 68` = 915 lights, and past a few hundred
+/// shadow's entry, so the hard ceiling is `(65536 - 3328) / 68` = 914 lights, and past a few hundred
 /// the honest move is to put the array in a storage buffer rather than to inch this number toward a
 /// cliff. 256 is a round number well inside the limit that no hand-lit scene is going to reach.
 pub const MAX_LIGHTS: usize = 256;
@@ -207,6 +207,65 @@ pub struct EnvironmentFrame {
     /// The rain map this frame drew (`crate::rain_map`): its matrix and its resolution. `None`: no map,
     /// and the rain falls everywhere it falls.
     pub rain_map: Option<(Mat4, u32)>,
+    /// The wind (`Renderer::set_wind`); `None`: still air, and nothing sways.
+    pub wind: Option<Wind>,
+    /// Seconds since the last frame: where what sways was then, for its motion vector.
+    pub since_last_frame: f32,
+}
+
+/// The wind over the scene — `Renderer::set_wind`: what moves a surface that sways
+/// ([`MeshRenderer::sway`](crate::components::MeshRenderer::sway)) — a sail, a flag, a leaf.
+///
+/// It is drawn, not simulated: each vertex of a swaying surface is carried out along its normal
+/// and a little down the wind by ripples that run down the wind at its pace, as far as the
+/// surface's sway times the vertex's weight (its colour's alpha: 0 is pinned — a sail's edge on
+/// its yard, a leaf's stem). The same in every pass, so its shadow sways with it and its motion
+/// vector is its own. Lit surfaces only (`Pbr` and a game's `CustomSurface`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct Wind {
+    /// Where it blows toward, radians about +Y from +X (toward +Z at a quarter turn): a
+    /// [`Wave`](gizmo_math::Wave)'s heading, a [`Sea::from_wind`](gizmo_math::Sea::from_wind)'s.
+    pub heading: f32,
+    /// Metres a second. A surface sways its full reach at 10 m/s, in proportion below, and a
+    /// quarter more at most above.
+    pub speed: f32,
+    /// How gusty it is, 0 … 1: the share by which its strength rises and falls as gusts tens of
+    /// metres long pass.
+    pub gusts: f32,
+}
+
+impl Wind {
+    /// A wind toward `heading` at `speed` m/s, a third of it in gusts.
+    #[must_use]
+    pub fn new(heading: f32, speed: f32) -> Self {
+        Self {
+            heading,
+            speed: speed.max(0.0),
+            gusts: 0.35,
+        }
+    }
+
+    /// The same wind, `gusts` (0 … 1) of its strength coming and going.
+    #[must_use]
+    pub fn with_gusts(mut self, gusts: f32) -> Self {
+        self.gusts = gusts.clamp(0.0, 1.0);
+        self
+    }
+
+    /// As the shaders read it: its velocity along world X and Z, and its gusts.
+    #[must_use]
+    pub fn uniform(&self) -> [f32; 3] {
+        let (s, c) = self.heading.sin_cos();
+        [c * self.speed, s * self.speed, self.gusts]
+    }
+
+    /// The most a surface of `sway` metres is carried from its place, whatever the wind: what its
+    /// box is widened by for culling (`surface.wgsl`'s `wind_sway` is bounded by it).
+    #[must_use]
+    pub fn reach(sway: f32) -> f32 {
+        2.0 * sway.max(0.0)
+    }
 }
 
 /// How a [`Fog`] thickens with distance.
@@ -674,6 +733,10 @@ impl SceneUniforms {
             rain_params: environment
                 .rain_map
                 .map_or([0.0; 4], |(_, res)| crate::rain_map::RainMap::params(res)),
+            wind: environment.wind.map_or([0.0; 4], |w| {
+                let [x, z, gusts] = w.uniform();
+                [x, z, gusts, environment.since_last_frame.max(0.0)]
+            }),
             // Read by nothing today — the post composite owns exposure and `deferred_lighting.wgsl`
             // says as much next to the field it no longer reads. Fed from the camera in both paths
             // regardless, so a shader that starts reading it does not find two different answers.
@@ -984,6 +1047,19 @@ mod tests {
         }
     }
 
+    /// The wind reaches the shaders as its velocity along X and Z and its gusts; still air is zeros.
+    #[test]
+    fn the_wind_is_uploaded_as_its_velocity_and_gusts() {
+        let east = Wind::new(0.0, 8.0).with_gusts(0.2).uniform();
+        assert!((east[0] - 8.0).abs() < 1e-5 && east[1].abs() < 1e-5 && east[2] == 0.2);
+        // A quarter turn about +Y from +X is toward +Z, as a `Wave`'s heading is.
+        let south = Wind::new(std::f32::consts::FRAC_PI_2, 5.0).uniform();
+        assert!(south[0].abs() < 1e-5 && (south[1] - 5.0).abs() < 1e-5);
+        assert_eq!(Wind::new(1.0, -3.0).speed, 0.0, "no wind blows backwards");
+        assert_eq!(Wind::new(0.0, 1.0).with_gusts(7.0).gusts, 1.0);
+        assert_eq!(Wind::reach(0.25), 0.5);
+    }
+
     /// Padding is part of the layout, not slack: every shader's partial copy of the block indexes
     /// the fields after it by absolute offset.
     #[test]
@@ -1010,7 +1086,7 @@ mod tests {
         // And 4 bytes a light of `light_shadows`.
         assert_eq!(
             std::mem::size_of::<SceneUniforms>(),
-            3312 + MAX_LIGHTS * (LIGHT_BYTES + 4)
+            3328 + MAX_LIGHTS * (LIGHT_BYTES + 4)
         );
         assert_eq!(
             std::mem::offset_of!(SceneUniforms, inv_view_proj),
@@ -1026,7 +1102,7 @@ mod tests {
     ///
     /// `maxUniformBufferBindingSize` is **64 KiB** everywhere WebGPU runs — that is the
     /// guaranteed floor, and the number `MAX_LIGHTS` has always been argued against. The argument
-    /// lived in prose: docs/ENGINE.md works out `(65536 − 3312) / 68 = 915` lights as the hard
+    /// lived in prose: docs/ENGINE.md works out `(65536 − 3328) / 68 = 914` lights as the hard
     /// ceiling. Nothing computed it, so raising `MAX_LIGHTS` past it would have compiled, passed
     /// every test, and then failed at **run time** on the first machine that enforces the floor —
     /// as a bind-group validation error, which is the least informative place to learn about an
@@ -1055,14 +1131,14 @@ mod tests {
         // …and the ceiling the documentation argues from is the one this layout actually has.
         let fixed = block - MAX_LIGHTS * per_light;
         assert_eq!(
-            fixed, 3312,
-            "the block's fixed part (3328 with the display fog, 2026-11-28 to 2026-11-30, 560 before the fog override, 592 before the shadow bias, 608 \
+            fixed, 3328,
+            "the block's fixed part (3312 before the wind, 2026-12-24; 3328 with the display fog, 2026-11-28 to 2026-11-30, 560 before the fog override, 592 before the shadow bias, 608 \
              before the sky, 656 before the local shadow layers, 3216 before the wetness, 3232 before \
              the rain map)"
         );
         assert_eq!(
             (UNIFORM_FLOOR - fixed) / per_light,
-            915,
+            914,
             "the light ceiling docs/ENGINE.md quotes"
         );
     }

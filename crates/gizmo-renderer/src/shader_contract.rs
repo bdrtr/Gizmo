@@ -215,6 +215,7 @@ fn scene_layout() -> Vec<(&'static str, u32)> {
             "light_shadows",
             offset_of!(SceneUniforms, light_shadows) as u32,
         ),
+        ("wind", offset_of!(SceneUniforms, wind) as u32),
     ]
 }
 

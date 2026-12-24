@@ -15,7 +15,7 @@
 #ifdef RAIN_MAP
 #import gizmo::common::{rain_exposure}
 #endif
-#import gizmo::surface::{Surface, tangent_frame, handedness_under, surface_lobes, clip_height, clipped_away, clip_cap, rain_on, rain_ripples, ripple_footprint, water_normal, wet_surface, wet_darkening, wet_roughness, Beads, bead_density, rain_beads, bead_normal, bead_roughness, beaded}
+#import gizmo::surface::{Surface, tangent_frame, handedness_under, sway_reach, wind_sway, surface_lobes, clip_height, clipped_away, clip_cap, rain_on, rain_ripples, ripple_footprint, water_normal, wet_surface, wet_darkening, wet_roughness, Beads, bead_density, rain_beads, bead_normal, bead_roughness, beaded}
 #ifdef CUSTOM_SURFACE
 #import gizmo::surface::{SurfaceInput}
 #import gizmo::custom_surface::{material_surface}
@@ -213,7 +213,16 @@ fn vs_main(@builtin(instance_index) instance_idx: u32, input: VertexInput) -> Ve
     }
 
     let skinned_pos  = skin_mat * vec4<f32>(input.position, 1.0);
-    let world_pos    = model    * vec4<f32>(skinned_pos.xyz, 1.0);
+    let rest_pos     = model    * vec4<f32>(skinned_pos.xyz, 1.0);
+    // What sways is carried by the wind from where it rests (`wind_sway`), as far as the instance's
+    // sway times the vertex's weight — its colour's alpha.
+    let reach = sway_reach(inst.texture) * input.color.a;
+    var sway_normal = vec3<f32>(0.0, 1.0, 0.0);
+    var world_pos = rest_pos;
+    if (reach > 0.0) {
+        sway_normal = inverse_transpose_3x3(mat3x3<f32>(model[0].xyz, model[1].xyz, model[2].xyz)) * (inverse_transpose_3x3(mat3x3<f32>(skin_mat[0].xyz, skin_mat[1].xyz, skin_mat[2].xyz)) * input.normal);
+        world_pos = vec4<f32>(rest_pos.xyz + wind_sway(rest_pos.xyz, sway_normal, reach, scene.wind.xyz, scene.cascade_params.z), 1.0);
+    }
     out.world_position = world_pos.xyz;
 
     // Normal skin uzayında inverse-transpose ile taşınır (non-uniform bone scale/shear
@@ -248,7 +257,12 @@ fn vs_main(@builtin(instance_index) instance_idx: u32, input: VertexInput) -> Ve
     if (motion.objects.x > 0.5) {
         before_model = previous_models[instance_idx];
     }
-    out.motion_before = motion.prev_view_proj * (before_model * vec4<f32>(skinned_pos.xyz, 1.0));
+    var before = before_model * vec4<f32>(skinned_pos.xyz, 1.0);
+    if (reach > 0.0) {
+        // Where the wind had it a frame ago.
+        before = vec4<f32>(before.xyz + wind_sway(before.xyz, sway_normal, reach, scene.wind.xyz, scene.cascade_params.z - scene.wind.w), 1.0);
+    }
+    out.motion_before = motion.prev_view_proj * before;
     return out;
 }
 

@@ -77,6 +77,37 @@ struct TangentFrame {
     B: vec3<f32>,
 };
 
+// How far an instance sways (`MeshRenderer::sway`), metres: `texture.w` above its two flag bits, in
+// steps of 5 mm (`gpu_types::SWAY_STEP`).
+fn sway_reach(texture: vec4<f32>) -> f32 {
+    return f32(u32(texture.w) >> 2u) * 0.005;
+}
+
+// How far the wind carries a point of a surface that sways: `reach` metres of it at the point (the
+// instance's sway times the vertex's weight), `normal` the surface's there, `wind` the frame's (xy =
+// its velocity along X and Z, z = its gusts) at `time` seconds. Out along the normal — cloth bellies
+// and flaps across itself — and a little down the wind, by ripples a few metres long that run down
+// the wind at half its pace, stronger as gusts tens of metres long pass. Never more than twice `reach`
+// (`Wind::reach`, what the instance's box is widened by). The same in every pass and at the last
+// frame's time, so that the surface's shadow and its motion vector are its own.
+fn wind_sway(world: vec3<f32>, normal: vec3<f32>, reach: f32, wind: vec3<f32>, time: f32) -> vec3<f32> {
+    let speed = length(wind.xy);
+    if (reach <= 0.0 || speed <= 1.0e-4) {
+        return vec3<f32>(0.0);
+    }
+    let dir = wind.xy / speed;
+    let along = dot(world.xz, dir);
+    let across = dot(world.xz, vec2<f32>(-dir.y, dir.x));
+    let phase = 2.618 * (along - 0.5 * speed * time);
+    let flutter = 0.6 * sin(phase + 1.3 * world.y)
+        + 0.25 * sin(2.7 * phase + 1.9 * across + 1.3)
+        + 0.15 * sin(5.3 * phase - 3.1 * world.y);
+    let gust = 1.0 + wind.z * sin(0.11 * (along - speed * time) + 0.7 * sin(0.05 * across + 0.3 * time));
+    let strength = min(speed * 0.1 * gust, 1.25);
+    let n = normalize(normal);
+    return (n * flutter + vec3<f32>(dir.x, 0.0, dir.y) * (0.3 + 0.3 * flutter)) * (reach * strength);
+}
+
 // A tangent's handedness (`tangent.w`, ±1; 0 reads as +1) for a mesh carried by `m`: turned over where
 // `m` mirrors — a negative determinant, a negative scale — because a mirror turns the bitangent over,
 // `cross(M·N, M·T) = det(M) · M·cross(N, T)`. Without it a mirrored instance's normal map leans the

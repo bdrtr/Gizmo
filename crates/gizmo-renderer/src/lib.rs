@@ -262,7 +262,7 @@ pub use backdrop::{
 };
 pub use frame_uniforms::{
     CameraFrame, EnvironmentFrame, Fog, SceneFrame, ShadowFrame, Sky, SunFrame, UnderwaterFog,
-    Wetness, MAX_LIGHTS,
+    Wetness, Wind, MAX_LIGHTS,
 };
 pub use frustum_cull::{
     classify_visibility, classify_visibility_world, unseen_visibility, visible_in_frustum, Frustum,

@@ -50,6 +50,27 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A surface sways in the wind: `Renderer::set_wind`, `Wind`, `MeshRenderer::sway`.** Nothing in
+  the engine moved a vertex but a skeleton, and a game's surface shader says what a fragment is,
+  not where a vertex goes: a sail stood as stiff as a board in a nine-metre wind (Karayel,
+  2026-12-24). A `Wind` (a heading, metres a second, how gusty) blows over the scene; a mesh whose
+  `MeshRenderer::sway` is above zero has each vertex carried out along its normal and a little
+  down the wind — by ripples a few metres long that run down the wind, stronger as gusts pass —
+  as far as that sway times the vertex's weight, its colour's alpha (1 unless painted; 0 pins
+  it: a sail's edge on its yard, a leaf's stem). It is drawn, not simulated: one function of
+  place and time in the vertex stages of the G-buffer, the lit forward shader and the shadow
+  passes, so the shadow is the swayed surface's, and evaluated again at the last frame's time for
+  its motion vector. Never more than twice the sway, by which the instance's box is widened for
+  culling. Lit surfaces only (`Pbr`, a game's `CustomSurface`); normals are not re-derived. The
+  sway rides `InstanceRaw::texture.w` above its two flags; the wind is `SceneUniforms::wind`
+  (the block is 3 328 B fixed, 914 lights its ceiling) and `ShadowVsUniform::params.yzw`. Tests,
+  on a GPU (`crates/gizmo/tests/sway.rs`, `--ignored`):
+  `a_hung_sheet_sways_in_the_wind_and_its_pinned_edge_stays` (carried down the wind and moving;
+  hung as made in still air and with no sway) and `a_swaying_sheet_s_shadow_sways_with_it` —
+  each fails with its pass's displacement switched off; `an_instance_s_sway_rides_above_its_flags`,
+  `the_wind_is_uploaded_as_its_velocity_and_gusts`. Not pinned by a test: the motion vector. The
+  shadow test is the desktop path's: the forward-only path draws that scene with no sun shadow on
+  the wall at all, wind or none (not looked into).
 - **A fleet rides the sea that is drawn: `afloat_on_sea_system`, `Afloat::pose_on`.** An `Afloat`
   hull read a swell of its own — two sines — whatever water was drawn under it. On a `Sea`, the
   one `Renderer::set_water` draws, a hull's height is the sea's under its bow, stern, sides and

@@ -11,6 +11,7 @@
 #ifdef COMPACT
 #import gizmo::compact::{CompactInstance, compact_color, compact_model}
 #endif
+#import gizmo::surface::{sway_reach, wind_sway}
 #ifdef CUT_OUT
 #import gizmo::common::{instance_keeps}
 #import gizmo::surface::{Surface, tangent_frame, handedness_under, clip_height, clipped_away}
@@ -27,7 +28,8 @@ struct ShadowVsUniform {
     light_view_proj: mat4x4<f32>,
     // The frame's camera, for a surface whose cut depends on where it is seen from.
     camera_position: vec4<f32>,
-    // x = seconds since the renderer started: the clock `SceneUniforms` carries.
+    // x = seconds since the renderer started: the clock `SceneUniforms` carries. yzw = the frame's wind
+    // (`SceneUniforms::wind.xyz`), for what sways.
     params: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> shadow_vs: ShadowVsUniform;
@@ -156,7 +158,15 @@ fn vs_main(@builtin(instance_index) instance_idx: u32, input: VertexInput) -> Ve
             input.joint_weights.w * skin_joint(inst.skin, input.joint_indices.w);
     }
     let skinned_pos = skin_mat * vec4<f32>(input.position, 1.0);
-    let world_pos = model * vec4<f32>(skinned_pos.xyz, 1.0);
+    let rest_pos = model * vec4<f32>(skinned_pos.xyz, 1.0);
+    // What sways casts the shadow of where the wind has carried it: the frame's wind and clock, as the
+    // G-buffer's vertex stage reads them from the scene.
+    let reach = sway_reach(inst.texture) * input.color.a;
+    var world_pos = rest_pos;
+    if (reach > 0.0) {
+        let sway_normal = inverse_transpose_3x3(mat3x3<f32>(model[0].xyz, model[1].xyz, model[2].xyz)) * (inverse_transpose_3x3(mat3x3<f32>(skin_mat[0].xyz, skin_mat[1].xyz, skin_mat[2].xyz)) * input.normal);
+        world_pos = vec4<f32>(rest_pos.xyz + wind_sway(rest_pos.xyz, sway_normal, reach, shadow_vs.params.yzw, shadow_vs.params.x), 1.0);
+    }
 
     var out: VertexOutput;
     out.clip_position = shadow_vs.light_view_proj * world_pos;

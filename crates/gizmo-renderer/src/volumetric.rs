@@ -326,12 +326,14 @@ impl VolumetricState {
         view_proj: gizmo_math::Mat4,
         camera: gizmo_math::Vec3,
         clock: f32,
+        wind: [f32; 3],
     ) {
         let uniform = crate::gpu_types::ShadowVsUniform::new(
             view_proj.to_cols_array_2d(),
             camera.to_array(),
             clock,
-        );
+        )
+        .with_wind(wind);
         queue.write_buffer(&self.veil_pass_buffer, 0, bytemuck::bytes_of(&uniform));
     }
 

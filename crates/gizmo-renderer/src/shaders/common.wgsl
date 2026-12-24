@@ -93,6 +93,9 @@ struct SceneUniforms {
     // `local_shadow_layer` reads an entry. See `gizmo_renderer::local_shadows`.
     local_shadow_layers: array<LocalShadowLayer, 32>,
     light_shadows: array<vec4<u32>, 64>,
+    // `Renderer::set_wind`: xy = the wind's velocity along world X and Z (m/s), z = its gusts, w = the
+    // seconds since the last frame. Zeros = still air. Read through `gizmo::surface::wind_sway`.
+    wind: vec4<f32>,
 };
 
 // Depth bias in METRES, for every shadow lookup that is a surface's: the cascades' and the local
