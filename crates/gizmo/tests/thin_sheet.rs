@@ -41,17 +41,26 @@ enum Body {
 /// spreads of the light on its far side does — and where the sun meets the sheet at a slant, as it
 /// meets most of a sail.
 const BEHIND: Vec3 = Vec3::new(1.0, 0.25, 0.0);
+/// The lamp's intensity: about the sun's light on the sheet, from where it hangs.
+const LAMP: f32 = 2400.0;
 const ASLANT: Vec3 = Vec3::new(0.55, 0.25, 0.8);
 
+/// What lights the body from behind: the sun toward a direction, or a lamp that casts shadows, that
+/// way and twelve metres (× the scale) off.
+#[derive(Clone, Copy)]
+enum Light {
+    Sun(Vec3),
+    Lamp(Vec3),
+}
+
 /// The frame as `(r, g, b)` rows, or `None` (and a note) without a hardware GPU: `body` in `albedo`
-/// with `subsurface`, the sun toward `to_sun` behind it, and — with `post` — a post between it and
-/// the sun.
+/// with `subsurface`, `light` behind it, and — with `post` — a post between it and the light.
 fn backlit(
     body: Body,
     albedo: Vec3,
     subsurface: f32,
     post: bool,
-    to_sun: Vec3,
+    light: Light,
 ) -> Option<Vec<[u8; 3]>> {
     let built = GpuFrames::new(SIZE, SIZE, move |scene, _state| {
         scene.renderer.sky = Some(Sky::uniform([0.04, 0.04, 0.04]));
@@ -103,7 +112,8 @@ fn backlit(
                 ));
             }
         }
-        let to_sun = to_sun.normalize();
+        let (Light::Sun(to_light) | Light::Lamp(to_light)) = light;
+        let to_sun = to_light.normalize();
         if post {
             // On the line from the sheet's middle to the sun: its shadow falls on the far side as a
             // band up the middle.
@@ -116,12 +126,24 @@ fn backlit(
                 MeshRenderer::new(),
             ));
         }
-        world.spawn_bundle((
-            Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_arc(Vec3::NEG_Z, -to_sun)),
-            GlobalTransform::default(),
-            // (Dim, so that what comes through is not clipped to white.)
-            DirectionalLight::new(Vec3::ONE, 1.0, LightRole::Sun),
-        ));
+        match light {
+            Light::Sun(_) => {
+                world.spawn_bundle((
+                    Transform::new(Vec3::ZERO)
+                        .with_rotation(Quat::from_rotation_arc(Vec3::NEG_Z, -to_sun)),
+                    GlobalTransform::default(),
+                    // (Dim, so that what comes through is not clipped to white.)
+                    DirectionalLight::new(Vec3::ONE, 1.0, LightRole::Sun),
+                ));
+            }
+            Light::Lamp(_) => {
+                world.spawn_bundle((
+                    Transform::new(to_sun * (12.0 * K)),
+                    GlobalTransform::default(),
+                    PointLight::new(Vec3::ONE, LAMP, 40.0 * K).with_shadows(),
+                ));
+            }
+        }
         let id = world.spawn_bundle(CameraBundle {
             position: Vec3::new(-10.0, 0.0, 0.0) * K,
             yaw: 0.0,
@@ -202,8 +224,8 @@ fn a_sheet_lets_the_sun_through_in_its_own_colour() {
     ] {
         let sheet = Body::Sheet { front_to_sun };
         let (Some(lit), Some(opaque)) = (
-            backlit(sheet, green, 0.8, false, to_sun),
-            backlit(sheet, green, 0.0, false, to_sun),
+            backlit(sheet, green, 0.8, false, Light::Sun(to_sun)),
+            backlit(sheet, green, 0.0, false, Light::Sun(to_sun)),
         ) else {
             return;
         };
@@ -238,8 +260,8 @@ fn what_is_behind_a_sheet_shadows_the_light_through_it() {
     ] {
         let sheet = Body::Sheet { front_to_sun };
         let (Some(frame), Some(opaque)) = (
-            backlit(sheet, cream, 0.8, true, to_sun),
-            backlit(sheet, cream, 0.0, true, to_sun),
+            backlit(sheet, cream, 0.8, true, Light::Sun(to_sun)),
+            backlit(sheet, cream, 0.0, true, Light::Sun(to_sun)),
         ) else {
             return;
         };
@@ -261,8 +283,8 @@ fn a_thick_body_stays_dark_on_its_far_side() {
     let cream = Vec3::new(0.8, 0.74, 0.6);
     for to_sun in [BEHIND, ASLANT] {
         let (Some(with), Some(without)) = (
-            backlit(Body::Block, cream, 0.8, false, to_sun),
-            backlit(Body::Block, cream, 0.0, false, to_sun),
+            backlit(Body::Block, cream, 0.8, false, Light::Sun(to_sun)),
+            backlit(Body::Block, cream, 0.0, false, Light::Sun(to_sun)),
         ) else {
             return;
         };
@@ -275,6 +297,50 @@ fn a_thick_body_stays_dark_on_its_far_side() {
             with < 1.5 * without + 0.01,
             "the sun toward {to_sun}: a block's unlit face is {with} with subsurface, {without} \
              without"
+        );
+    }
+}
+
+/// A lamp behind a sheet shows through it as the sun does: in the sheet's colour, and with the
+/// shadow of what stands between the two.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_lamp_behind_a_sheet_shows_through_it() {
+    let green = Vec3::new(0.2, 0.7, 0.2);
+    for (front_to_lamp, to_lamp) in [
+        (false, BEHIND),
+        (true, BEHIND),
+        (false, ASLANT),
+        (true, ASLANT),
+    ] {
+        let sheet = Body::Sheet {
+            front_to_sun: front_to_lamp,
+        };
+        let lamp = Light::Lamp(to_lamp);
+        let (Some(lit), Some(opaque), Some(shaded)) = (
+            backlit(sheet, green, 0.8, false, lamp),
+            backlit(sheet, green, 0.0, false, lamp),
+            backlit(sheet, green, 0.8, true, lamp),
+        ) else {
+            return;
+        };
+        let (through, dark) = (
+            mean(&lit, BESIDE.0, BESIDE.1),
+            mean(&opaque, BESIDE.0, BESIDE.1),
+        );
+        assert!(
+            brightness(through) > 2.0 * brightness(dark)
+                && through[1] > 2.0 * through[0]
+                && through[1] > 2.0 * through[2],
+            "front to the lamp {front_to_lamp}, the lamp toward {to_lamp}: the sheet's unlit side \
+             is {through:?} with the lamp showing through, {dark:?} opaque"
+        );
+        let band = brightness(mean(&shaded, BEHIND_THE_POST.0, BEHIND_THE_POST.1));
+        let beside = brightness(mean(&shaded, BESIDE.0, BESIDE.1));
+        assert!(
+            band < 0.6 * beside,
+            "front to the lamp {front_to_lamp}, the lamp toward {to_lamp}: behind the post the \
+             sheet is {band}, beside it {beside}"
         );
     }
 }

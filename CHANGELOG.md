@@ -464,6 +464,14 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A lamp shows through a thin sheet as the sun does.** `Material::subsurface` let only the sun
+  through: a lantern behind a sail, a candle in a paper shade lit nothing on the side turned from
+  them. Point, spot, directional and rectangle lights now pass through as the sun's light does —
+  in the sheet's own colour, spread from the far side, and shadowed a step toward the light, so
+  what stands between the lamp and the sheet shows on it and the sheet's own shadow does not (a
+  rectangle light as a point at its middle). Both paths. Test, on a GPU:
+  `a_lamp_behind_a_sheet_shows_through_it` (`crates/gizmo/tests/thin_sheet.rs`), which fails
+  without it.
 - **A thin sheet lets the sun through, in its own colour.** `Material::subsurface` scattered light
   through a surface in one skin red, whatever the surface was — through a green sheet with the sun
   behind it the light measured (0.72, 0.48, 0.29) — and had no term for a sheet at all: it glowed

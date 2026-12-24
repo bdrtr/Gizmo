@@ -248,6 +248,7 @@ fn local_lighting(
     anisotropy: f32,
     clear_coat: f32,
     coat_roughness: f32,
+    subsurface: f32,
     receives_shadows: bool,
     surface_axes: ReceiverAxes,
     light_limit: u32,
@@ -265,6 +266,9 @@ fn local_lighting(
         let intensity  = light.position.w;
         var L: vec3<f32>;
         var atten: f32 = 1.0;
+        // What of the light reaches the surface from the light's side, whichever face that is: what
+        // goes through the surface is weighed by it (`subsurface_light`), as the sun's is.
+        var through: f32 = 1.0;
         // The range falloff alone, without the inverse square — what a rectangle light takes.
         var window: f32 = 1.0;
         // A spot's cookie colour (white = none).
@@ -303,6 +307,7 @@ fn local_lighting(
             // The light's shadow, if it casts one (`gizmo_renderer::local_shadows`) and lights this
             // point at all. On `window` as well as `atten`: a rectangle light is shaded from the
             // window alone.
+            through = atten;
             let shadow_layer = local_shadow_layer(scene.light_shadows[i / 4u][i % 4u], world_pos - light.position.xyz);
             if (receives_shadows && shadow_layer >= 0 && max(atten, window) > 0.0) {
                 let lit = local_shadow_visibility(
@@ -311,6 +316,13 @@ fn local_lighting(
                 );
                 atten *= lit;
                 window *= lit;
+                if (subsurface > 0.0 && through > 0.0) {
+                    // A step toward the light, off the surface's own depth in the map: as for the sun.
+                    through *= local_shadow_visibility(
+                        t_local_shadow, s_shadow, scene.local_shadow_layers[shadow_layer], shadow_layer,
+                        world_pos, L, surface_axes, light.position.xyz - world_pos, scene.shadow_bias.xy, light_source_radius(light),
+                    );
+                }
             }
         }
         // Contact shadows toward this light (`contact_shadow_length`), as the sun's: what its map's bias
@@ -361,6 +373,11 @@ fn local_lighting(
 
         if (clear_coat > 0.0) {
             light_color_contrib = layer_clear_coat(light_color_contrib, N, V, L, light_rgb, intensity, atten, clear_coat, coat_roughness);
+        }
+        // What goes through the surface: a lamp behind a sail, a candle in a paper lantern. (A
+        // rectangle light as a point at its middle.)
+        if (subsurface > 0.0 && through > 0.0) {
+            light_color_contrib += subsurface_light(N, V, L, albedo, metallic, subsurface) * light_rgb * intensity * through;
         }
 
         total += light_color_contrib;
@@ -464,7 +481,7 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
                 );
             }
             glints += local_lighting(
-                baked_pos, iuv, baked_n, V, baked_n, baked_n, vec3<f32>(0.0), rough, 0.0, f0w, 0.0, 0.0, 0.08,
+                baked_pos, iuv, baked_n, V, baked_n, baked_n, vec3<f32>(0.0), rough, 0.0, f0w, 0.0, 0.0, 0.08, 0.0,
                 rest.w >= 0.0, receiver_axes(pos_dx, pos_dy, baked_n), 0xffffffffu,
             );
             colour += glints * water;
@@ -476,7 +493,7 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
             let V = normalize(scene.camera_pos.xyz - baked_pos);
             colour += local_lighting(
                 baked_pos, iuv, baked_n, V, baked_n, baked_n, albedo_metallic.rgb, max(abs(normal_roughness.w), 0.05), 0.0,
-                vec3<f32>(abs(rest.w)), 0.0, 0.0, 0.08, rest.w >= 0.0, receiver_axes(pos_dx, pos_dy, baked_n), scene.unbaked_lights,
+                vec3<f32>(abs(rest.w)), 0.0, 0.0, 0.08, 0.0, rest.w >= 0.0, receiver_axes(pos_dx, pos_dy, baked_n), scene.unbaked_lights,
             );
         }
         let fog = compute_height_fog(baked_pos, scene.camera_pos.xyz);
@@ -646,7 +663,7 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
     // `i` still holds the index into `scene.lights`, so everything below — including the
     // point-shadow caster comparison — reads exactly as it did when this looped over all of them.
     total_lighting += local_lighting(
-        world_pos, iuv, N, V, T, B, albedo, min_roughness, metallic, f0, anisotropy, clear_coat, coat_roughness,
+        world_pos, iuv, N, V, T, B, albedo, min_roughness, metallic, f0, anisotropy, clear_coat, coat_roughness, subsurface,
         receives_shadows, surface_axes, 0xffffffffu,
     );
 

@@ -45,7 +45,7 @@
 #import gizmo::common::{compute_sphere_lighting, compute_tube_lighting}
 #endif
 #ifdef RECT_LIGHTS
-#import gizmo::common::{compute_rect_lighting}
+#import gizmo::common::{compute_rect_lighting, rotate_by_quat}
 #endif
 #ifdef SUN_SHADOWS
 #ifdef SUN_SHADOW_PER_VERTEX
@@ -950,6 +950,9 @@ fn shade(in: VertexOutput) -> vec4<f32> {
         let intensity = light.position.w;
         var L: vec3<f32>;
         var attenuation: f32 = 1.0;
+        // What of the light reaches the surface from the light's side: what goes through the surface
+        // is weighed by it, as the deferred pass has it (`local_lighting`).
+        var through: f32 = 1.0;
         var window: f32 = 1.0;
         var cookie = vec3<f32>(1.0);
         if (light_type == 2u) {
@@ -972,6 +975,13 @@ fn shade(in: VertexOutput) -> vec4<f32> {
                 }
 #endif
             }
+            through = attenuation;
+#ifdef RECT_LIGHTS
+            // A rectangle lights one side (`compute_rect_lighting` gates its own light).
+            if (light_type == 3u && dot(-L, rotate_by_quat(light.direction, vec3<f32>(0.0, 0.0, -1.0))) <= 0.0) {
+                through = 0.0;
+            }
+#endif
 #ifdef LOCAL_LIGHT_MAPS
             // The light's shadow, as the deferred pass takes it: see `local_shadow_visibility` — or, on the
             // forward-only path, with one tap (`local_shadow_tap`).
@@ -992,6 +1002,23 @@ fn shade(in: VertexOutput) -> vec4<f32> {
 #endif
                 attenuation *= lit;
                 window *= lit;
+#ifdef LOBES
+                if (subsurface > 0.0 && through > 0.0) {
+                    // A step toward the light, off the surface's own depth in the map: as for the sun.
+#ifdef LOCAL_SHADOW_TAP
+                    through *= local_shadow_tap(
+                        t_local_shadow, s_shadow, scene.local_shadow_layers[shadow_layer].view_proj,
+                        scene.local_shadow_layers[shadow_layer].params, shadow_layer, in.world_position, L, to_light,
+                        scene.shadow_bias.xy,
+                    );
+#else
+                    through *= local_shadow_visibility(
+                        t_local_shadow, s_shadow, scene.local_shadow_layers[shadow_layer], shadow_layer,
+                        in.world_position, L, surface_axes, to_light, scene.shadow_bias.xy, light_source_radius(light),
+                    );
+#endif
+                }
+#endif
             }
 #endif
         }
@@ -1038,6 +1065,10 @@ fn shade(in: VertexOutput) -> vec4<f32> {
 #ifdef LOBES
         if (clear_coat > 0.0) {
             light_color_contrib = layer_clear_coat(light_color_contrib, N, view_dir, L, light_rgb, intensity, attenuation, clear_coat, coat_roughness);
+        }
+        // What goes through the surface: a lamp behind a sail, a candle in a paper lantern.
+        if (subsurface > 0.0 && through > 0.0) {
+            light_color_contrib += subsurface_light(N, view_dir, L, albedo, metallic, subsurface) * light_rgb * intensity * through;
         }
 #endif
         total_lighting += light_color_contrib;
