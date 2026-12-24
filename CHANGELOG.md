@@ -540,6 +540,25 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Surf is laid where the bottom shelves up under the water — not along a hull, not many metres
+  out to sea, not along the edge of a sea bed.** `Water::with_surf` took the bottom's depth as the
+  eye's line through the water stood upright. Three things were wrong with that, all seen in
+  Karayel (2026-12-24):
+  - **A white stripe along a ship's side.** A wall standing in the water — a hull, a quay, a pile
+    — is met by that line as near as a beach is. Surf is now for a face turned up: what is behind
+    the water gives its face from its points under neighbouring pixels, and surf thins to nothing
+    as that face stands upright. (What stands in the water keeps its hand's width of foam.)
+  - **A band many metres wide off a beach seen from the sea, a narrow one from above.** From low
+    over the water the line runs far under it and meets a shelving bottom far ahead, near the
+    surface. The depth is now the one straight under the pixel, the bottom taken flat about where
+    the line meets it — the same beach wears the same band from any height.
+  - (And with that, made and closed the same day: a dotted white line along the edge of an
+    island's sea bed, where the points under neighbouring pixels are metres apart or one of them
+    is nothing and give no face. Where the depth jumps, no surf is laid.)
+  Tests, on a GPU (`crates/gizmo/tests/ocean.rs`), each failing without its part:
+  `surf_leaves_a_wall_standing_in_the_water_alone` (the water before a wall was 0.67 of 1 with
+  surf and 0.24 without), `surf_reaches_no_further_seen_from_low_over_the_sea`,
+  `the_edge_of_a_sunken_floor_draws_no_surf` (1 508 pixels whitened).
 - **Mirrored water takes its clouds from its capture, not twice a pixel from the sky.** Water
   with a `PlanarReflection` lays its capture over the sky each face reflects for itself, where the
   capture shows something that is not the sky it would mirror — and worked the sky out twice to

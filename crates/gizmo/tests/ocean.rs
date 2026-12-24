@@ -224,6 +224,181 @@ fn shoaling(surf: f32) -> Option<[f32; 3]> {
     Some([strip(-5.6, -4.8), strip(-4.0, -2.4), strip(4.0, 9.0)])
 }
 
+/// Still water before a dark wall that stands in it, seen from low over the water, with surf
+/// reaching to `surf` metres: how bright the water just before the wall is, 0–1.
+fn before_a_wall(surf: f32) -> Option<f32> {
+    let frame = draw(move |scene| {
+        // A dim sky and a high sun: the water mirrors the one and is dark, foam is lit by the other.
+        scene.renderer.sky = Some(Sky::uniform([0.03, 0.03, 0.03]));
+        scene.renderer.set_water(
+            Water::new(Sea::still(0.0))
+                .with_foam(0.5)
+                .with_clarity(30.0)
+                .with_surf(surf),
+        );
+        let world = &mut *scene.world;
+        water_surface(world, 0.5, 64, 0.9);
+        // The wall's face at x = −6, from four metres over the water to eight under it.
+        world.spawn_bundle((
+            Transform::new(Vec3::new(-8.0, -2.0, 0.0)).with_scale(Vec3::new(2.0, 6.0, 40.0)),
+            GlobalTransform::default(),
+            MeshSource("standard_cube".into()),
+            MaterialDesc::new().with_unlit(Vec4::new(0.05, 0.05, 0.05, 1.0)),
+            MeshRenderer::new(),
+        ));
+        world.spawn_bundle((
+            Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_arc(
+                Vec3::NEG_Z,
+                Vec3::new(-0.3, -0.9, 0.2).normalize(),
+            )),
+            GlobalTransform::default(),
+            DirectionalLight::new(Vec3::ONE, 3.0, LightRole::Sun),
+        ));
+        // From 1.6 m over the water, fourteen metres off, looking at the foot of the wall.
+        camera(
+            world,
+            Vec3::new(8.0, 1.6, 0.0),
+            std::f32::consts::PI,
+            -0.1138,
+        );
+    })?;
+    // The wall's waterline is across the middle of the frame; the three metres of water before it
+    // are the dozen rows under that.
+    Some(brightness(mean(&frame, (0.2, 0.8), (0.505, 0.55))))
+}
+
+/// **Surf reaches as far out from a beach seen from the sea as from the same beach seen from above.**
+/// Over a bottom that falls a quarter of a metre a metre, the water eight to ten metres off the
+/// water's edge is two metres deep and more — past a surf that reaches to one — and is the water
+/// without surf, from low over the sea as from overhead. The depth was taken along the eye's line,
+/// which from low over the water meets the shelving bottom far ahead and near the surface: the band
+/// of white ran many metres out to sea.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn surf_reaches_no_further_seen_from_low_over_the_sea() {
+    let off_the_beach = |surf: f32| {
+        let frame = draw(move |scene| {
+            scene.renderer.sky = Some(Sky::uniform([0.03, 0.03, 0.03]));
+            scene.renderer.set_water(
+                Water::new(Sea::still(0.0))
+                    .with_foam(0.5)
+                    .with_clarity(30.0)
+                    .with_surf(surf),
+            );
+            let world = &mut *scene.world;
+            water_surface(world, 0.5, 64, 0.9);
+            // The slab of `shoaling`: through the surface at x = −6, a quarter of a metre deeper a
+            // metre of x.
+            let tilt = (-0.25f32).atan();
+            world.spawn_bundle((
+                Transform::new(
+                    Vec3::new(-6.0, 0.0, 0.0) + Quat::from_rotation_z(tilt) * Vec3::NEG_Y,
+                )
+                .with_rotation(Quat::from_rotation_z(tilt))
+                .with_scale(Vec3::new(60.0, 1.0, 40.0)),
+                GlobalTransform::default(),
+                MeshSource("standard_cube".into()),
+                MaterialDesc::new().with_unlit(Vec4::new(0.05, 0.05, 0.05, 1.0)),
+                MeshRenderer::new(),
+            ));
+            world.spawn_bundle((
+                Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_arc(
+                    Vec3::NEG_Z,
+                    Vec3::new(-0.3, -0.9, 0.2).normalize(),
+                )),
+                GlobalTransform::default(),
+                DirectionalLight::new(Vec3::ONE, 3.0, LightRole::Sun),
+            ));
+            // From 1.6 m over the water, twenty metres off the water's edge, looking at it.
+            camera(
+                world,
+                Vec3::new(14.0, 1.6, 0.0),
+                std::f32::consts::PI,
+                -0.113,
+            );
+        })?;
+        // The water eight to ten metres off the edge: the rows a little under the frame's middle.
+        Some(brightness(mean(&frame, (0.2, 0.8), (0.519, 0.544))))
+    };
+    let (Some(plain), Some(surf)) = (off_the_beach(0.0), off_the_beach(1.0)) else {
+        return;
+    };
+    assert!(
+        (surf - plain).abs() < 0.02,
+        "two metres of water off a beach is {surf} with surf and {plain} without"
+    );
+}
+
+/// **The edge of what lies under water draws no line of surf.** A slab three metres under still
+/// water that ends under the middle of the view, with nothing past it: the water with surf is the
+/// water without, at every pixel. The bottom's face is worked out from its points under neighbouring
+/// pixels, and across such an edge those are no face: the depth worked out from them was a dotted
+/// white line along the edge of an island's sea bed.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn the_edge_of_a_sunken_floor_draws_no_surf() {
+    let over_the_edge = |surf: f32| {
+        draw(move |scene| {
+            scene.renderer.sky = Some(Sky::uniform([0.03, 0.03, 0.03]));
+            scene.renderer.set_water(
+                Water::new(Sea::still(0.0))
+                    .with_foam(0.5)
+                    .with_clarity(30.0)
+                    .with_surf(surf),
+            );
+            let world = &mut *scene.world;
+            water_surface(world, 0.5, 64, 0.9);
+            // Its top three metres down, from x = −40 to x = 0; its edge runs askew across the view.
+            world.spawn_bundle((
+                Transform::new(Vec3::new(-20.0, -3.5, 0.0))
+                    .with_rotation(Quat::from_rotation_y(0.3))
+                    .with_scale(Vec3::new(20.0, 0.5, 40.0)),
+                GlobalTransform::default(),
+                MeshSource("standard_cube".into()),
+                MaterialDesc::new().with_unlit(Vec4::new(0.3, 0.3, 0.3, 1.0)),
+                MeshRenderer::new(),
+            ));
+            world.spawn_bundle((
+                Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_arc(
+                    Vec3::NEG_Z,
+                    Vec3::new(-0.3, -0.9, 0.2).normalize(),
+                )),
+                GlobalTransform::default(),
+                DirectionalLight::new(Vec3::ONE, 3.0, LightRole::Sun),
+            ));
+            camera(world, Vec3::new(12.0, 5.0, 0.0), std::f32::consts::PI, -0.4);
+        })
+    };
+    let (Some(plain), Some(surf)) = (over_the_edge(0.0), over_the_edge(1.5)) else {
+        return;
+    };
+    let whitened = plain
+        .iter()
+        .zip(&surf)
+        .filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 12))
+        .count();
+    assert_eq!(
+        whitened, 0,
+        "pixels of the water over a sunken floor's edge that surf changed"
+    );
+}
+
+/// **Surf is for a bottom that shelves, not for a wall standing in the water.** Before a wall — a
+/// hull's side, a quay — water with surf is the water without. Seen from low over the water the
+/// eye's line meets the wall under water within the surf's reach for metres out from it, and what
+/// was drawn there was a white stripe along a ship's side.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn surf_leaves_a_wall_standing_in_the_water_alone() {
+    let (Some(plain), Some(surf)) = (before_a_wall(0.0), before_a_wall(1.5)) else {
+        return;
+    };
+    assert!(
+        (surf - plain).abs() < 0.02,
+        "the water before the wall is {surf} with surf and {plain} without"
+    );
+}
+
 /// **Surf whitens the water over a bottom that comes up under it**, most by the water's edge, and
 /// leaves deep water alone; without it there is none (the hand's width of foam at the very edge is
 /// all a shore had).

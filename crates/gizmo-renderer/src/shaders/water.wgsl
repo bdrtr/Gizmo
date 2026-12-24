@@ -651,17 +651,37 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
     foam = max(foam, contact * contact * clamp(breakup * 2.2 - 0.3, 0.0, 1.0) * step(0.001, water.shape.w));
     // Surf (`Water::surf`): over a bottom that comes up under the surface the water whitens — whole at
     // its edge, where a wave runs out over the sand, thinning into lace out to the depth given — in
-    // bands that wash in (their phase runs with the depth, so they lie along the shore). The bottom's
-    // depth is the eye's line through the water, stood upright. Worked out only over a bottom so near.
+    // bands that wash in (their phase runs with the depth, so they lie along the shore). Worked out
+    // only over a bottom so near.
     let surf_reach = water.absorb.w;
-    let bottom = depth_here * clamp(abs(view_dir.y), 0.08, 1.0);
-    if (surf_reach > 0.0 && bottom < surf_reach && water.shape.w > 0.001) {
-        let shoal = 1.0 - bottom / surf_reach;
+    // How what is behind the water lies, from its points under neighbouring pixels: its face, turned
+    // up. From it, two things.
+    let behind_at = in.world_position - view_dir * depth_here;
+    var face = cross(dpdx(behind_at), dpdy(behind_at));
+    face = face / max(length(face), 1.0e-12) * sign(face.y + 1.0e-9);
+    // The depth of the bottom straight under this point of the surface — not along the eye's line,
+    // which from low over the water runs a long way under it and meets a shelving bottom far off,
+    // nearer the shore, so that a beach seen from the sea wore a band of white many metres wide and
+    // the same beach seen from above a narrow one. The bottom is taken flat about where the line
+    // meets it.
+    let bottom = depth_here * max(dot(face, view_dir), 0.0) / max(face.y, 0.05);
+    // A wall standing in the water — a hull, a quay, a pile — is not a bottom coming up, though the
+    // eye's line through the water meets it as near: there surf was a white stripe painted along a
+    // ship's side. Surf is for a face turned up, a bottom that shelves, and thins to nothing as the
+    // face stands upright. (What stands in the water keeps the hand's width of foam above.)
+    // And only where that face can be told: at an edge of what is behind — where the bottom's mesh
+    // ends under water, at a hull's outline against the deep — the points under neighbouring pixels
+    // are metres apart or one of them is nothing, the face they give is no face, and the depth worked
+    // out from it was a dotted white line drawn along that edge.
+    let told = 1.0 - smoothstep(0.5, 1.0, fwidth(depth_here) / (0.5 * depth_here + 0.5));
+    let shelving = smoothstep(0.35, 0.75, face.y) * told;
+    if (surf_reach > 0.0 && bottom < surf_reach && shelving > 0.0 && water.shape.w > 0.001) {
+        let shoal = (1.0 - bottom / surf_reach) * shelving;
         let wash = 0.5 + 0.5 * sin(bottom / surf_reach * 8.0 + time * 1.1 + breakup * 4.0);
         let edge = clamp(1.0 - bottom / (0.18 * surf_reach), 0.0, 1.0);
         // (more of it along one stretch of a shore than the next)
         let stretch = clamp(0.5 + 1.0 * value_noise(in.rest * 0.05 + 11.0), 0.0, 1.0);
-        let whole = clamp(shoal * (0.5 + 0.5 * wash) * stretch + 0.45 * edge, 0.0, 1.0);
+        let whole = clamp(shoal * (0.5 + 0.5 * wash) * stretch + 0.45 * edge * shelving, 0.0, 1.0);
         let breaks = lace_and_streaks(in.rest, time, footprint);
         foam = max(foam, foam_cover(whole, breaks.x, breaks.y));
     }
