@@ -9,6 +9,10 @@
 //! costs a few sines a hull, holds no state, and the same position and time always give the same
 //! pose.
 //!
+//! The swell is the hull's own, two sines, unless the game draws a sea: then the fleet rides that
+//! one — [`afloat_on_sea_system`] reads the [`Sea`] the water is drawn from (`Renderer::set_water`)
+//! in place of every hull's swell, so a hull sits on the wave that is seen under it.
+//!
 //! When a ship goes down the game calls [`begin_sinking`]: the hull becomes a dynamic box in the
 //! world's water, floating at first as its [`SinkSpec`] says, and a [`Sinking`] component lets the
 //! water in at a point toward the bow over its flood time — [`sinking_system`], every physics step
@@ -19,7 +23,7 @@ use gizmo_core::component::{Component, IsDeleted};
 use gizmo_core::entity::Entity;
 use gizmo_core::query::Without;
 use gizmo_core::world::World;
-use gizmo_math::{Quat, Vec3};
+use gizmo_math::{Quat, Sea, Vec3};
 use gizmo_physics_core::{Collider, Transform};
 use gizmo_physics_rigid::components::{RigidBody, Velocity};
 use gizmo_physics_rigid::world::PhysicsWorld;
@@ -140,12 +144,34 @@ impl Afloat {
     /// pitched to the slope between bow and stern and rolled to the one between its sides.
     #[must_use]
     pub fn pose(&self, position: Vec3, rotation: Quat, time: f32) -> (Vec3, Quat) {
+        let swell = self.swell;
+        self.pose_over(position, rotation, self.water_y, |x, z| {
+            swell.surface(x, z, time)
+        })
+    }
+
+    /// [`pose`](Self::pose) on `sea` — the sea the water is drawn from — in place of the hull's own
+    /// swell: the still water is the sea's, and [`water_y`](Self::water_y) and
+    /// [`swell`](Self::swell) are not read.
+    #[must_use]
+    pub fn pose_on(&self, sea: &Sea, position: Vec3, rotation: Quat, time: f32) -> (Vec3, Quat) {
+        self.pose_over(position, rotation, 0.0, |x, z| sea.height(x, z, time))
+    }
+
+    /// The pose on a surface standing `surface(x, z)` above `level`.
+    fn pose_over(
+        &self,
+        position: Vec3,
+        rotation: Quat,
+        level: f32,
+        surface: impl Fn(f32, f32) -> f32,
+    ) -> (Vec3, Quat) {
         let ahead = rotation * Vec3::NEG_Z;
         let forward = Vec3::new(ahead.x, 0.0, ahead.z)
             .try_normalize()
             .unwrap_or(Vec3::NEG_Z);
         let right = Vec3::new(-forward.z, 0.0, forward.x);
-        let at = |p: Vec3| self.swell.surface(p.x, p.z, time);
+        let at = |p: Vec3| surface(p.x, p.z);
         let (half_length, half_beam) = (self.length * 0.5, self.beam * 0.5);
         let (bow, stern) = (
             at(position + forward * half_length),
@@ -167,7 +193,7 @@ impl Afloat {
         let rotation =
             Quat::from_rotation_y(yaw) * Quat::from_rotation_x(pitch) * Quat::from_rotation_z(roll);
         (
-            Vec3::new(position.x, self.water_y - self.draft + heave, position.z),
+            Vec3::new(position.x, level - self.draft + heave, position.z),
             rotation,
         )
     }
@@ -181,6 +207,18 @@ pub fn afloat_system(world: &mut World, time: f32) {
     let mut hulls = world.query_mut::<(&mut Transform, &Afloat)>();
     for (mut t, afloat) in hulls.iter_mut() {
         let (position, rotation) = afloat.pose(t.position, t.rotation, time);
+        t.position = position;
+        t.rotation = rotation;
+    }
+}
+
+/// [`afloat_system`] on `sea` — the sea the water is drawn from — in place of each hull's own swell
+/// ([`Afloat::pose_on`]): what a game that draws its water from a [`Sea`] calls, so that a hull sits
+/// on the wave seen under it.
+pub fn afloat_on_sea_system(world: &mut World, sea: &Sea, time: f32) {
+    let mut hulls = world.query_mut::<(&mut Transform, &Afloat)>();
+    for (mut t, afloat) in hulls.iter_mut() {
+        let (position, rotation) = afloat.pose_on(sea, t.position, t.rotation, time);
         t.position = position;
         t.rotation = rotation;
     }
@@ -331,6 +369,65 @@ mod tests {
             ..Default::default()
         });
         p
+    }
+
+    /// On a drawn sea a hull is at the sea's own height — the mean of the surface under its bow,
+    /// stern, sides and middle, less its draft — leans the way the surface under it slopes, and
+    /// does not read its own swell or still-water height.
+    #[test]
+    fn a_hull_on_a_sea_sits_on_that_sea() {
+        // One long wave travelling toward −Z (a quarter turn back from +X), on water at 3 m.
+        let sea = Sea::still(3.0).with_wave(
+            gizmo_math::Wave::new(-std::f32::consts::FRAC_PI_2, 60.0, 1.0).with_steepness(0.0),
+        );
+        // A hull whose own swell and water level are nothing like that sea.
+        let hull = Afloat::new(-40.0, 12.0, 4.0)
+            .with_draft(0.5)
+            .with_swell(Swell::new(5.0, 3.0, 1.0))
+            .with_max_tilt(1.0);
+        let at = Vec3::new(2.0, 9.0, -7.0);
+        let (mut rose, mut pitched_up, mut pitched_down) = (false, false, false);
+        for i in 0..80 {
+            let time = i as f32 * 0.2;
+            let (p, r) = hull.pose_on(&sea, at, Quat::IDENTITY, time);
+            let h = |dx: f32, dz: f32| sea.height(at.x + dx, at.z + dz, time);
+            // Forward is −Z: the bow six metres toward −Z, starboard two toward +X.
+            let (bow, stern) = (h(0.0, -6.0), h(0.0, 6.0));
+            let mean = (bow + stern + h(2.0, 0.0) + h(-2.0, 0.0) + h(0.0, 0.0)) / 5.0;
+            assert!(
+                (p.y - (mean - 0.5)).abs() < 1e-4,
+                "at {time} s the hull is at {}, the sea under it at {mean}",
+                p.y
+            );
+            // The wave runs along the hull: it pitches to the slope from stern to bow, and does
+            // not roll.
+            let nose = r * Vec3::NEG_Z;
+            let slope = (bow - stern).atan2(12.0);
+            assert!(
+                (nose.y.asin() - slope).abs() < 1e-3,
+                "at {time} s the bow is raised {} rad, the sea under it slopes {slope}",
+                nose.y.asin()
+            );
+            assert!((r * Vec3::X).y.abs() < 1e-4, "it does not roll");
+            rose |= p.y > 3.0;
+            pitched_up |= slope > 0.05;
+            pitched_down |= slope < -0.05;
+        }
+        assert!(
+            rose && pitched_up && pitched_down,
+            "the wave passed under it"
+        );
+        // The system is the same pose, for every hull.
+        let mut world = World::new();
+        let e = world.spawn();
+        world.add_component(e, Transform::new(at));
+        world.add_component(e, hull);
+        afloat_on_sea_system(&mut world, &sea, 1.4);
+        let t = *world.get::<Transform>(e).expect("the hull");
+        let (p, r) = hull.pose_on(&sea, at, Quat::IDENTITY, 1.4);
+        assert!(
+            t.position.distance(p) < 1e-6 && (t.rotation * Vec3::Y).distance(r * Vec3::Y) < 1e-6
+        );
     }
 
     #[test]

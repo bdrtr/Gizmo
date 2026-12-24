@@ -50,6 +50,11 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A fleet rides the sea that is drawn: `afloat_on_sea_system`, `Afloat::pose_on`.** An `Afloat`
+  hull read a swell of its own — two sines — whatever water was drawn under it. On a `Sea`, the
+  one `Renderer::set_water` draws, a hull's height is the sea's under its bow, stern, sides and
+  middle, and it pitches and rolls to the slopes between them; its own `swell` and `water_y` are
+  not read. Test: `a_hull_on_a_sea_sits_on_that_sea`.
 - **A glTF's `KHR_materials_diffuse_transmission` is read.** Its factor — how much of the light on a
   thin surface's far side comes through — is `Material::subsurface`; a sail or a leaf exported with
   it came in as opaque as a wall. The extension's colour and textures are not read (what comes

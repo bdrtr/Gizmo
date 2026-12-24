@@ -97,7 +97,9 @@ pub use gizmo_physics_dynamics::{
 };
 // Fleets: hulls riding a swell without a body each, and the change to full physics as one sinks.
 #[cfg(feature = "physics-dynamics")]
-pub use gizmo_physics_dynamics::{afloat_system, begin_sinking, Afloat, SinkSpec, Sinking, Swell};
+pub use gizmo_physics_dynamics::{
+    afloat_on_sea_system, afloat_system, begin_sinking, Afloat, SinkSpec, Sinking, Swell,
+};
 
 /// A box collider that covers a world-space [`Sprite`](crate::renderer::components::Sprite)
 /// exactly — its size, and where its [`anchor`](crate::renderer::components::Sprite::anchor) puts
