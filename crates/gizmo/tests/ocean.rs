@@ -12,7 +12,7 @@
 use gizmo::core::input::Input;
 use gizmo::math::{Sea, Wave};
 use gizmo::prelude::*;
-use gizmo::renderer::components::{LightRole, MeshData};
+use gizmo::renderer::components::{LightRole, MeshData, PlanarReflection};
 use gizmo::renderer::water::{ocean_grid, WakePoint, Water};
 use gizmo::renderer::Sky;
 use gizmo::simple::{GpuFrames, SimpleSceneState};
@@ -392,6 +392,95 @@ fn a_wake_whitens_the_water_where_it_is_laid() {
 /// **Water takes the sun's shadow.** White water under a slanting sun, a slab hanging over part of
 /// it: the foam in the slab's shadow is darker than the foam in the sun. (It was as bright: the
 /// water's shader held the shadow maps and did not read them.)
+/// A choppy sea under a low sun's sky, seen from just above it looking along it: plain, or with a
+/// mirror's capture to reflect by (`PlanarReflection::water`), and with or without a red block
+/// standing in it ahead.
+fn choppy_sea(mirror: bool, block: bool) -> Option<Vec<[u8; 3]>> {
+    draw(move |scene| {
+        scene.renderer.sky = Some(Sky::atmosphere(3.0, [0.02, 0.06, 0.09]));
+        let sea = Sea::from_wind(0.4, 8.0, 0.0);
+        scene.renderer.set_water(Water::new(sea).with_foam(0.0));
+        let world = &mut *scene.world;
+        let water = world.spawn_bundle((
+            Transform::new(Vec3::ZERO),
+            GlobalTransform::default(),
+            MeshData::new(ocean_grid(1.0, 48, 4)),
+            MaterialDesc::new().with_water(Vec4::new(1.0, 1.0, 1.0, 1.0)),
+            MeshRenderer::new(),
+        ));
+        if mirror {
+            world.add_component(water, PlanarReflection::water());
+        }
+        if block {
+            marker(
+                world,
+                Vec3::new(30.0, 4.0, 0.0),
+                4.0,
+                Vec4::new(1.0, 0.0, 0.0, 1.0),
+            );
+        }
+        // The sun low and off to one side, behind the camera's right shoulder.
+        let to_sun = Vec3::new(-0.6, 0.2, 0.75).normalize();
+        world.spawn_bundle((
+            Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_arc(Vec3::NEG_Z, -to_sun)),
+            GlobalTransform::default(),
+            DirectionalLight::new(Vec3::new(1.0, 0.7, 0.45), 4.0, LightRole::Sun),
+        ));
+        camera(world, Vec3::new(0.0, 5.0, 0.0), 0.0, -0.12);
+    })
+}
+
+/// Water that has a mirror's capture to reflect by still reflects the sky each of its faces' own
+/// way: the capture is what a flat mirror would show, and laid over every face of a rough sea it
+/// made the surface an oiled sheet. With nothing standing in the water, the sea with a mirror is
+/// the sea without one; and what does stand in it is still reflected.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn mirrored_water_reflects_the_sky_each_face_s_own_way() {
+    let (Some(plain), Some(mirrored), Some(with_block)) = (
+        choppy_sea(false, false),
+        choppy_sea(true, false),
+        choppy_sea(true, true),
+    ) else {
+        return;
+    };
+    // The water in the lower half of the frame: how light it is, and how much it varies — its
+    // faces lit by different parts of the sky.
+    let stats = |f: &[[u8; 3]]| {
+        let rows = (SIZE as usize * 6 / 10)..(SIZE as usize * 95 / 100);
+        let lights: Vec<f32> = rows
+            .flat_map(|r| (0..SIZE as usize).map(move |c| r * SIZE as usize + c))
+            .map(|i| (f32::from(f[i][0]) + f32::from(f[i][1]) + f32::from(f[i][2])) / 765.0)
+            .collect();
+        let mean = lights.iter().sum::<f32>() / lights.len() as f32;
+        let spread =
+            (lights.iter().map(|l| (l - mean).powi(2)).sum::<f32>() / lights.len() as f32).sqrt();
+        (mean, spread)
+    };
+    let ((plain_mean, plain_spread), (mean, spread)) = (stats(&plain), stats(&mirrored));
+    assert!(
+        plain_spread > 0.01,
+        "the plain sea's faces differ: a spread of {plain_spread}"
+    );
+    assert!(
+        (mean - plain_mean).abs() < 0.15 * plain_mean && spread > 0.7 * plain_spread,
+        "with a mirror the sea is {mean} ± {spread}; without, {plain_mean} ± {plain_spread}"
+    );
+    // The block stands ahead, over the middle of the frame: its reflection is red water under it.
+    let red = |f: &[[u8; 3]]| {
+        f[SIZE as usize * SIZE as usize / 2..]
+            .iter()
+            .filter(|[r, g, b]| *r > 60 && u16::from(*r) > 2 * u16::from(*g) && r > b)
+            .count()
+    };
+    assert!(
+        red(&with_block) > red(&mirrored) + 40,
+        "the block is reflected: {} red pixels of water against {} with no block",
+        red(&with_block),
+        red(&mirrored)
+    );
+}
+
 /// A wake that has thinned is white in threads with dark water between them — foam is there or it
 /// is not — and not a dimmer sheet of the same shape.
 #[test]

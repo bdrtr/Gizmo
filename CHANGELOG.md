@@ -490,6 +490,31 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **The sea's chop is not corduroy.** Under a `Sea`'s own trains the water shader drew ten plain
+  sine trains, and plain sines side by side read as stripes. The chop is eight trains now, fanned
+  about the wind, each coming in groups (its strength a slow noise that runs with it at half its
+  pace, as wave groups do), its crests bent (its phase pulled about by another noise) and steeper
+  than its troughs; where the breeze is laid on, the longest two break into whitecaps
+  (`Water::with_foam` above zero). The water's own colour is lit by the sky near the horizon as
+  well as overhead — a low sun's sky is dark above and bright round the edge — worked out at the
+  vertices. And a wake's lace is pulled about and of unlike sizes, so that it is no honeycomb.
+  Judged by eye, in Karayel; the tests that hold are the ocean's eight, which still pass.
+- **The sky behind a mirror's capture is the sky, and water with a mirror is no longer dark and
+  flat.** `Sky::background`'s shader took a pixel's line of sight from the camera to the far
+  plane. A `PlanarReflection`'s capture is drawn through an oblique near plane, under which the
+  far plane is somewhere else: the capture's sky came out as the ground's colour, and a sea that
+  reflects by a capture (`PlanarReflection::water`) reflected that — it measured 0.16 ± 0.02 where
+  the same sea without a mirror measures 0.24 ± 0.10 (Karayel, whose owner asked whether the
+  water could not look more real, 2026-12-24). The line of sight is now taken through two points
+  of it, whatever the projection does with depth. And the capture is what a flat mirror shows:
+  right for what stands in the water, wrong for the sky, which each face of a rough sea reflects
+  from its own direction. Water with a capture now reflects the sky as water without one does
+  (`sky(R)`), and lays the capture over it only where the capture differs from the sky a flat
+  mirror would show (in Karayel the faces' spread of brightness is 12.3 with it, 9.5 with the
+  capture on every face). Test, on a GPU: `mirrored_water_reflects_the_sky_each_face_s_own_way`
+  (`crates/gizmo/tests/ocean.rs`) — the sea with a mirror is the sea without, and a block
+  standing in it is still reflected; it fails on the old background shader. The per-face sky is
+  not what that test pins: the corrected capture alone passes it.
 - **A glTF's vertex colours are read.** `COLOR_0` was dropped at import: every vertex of every
   model came in opaque white, so a model painted by vertex lost its colours, and nothing a file
   could carry reached a vertex's alpha — a game's surface (`SurfaceInput::vertex_alpha`), a

@@ -22,8 +22,16 @@ fn vs_main(@builtin(vertex_index) index: u32) -> VertexOut {
 
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
-    let far = scene.inv_view_proj * vec4<f32>(in.ndc, 1.0, 1.0);
-    let dir = normalize(far.xyz / far.w - scene.camera_pos.xyz);
+    // The pixel's line of sight: through two points of it, turned to look the way the camera does.
+    // Not from the camera to the far plane: a mirror's capture is drawn through an oblique near plane
+    // (`planar::oblique_projection`), under which the far plane is somewhere else altogether — the
+    // capture's sky came out as the ground's colour, and the water that reflected by it dark and flat.
+    let near_point = scene.inv_view_proj * vec4<f32>(in.ndc, 0.25, 1.0);
+    let far_point = scene.inv_view_proj * vec4<f32>(in.ndc, 0.75, 1.0);
+    var dir = normalize(far_point.xyz / far_point.w - near_point.xyz / near_point.w);
+    if (dot(dir, scene.camera_forward.xyz) < 0.0) {
+        dir = -dir;
+    }
     var colour = scene_environment(
         dir, 0.0, scene.sky_zenith, scene.sky_horizon.rgb, scene.sky_ground.rgb, scene.environment_preset,
         scene.environment_preset_b, scene.environment_blend_t, scene.sun_direction,

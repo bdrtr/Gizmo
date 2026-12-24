@@ -139,6 +139,9 @@ struct VertexOutput {
     @location(7) @interpolate(flat) base_layer: u32,
     // Where this point of the surface rests in still water (world XZ): what the waves are a function of.
     @location(8) rest: vec2<f32>,
+    // The sky's light on the water from above (`sky_light`): the same all over, so worked out at the
+    // vertices and not three skies a pixel.
+    @location(9) sky_light: vec3<f32>,
 #ifdef PLANAR
     // The clip position again, for the screen coordinate of the reflection; and how much it reflects.
     @location(5) clip: vec4<f32>,
@@ -175,6 +178,8 @@ struct SeaSurface {
     normal: vec3<f32>,
     jacobian: f32,
     unresolved: f32,
+    // How high the chop's crests stand here, 0 … 1, where the breeze is laid on: where they whiten.
+    chop: f32,
 };
 
 fn sea_surface(p: vec2<f32>, t: f32, footprint: f32) -> SeaSurface {
@@ -215,30 +220,44 @@ fn sea_surface(p: vec2<f32>, t: f32, footprint: f32) -> SeaSurface {
     // The cross product of the two tangents (`Sea::normal_at_rest`).
     var normal = vec3<f32>(sz * fxz - fzz * sx, fzz * fxx - fxz * fxz, fxz * sx - sz * fxx);
     normal = normal / max(normal.y, 0.05);
-    // Ripples: eight short trains under the sea's own, fanned round its longest wave, in the normal
-    // only. A sea of twelve waves stops at a few metres' length; the surface close to goes on down.
+    // Chop: the short, wind-driven waves under the sea's own trains, in the normal only — a sea of a
+    // dozen trains stops at a few metres' length, and the surface close to goes on down. Eight more
+    // trains, fanned about the wind, the shorter the wider. Plain sines laid side by side read as
+    // corduroy, so each comes in groups — its strength by a slow noise of its own, which runs with it
+    // — and its crests bend, its phase pulled about by another; and a crest is steeper than a trough.
     let wind = normalize(water.waves[0].xy + vec2<f32>(1.0e-5, 0.0));
     // In patches, as a breeze lays them: stronger here, nearly glass there.
     let gusts = 0.35 + 1.3 * value_noise(p * 0.045 + wind * t * 0.4) * value_noise(p * 0.013 - wind * t * 0.1);
-    var length_m = 3.1;
-    for (var j = 0u; j < 10u; j += 1u) {
-        // Fanned wide about the wind, no two alike: lengths and headings share no common measure.
-        let ang = (fract(f32(j) * 0.61803) - 0.5) * 2.6;
+    let warp = vec2<f32>(value_noise(p * 0.083 + 3.1), value_noise(p * 0.083 + 17.7)) - 0.5;
+    var chop = 0.0;
+    var length_m = 5.6;
+    for (var j = 0u; j < 8u; j += 1u) {
+        let ang = (fract(f32(j) * 0.61803 + 0.21) - 0.5) * 2.0 * min(0.8 + 0.11 * f32(j), 1.5);
         let ca = cos(ang);
         let sa = sin(ang);
         let dir = vec2<f32>(wind.x * ca - wind.y * sa, wind.x * sa + wind.y * ca);
         let k = 6.2832 / length_m;
+        let pace = sqrt(1.5613 * length_m);
+        // Groups some four waves long, running with the train at half its pace, as groups do.
+        let group = clamp(2.4 * value_noise((p - dir * (0.5 * pace * t)) / (4.0 * length_m) + f32(j) * 13.7) - 0.35, 0.0, 1.7);
+        let theta = k * (dot(dir, p) + dot(warp, vec2<f32>(dir.y, dir.x)) * length_m * 1.8) - k * pace * t + f32(j) * 1.7;
+        let st = sin(theta);
+        let slope = 0.075 * water.shape.z * gusts;
+        let lean = slope * group * cos(theta) * (1.0 + 0.8 * st);
         let seen = smoothstep(1.5, 7.0, length_m / footprint);
-        let slope = 0.065 * water.shape.z * gusts;
-        let theta = k * dot(dir, p) - sqrt(9.81 * k) * t + f32(j) * 1.7;
-        normal += seen * vec3<f32>(-dir.x * slope * cos(theta), 0.0, -dir.y * slope * cos(theta));
+        normal += seen * vec3<f32>(-dir.x * lean, 0.0, -dir.y * lean);
         unresolved += (1.0 - seen) * slope * slope * 0.5;
-        length_m *= 0.737;
+        // The two longest trains' crests are the ones that break.
+        if (j < 2u) {
+            chop += 0.5 * group * pow(max(st, 0.0), 3.0);
+        }
+        length_m *= 0.66;
     }
     var out: SeaSurface;
     out.normal = normalize(normal);
     out.jacobian = jxx * jzz - jxz * jxz;
     out.unresolved = unresolved;
+    out.chop = chop * clamp((gusts - 0.55) * 1.6, 0.0, 1.0);
     return out;
 }
 
@@ -334,6 +353,19 @@ fn wake_at(p: vec2<f32>) -> f32 {
     return clamp(white, 0.0, 1.0);
 }
 
+// The sky's light on the water from above: straight up, and — where a sun stands — a third of the way
+// up toward it and away from it. A low sun's sky is dark overhead and bright round the horizon, and the
+// sea under it is lit by both.
+fn sky_light() -> vec3<f32> {
+    let up = sky(vec3<f32>(0.0, 1.0, 0.0), 1.0);
+    if (scene.sun_direction.w < 0.5) {
+        return up;
+    }
+    let to_sun = -scene.sun_direction.xyz;
+    let low = normalize(vec3<f32>(to_sun.x, 0.0, to_sun.z) + vec3<f32>(1.0e-4, 0.0, 0.0)) * 0.87;
+    return 0.4 * up + 0.3 * sky(vec3<f32>(low.x, 0.5, low.z), 1.0) + 0.3 * sky(vec3<f32>(-low.x, 0.5, -low.z), 1.0);
+}
+
 // The scene's sky along `dir`, `roughness` rough: what the lit shaders light and reflect by.
 fn sky(dir: vec3<f32>, roughness: f32) -> vec3<f32> {
     return scene_environment(
@@ -393,6 +425,7 @@ fn vs_main(@builtin(instance_index) instance_idx: u32, input: VertexInput) -> Ve
     out.reflectance = inst.ambient.x;
 #endif
 
+    out.sky_light = sky_light();
     return out;
 }
 
@@ -450,9 +483,8 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
 #endif
 #endif
     let sun = scene.sun_color.xyz * scene.sun_color.w * has_sun * lit_by_sun;
-    let sky_up = sky(vec3<f32>(0.0, 1.0, 0.0), 1.0);
+    let sky_up = in.sky_light;
 
-    // ── The body: what comes back out of the water ──
     let level = water.shape.y;
     let crest = clamp((in.world_position.y - level) / max(water.foam.a, 0.05), -1.0, 1.0);
     let deep = water.deep.rgb * tint;
@@ -503,7 +535,19 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
     let ndc = in.clip.xy / in.clip.w;
     let ripple = N.xz * 0.12 / (1.0 + in.clip.w * 0.04);
     let mirror_uv = vec2<f32>(1.0 - (ndc.x * 0.5 + 0.5), 0.5 - ndc.y * 0.5) + ripple;
-    let reflected = textureSample(t_diffuse, s_diffuse, mirror_uv).rgb;
+    // The capture is the scene in a flat mirror. That is right for what stands on the water and wrong
+    // for the sky: each face of a rough sea reflects the sky from its own direction — bright horizon
+    // on the faces turned up to it, dark zenith on the others — and one flat mirror's sky on every
+    // face is what made the surface an oiled sheet. So the sky is each face's own (`sky(R)`), and the
+    // capture is laid over it only where it shows something that is not the sky it would mirror.
+    let captured = textureSample(t_diffuse, s_diffuse, mirror_uv).rgb;
+    var flat_r = reflect(-view_dir, vec3<f32>(0.0, 1.0, 0.0));
+    flat_r.y = abs(flat_r.y) + 0.02;
+    let mirrored_sky = sky(normalize(flat_r), 0.0);
+    let apart = captured - mirrored_sky;
+    let scale = max(dot(captured, vec3<f32>(0.33)), dot(mirrored_sky, vec3<f32>(0.33))) + 0.02;
+    let standing = smoothstep(0.08, 0.3, length(apart) / scale);
+    let reflected = mix(sky(R, rough), captured, standing);
     let f = in.reflectance + (1.0 - in.reflectance) * fresnel;
 #else
     let reflected = sky(R, rough);
@@ -527,6 +571,10 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
     let fine = foam_noise(in.rest * 3.1, time * 1.3);
     foam *= clamp(breakup * 2.6 - 0.7, 0.0, 1.0) * clamp(fine * 2.4 - 0.5, 0.0, 1.0) * clamp(1.0 - footprint * 0.35, 0.0, 1.0)
         + clamp(footprint * 0.35, 0.0, 1.0) * 0.4;
+    // Whitecaps: where the breeze is laid on, the chop's highest crests break.
+    let caps = clamp((surface.chop - (1.25 - 0.6 * water.shape.w)) * 4.0, 0.0, 1.0) * step(0.001, water.shape.w)
+        * clamp(fine * 2.0 - 0.3, 0.0, 1.0) * clamp(1.0 - footprint * 0.25, 0.0, 1.0);
+    foam = max(foam, caps);
     // A hand's width of it along the eye's line through the water, thinning outward.
     let contact = clamp(1.0 - depth_here / 0.28, 0.0, 1.0);
     foam = max(foam, contact * contact * clamp(breakup * 2.2 - 0.3, 0.0, 1.0) * step(0.001, water.shape.w));
@@ -536,7 +584,14 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
     let wake = wake_at(in.world_position.xz);
     if (wake > 0.0) {
         let resolved = clamp(1.0 - footprint * 0.35, 0.0, 1.0);
-        let lace = mix(0.45, max(foam_lace(in.rest * 1.4, time * 0.7), foam_lace(in.rest * 4.6 + 7.3, time) * 0.6), resolved);
+        // (pulled about by a slow noise and of two unlike sizes, so that it is no honeycomb)
+        let pull = vec2<f32>(value_noise(in.rest * 0.9 + 5.3), value_noise(in.rest * 0.9 + 41.7)) - 0.5;
+        let patchy = value_noise(in.rest * 0.55 + time * 0.2);
+        let lace = mix(
+            0.45,
+            max(foam_lace(in.rest * (0.9 + 0.8 * patchy) + pull * 1.6, time * 0.7), foam_lace(in.rest * 3.7 + pull * 2.3 + 7.3, time) * 0.7),
+            resolved,
+        );
         let streaks = foam_noise(in.rest * 2.3, time * 1.7) * 0.6 + foam_noise(in.rest * 0.7, time) * 0.4;
         foam = max(foam, foam_cover(wake, lace, streaks));
     }
