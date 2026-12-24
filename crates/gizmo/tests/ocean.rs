@@ -14,7 +14,7 @@ use gizmo::math::{Sea, Wave};
 use gizmo::prelude::*;
 use gizmo::renderer::components::{LightRole, MeshData, PlanarReflection};
 use gizmo::renderer::water::{ocean_grid, WakePoint, Water};
-use gizmo::renderer::Sky;
+use gizmo::renderer::{Clouds, Sky};
 use gizmo::simple::{GpuFrames, SimpleSceneState};
 
 const SIZE: u32 = 256;
@@ -392,6 +392,74 @@ fn a_wake_whitens_the_water_where_it_is_laid() {
 /// **Water takes the sun's shadow.** White water under a slanting sun, a slab hanging over part of
 /// it: the foam in the slab's shadow is darker than the foam in the sun. (It was as bright: the
 /// water's shader held the shadow maps and did not read them.)
+/// Clouds fill about their share of the sky, more of it the more cover they are given and none of
+/// it at none; where they are, the sky is another colour; and water under them reflects them.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn clouds_fill_their_share_of_the_sky_and_the_water_reflects_them() {
+    let air = Sky::atmosphere(3.0, [0.02, 0.06, 0.09]);
+    let (Some(clear), Some(none), Some(some), Some(most)) = (
+        sky_frame(air),
+        sky_frame(air.with_clouds(Clouds::new(0.0))),
+        sky_frame(air.with_clouds(Clouds::new(0.4))),
+        sky_frame(air.with_clouds(Clouds::new(0.85))),
+    ) else {
+        return;
+    };
+    // The share of the sky's pixels (the top two fifths of the frame, clear of the horizon's haze
+    // and of the sun's disc) that are not the clear sky's.
+    let clouded = |f: &[[u8; 3]]| {
+        let rows = SIZE as usize * 2 / 5;
+        let other = |i: &usize| f[*i].iter().zip(clear[*i]).any(|(a, b)| a.abs_diff(b) > 10);
+        (0..rows * SIZE as usize).filter(other).count() as f32 / (rows * SIZE as usize) as f32
+    };
+    let (none, some, most) = (clouded(&none), clouded(&some), clouded(&most));
+    assert!(
+        none < 0.001,
+        "no cover is a clear sky: {none} of it differs"
+    );
+    assert!(
+        some > 0.1 && some < 0.7 && most > some + 0.15 && most > 0.6,
+        "cover of 0.4 clouds {some} of the sky, of 0.85 {most}"
+    );
+    // Still water under the same low sun (which is what lights a cloud).
+    let under = |sky: Sky| {
+        draw(move |scene| {
+            scene.renderer.sky = Some(sky);
+            scene
+                .renderer
+                .set_water(Water::new(Sea::still(0.0)).with_foam(0.0));
+            let world = &mut *scene.world;
+            water_surface(world, 4.0, 64, 1.0);
+            world.spawn_bundle((
+                Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_arc(
+                    Vec3::NEG_Z,
+                    Vec3::new(-0.9848, -0.1736, 0.0),
+                )),
+                GlobalTransform::default(),
+                DirectionalLight::new(Vec3::new(1.0, 0.8, 0.6), 3.0, LightRole::Sun),
+            ));
+            camera(world, Vec3::new(0.0, 1.5, 0.0), 0.0, -0.12);
+        })
+    };
+    let (Some(under_clear), Some(under_cloud)) =
+        (under(air), under(air.with_clouds(Clouds::new(0.85))))
+    else {
+        return;
+    };
+    let lower = SIZE as usize * SIZE as usize * 3 / 5;
+    let differing = under_clear[lower..]
+        .iter()
+        .zip(&under_cloud[lower..])
+        .filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 10))
+        .count() as f32
+        / (SIZE as usize * SIZE as usize - lower) as f32;
+    assert!(
+        differing > 0.2,
+        "the water under the clouds is the water under a clear sky over all but {differing} of it"
+    );
+}
+
 /// A choppy sea under a low sun's sky, seen from just above it looking along it: plain, or with a
 /// mirror's capture to reflect by (`PlanarReflection::water`), and with or without a red block
 /// standing in it ahead.

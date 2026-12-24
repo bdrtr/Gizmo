@@ -50,6 +50,22 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A sky has clouds.** `Sky::atmosphere` was a clean dome: half of every outdoor frame a
+  gradient, with nothing for a low sun to light and nothing for water to reflect but that
+  gradient — the first thing missing from Karayel's picture once its sea was right (2026-12-24).
+  `Sky::with_clouds(Clouds::new(cover).drifting(heading, speed))` lays a layer of broken cloud
+  over an atmosphere: it fills about `cover` of the sky, crowds toward the horizon as a layer
+  over a round world does and is lost into the haze there, drifts on its own wind, and is lit by
+  the scene's sun as that sun reaches it — reddened when low, brightest where the cloud is thin
+  toward the sun (the silver lining), darker where cloud stands in the sun's way and where it is
+  thick — and by the sky from above. It is part of the sky (`atmosphere_sky` in `common.wgsl`), so
+  it is behind the scene, in water's reflection and in every glossy surface's, and a rough surface
+  takes it as its share of the dome. One layer, flat, drawn and not simulated; it casts no shadow
+  on the ground. It rides the two slots of the scene block an atmosphere left free (the horizon
+  colour's green and blue), so the block is the size it was. About 1.8 ms of a 1920×1080 frame in
+  Karayel, where water reflects it over half the screen. Tests:
+  `clouds_ride_the_atmosphere_s_free_slots`; on a GPU,
+  `clouds_fill_their_share_of_the_sky_and_the_water_reflects_them` (`crates/gizmo/tests/ocean.rs`).
 - **A surface sways in the wind: `Renderer::set_wind`, `Wind`, `MeshRenderer::sway`.** Nothing in
   the engine moved a vertex but a skeleton, and a game's surface shader says what a fragment is,
   not where a vertex goes: a sail stood as stiff as a board in a nine-metre wind (Karayel,

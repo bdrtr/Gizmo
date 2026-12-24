@@ -577,6 +577,92 @@ fn air_mass(cos_zenith: f32) -> f32 {
     return 1.0 / (c + 0.50572 * pow(96.07995 - degrees, -1.6364));
 }
 
+// A noise for the clouds: value noise, 0 … 1, and five octaves of it.
+fn cloud_hash(p: vec2<f32>) -> f32 {
+    let q = fract(p * vec2<f32>(0.1031, 0.1030));
+    let r = q + dot(q, q.yx + 33.33);
+    return fract((r.x + r.y) * r.x);
+}
+
+fn cloud_noise(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    return mix(
+        mix(cloud_hash(i), cloud_hash(i + vec2<f32>(1.0, 0.0)), u.x),
+        mix(cloud_hash(i + vec2<f32>(0.0, 1.0)), cloud_hash(i + vec2<f32>(1.0, 1.0)), u.x),
+        u.y,
+    );
+}
+
+// `octaves` of it, each half the last and turned a little, so that the lattice shows in none.
+fn cloud_field(p: vec2<f32>, octaves: i32) -> f32 {
+    var sum = 0.0;
+    var weight = 0.5;
+    var total = 0.0;
+    var q = p;
+    for (var i = 0; i < octaves; i += 1) {
+        sum += weight * cloud_noise(q);
+        total += weight;
+        q = vec2<f32>(q.x * 1.6 - q.y * 1.2, q.x * 1.2 + q.y * 1.6) + 17.3;
+        weight *= 0.5;
+    }
+    return sum / total;
+}
+
+// How much cloud lies along `d` (up-facing, unit): a layer of broken cloud overhead, drawn toward the
+// horizon as a layer over a round world is — crowded there, never stretched to a point. `cover` is the
+// share of the sky it fills, `drift` how far it has moved along `heading`, in the layer's own measure.
+// `fine`: with the wisps at its edges, for the cloud that is looked at; without, the body alone, for
+// the cloud that only stands in the sun's way.
+fn cloud_density(d: vec3<f32>, cover: f32, heading: f32, drift: f32, fine: bool) -> f32 {
+    let over = d.xz / (d.y + 0.16);
+    let moved = vec2<f32>(cos(heading), sin(heading)) * drift;
+    let open_sky = 1.0 - cover;
+    if (!fine) {
+        return smoothstep(open_sky * 0.62 + 0.12, open_sky * 0.62 + 0.46, cloud_field(over * 1.15 - moved + 3.7, 2));
+    }
+    let field = cloud_field(over * 1.15 - moved + 3.7, 4);
+    // Wisps at the edges: a finer field eats into the body.
+    let wisps = cloud_noise(over * 9.0 - moved * 2.3 + 41.0);
+    return smoothstep(open_sky * 0.62 + 0.12, open_sky * 0.62 + 0.46, field - 0.09 * wisps);
+}
+
+// `Sky::with_clouds` over the atmosphere's `sky` along `d` (`y` up): `packed` is the cover in its
+// fraction and the heading the clouds drift on in its whole part (256ths of a turn), `drift` how far
+// they have gone. Lit by the sun as it reaches them — reddened, low — brightest where they are thin
+// toward it (the silver lining), darker where the cloud toward the sun is thick and underneath where
+// they are thick; by the sky from above; and lost into the haze toward the horizon.
+fn clouded_sky(
+    sky: vec3<f32>, d: vec3<f32>, roughness: f32, packed: f32, drift: f32, to_sun: vec3<f32>,
+    sunlight: vec3<f32>, skylight: vec3<f32>,
+) -> vec3<f32> {
+    let cover = fract(packed);
+    if (cover <= 0.0 || d.y <= 0.0) {
+        return sky;
+    }
+    let heading = floor(packed) * 0.024543693;
+    // A surface that sees the sky through a wide cone sees the clouds as their share of it.
+    if (roughness > 0.6) {
+        let grey = sunlight * 0.55 + skylight * 0.9;
+        return mix(sky, grey, cover * 0.55 * smoothstep(0.0, 0.2, d.y));
+    }
+    let thick = cloud_density(d, cover, heading, drift, true);
+    if (thick <= 0.0) {
+        return sky;
+    }
+    // The cloud between here and the sun: the same field a step toward it.
+    let toward = normalize(vec3<f32>(to_sun.x, max(to_sun.y, 0.05), to_sun.z));
+    let shaded = cloud_density(normalize(d + toward * 0.12), cover, heading, drift, false);
+    let lit = exp(-2.4 * shaded) * (1.0 - 0.45 * thick);
+    let mu = max(dot(d, to_sun), 0.0);
+    let lining = pow(mu, 12.0) * 3.5 * (1.0 - thick * 0.8);
+    let colour = sunlight * (0.25 + 1.5 * lit + lining) + skylight * (0.55 + 0.6 * (1.0 - thick));
+    // Into the haze toward the horizon, where a cloud is seen through all the air there is.
+    let near = smoothstep(0.0, 0.22, d.y);
+    return mix(sky, mix(sky, colour, 0.35 + 0.65 * near), thick * smoothstep(0.0, 0.07, d.y));
+}
+
 // `Sky::atmosphere` along `dir`: sunlight scattered once by air (Rayleigh) and by haze (Mie) on its
 // way to the eye, after Preetham, Shirley and Smits (1999). `haze` is the turbidity, `tint` multiplies
 // the result, `ground` is what lies under the horizon, `sun` the frame's `sun_direction` (the way the
@@ -585,7 +671,9 @@ fn air_mass(cos_zenith: f32) -> f32 {
 //
 // In the scene's light units, the range the presets' skies run in: a fraction of one overhead, about
 // one at a day's horizon, several times that in the glow beside a low sun.
-fn atmosphere_sky(dir: vec3<f32>, roughness: f32, haze: f32, tint: vec3<f32>, ground: vec3<f32>, sun: vec4<f32>) -> vec3<f32> {
+fn atmosphere_sky(
+    dir: vec3<f32>, roughness: f32, haze: f32, tint: vec3<f32>, ground: vec3<f32>, sun: vec4<f32>, clouds: vec2<f32>,
+) -> vec3<f32> {
     let up = vec3<f32>(0.0, 1.0, 0.0);
     let to_sun = normalize(-sun.xyz + vec3<f32>(0.0, 1.0e-5, 0.0));
     let r = clamp(roughness, 0.0, 1.0);
@@ -627,6 +715,8 @@ fn atmosphere_sky(dir: vec3<f32>, roughness: f32, haze: f32, tint: vec3<f32>, gr
     // The night's own light, so a moonless dome is dark and not black.
     sky += vec3<f32>(0.0012, 0.0016, 0.0030) * (1.0 - dusk) * (0.4 + 0.6 * y);
     sky *= tint;
+    // Clouds, if the sky has any (`Sky::with_clouds`), lit by the same sun and the same dome.
+    sky = clouded_sky(sky, d, r, clouds.x, clouds.y, to_sun, sunlight * tint, (fill * 9.0 + vec3<f32>(0.0012, 0.0016, 0.0030)) * 2.4 * tint);
 
     // Under the horizon: the ground (the sea), lit by the dome above it, taking over within a few degrees.
     let below = smoothstep(0.0, -0.06 - 0.5 * r, dir.y);
@@ -744,7 +834,8 @@ fn scene_environment(
     if (zenith.a >= 0.0) {
         // `Sky::atmosphere`: its haze in the horizon's red, as `−1 − haze` (`SceneUniforms::new`).
         if (horizon.r < 0.0) {
-            return atmosphere_sky(dir, roughness, -horizon.r - 1.0, zenith.rgb, ground, sun) * zenith.a;
+            // (and its clouds in the horizon's green and blue: `SceneUniforms::new`)
+            return atmosphere_sky(dir, roughness, -horizon.r - 1.0, zenith.rgb, ground, sun, horizon.gb) * zenith.a;
         }
         return sky_gradient(dir, zenith.rgb, horizon, ground, roughness) * zenith.a;
     }

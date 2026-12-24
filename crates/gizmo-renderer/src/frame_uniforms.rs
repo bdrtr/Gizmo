@@ -460,6 +460,59 @@ pub struct Sky {
     /// An atmosphere's haze (turbidity), or negative for a gradient — see
     /// [`atmosphere`](Self::atmosphere).
     haze: f32,
+    /// The clouds over an atmosphere ([`with_clouds`](Self::with_clouds)); `None`: a clear sky.
+    clouds: Option<Clouds>,
+}
+
+/// Clouds over a [`Sky::atmosphere`] — [`Sky::with_clouds`]: a layer of broken cloud, lit by the
+/// scene's sun as it reaches them (white at noon, burning along their edges at sunset) and by the
+/// sky above, drifting on a wind of their own. Part of the sky: what is seen behind the scene, what
+/// water and every glossy surface reflect, what the dome lights by.
+///
+/// Drawn, not simulated, and flat: one layer, with no height to it and no shadow on the ground.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct Clouds {
+    /// The share of the sky they fill, 0 (none) to 1 (overcast, nearly).
+    pub cover: f32,
+    /// Where they drift toward, radians about +Y from +X (toward +Z at a quarter turn).
+    pub heading: f32,
+    /// How fast, metres a second at the layer's height (2 500 m: ten metres a second crosses the
+    /// zenith in about four minutes).
+    pub speed: f32,
+}
+
+impl Clouds {
+    /// Clouds over `cover` of the sky, drifting toward +X at eight metres a second.
+    #[must_use]
+    pub fn new(cover: f32) -> Self {
+        Self {
+            cover: cover.clamp(0.0, 1.0),
+            heading: 0.0,
+            speed: 8.0,
+        }
+    }
+
+    /// The same clouds drifting toward `heading` at `speed` m/s.
+    #[must_use]
+    pub fn drifting(mut self, heading: f32, speed: f32) -> Self {
+        self.heading = heading;
+        self.speed = speed.max(0.0);
+        self
+    }
+
+    /// As the shaders read them at `elapsed` seconds: the cover in the fraction and the heading in
+    /// the whole part (256ths of a turn) of one number, and how far they have drifted, in the
+    /// layer's heights.
+    #[must_use]
+    pub fn uniform(&self, elapsed: f32) -> [f32; 2] {
+        let turn = (self.heading / std::f32::consts::TAU).rem_euclid(1.0);
+        let step = (turn * 256.0).round().rem_euclid(256.0);
+        [
+            step + self.cover.clamp(0.0, 0.995),
+            self.speed * elapsed / 2500.0,
+        ]
+    }
 }
 
 impl Sky {
@@ -472,6 +525,7 @@ impl Sky {
             intensity: 1.0,
             background: false,
             haze: -1.0,
+            clouds: None,
         }
     }
 
@@ -498,7 +552,16 @@ impl Sky {
             intensity: 1.0,
             background: true,
             haze: haze.clamp(1.0, 20.0),
+            clouds: None,
         }
+    }
+
+    /// The same sky with `clouds` over it. An [`atmosphere`](Self::atmosphere)'s only: a hand-set
+    /// gradient has no sun's light to light them by, and keeps none.
+    #[must_use]
+    pub fn with_clouds(mut self, clouds: Clouds) -> Self {
+        self.clouds = Some(clouds);
+        self
     }
 
     /// The same sky, drawn behind the scene or not — see [`background`](Self::background).
@@ -715,7 +778,9 @@ impl SceneUniforms {
             // (`scene_environment` takes the three colours as they are, and reads it there).
             sky_horizon: environment.sky.map_or([0.0; 4], |s| {
                 if s.haze >= 0.0 {
-                    [-1.0 - s.haze, 0.0, 0.0, 0.0]
+                    // (its clouds in the green and blue, which an atmosphere has no use for)
+                    let [packed, drift] = s.clouds.map_or([0.0; 2], |c| c.uniform(*elapsed_time));
+                    [-1.0 - s.haze, packed, drift, 0.0]
                 } else {
                     [s.horizon[0], s.horizon[1], s.horizon[2], 0.0]
                 }
@@ -1045,6 +1110,51 @@ mod tests {
                 "view_proj * inv_view_proj is not the identity: {round_trip:?}"
             );
         }
+    }
+
+    /// Clouds reach the shaders as one number — the cover in its fraction, the heading they drift on
+    /// in its whole part — and how far they have drifted; in the horizon's green and blue, which an
+    /// atmosphere leaves free, and nowhere for a clear sky or a hand-set one.
+    #[test]
+    fn clouds_ride_the_atmosphere_s_free_slots() {
+        let clouds = Clouds::new(0.4).drifting(std::f32::consts::FRAC_PI_2, 10.0);
+        let [packed, drift] = clouds.uniform(250.0);
+        assert!((packed.fract() - 0.4).abs() < 1e-4, "the cover: {packed}");
+        // A quarter turn is 64 of 256 steps (`common.wgsl` turns a step back into 2π/256 radians).
+        assert_eq!(packed.floor(), 64.0);
+        assert!(
+            (drift - 1.0).abs() < 1e-5,
+            "2 500 m at the layer's height is one: {drift}"
+        );
+        assert_eq!(Clouds::new(7.0).cover, 1.0);
+        assert!(
+            Clouds::new(1.0).uniform(0.0)[0].fract() > 0.99,
+            "overcast is not no cloud"
+        );
+        assert_eq!(
+            Clouds::new(0.5).drifting(-0.1, 1.0).uniform(0.0)[0].floor(),
+            252.0
+        );
+        let horizon = |sky: Sky| {
+            SceneUniforms::new(&SceneFrame {
+                environment: EnvironmentFrame {
+                    sky: Some(sky),
+                    ..Default::default()
+                },
+                elapsed_time: 250.0,
+                ..Default::default()
+            })
+            .sky_horizon
+        };
+        let air = Sky::atmosphere(3.0, [0.0; 3]);
+        assert_eq!(horizon(air), [-4.0, 0.0, 0.0, 0.0], "a clear sky");
+        assert_eq!(horizon(air.with_clouds(clouds)), [-4.0, packed, drift, 0.0]);
+        let hand_set = Sky::uniform([0.2; 3]).with_clouds(clouds);
+        assert_eq!(
+            horizon(hand_set),
+            [0.2, 0.2, 0.2, 0.0],
+            "a gradient keeps none"
+        );
     }
 
     /// The wind reaches the shaders as its velocity along X and Z and its gusts; still air is zeros.

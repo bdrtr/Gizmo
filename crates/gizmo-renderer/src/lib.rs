@@ -261,7 +261,7 @@ pub use backdrop::{
     BACKDROP_NDC_DEPTH,
 };
 pub use frame_uniforms::{
-    CameraFrame, EnvironmentFrame, Fog, SceneFrame, ShadowFrame, Sky, SunFrame, UnderwaterFog,
+    CameraFrame, Clouds, EnvironmentFrame, Fog, SceneFrame, ShadowFrame, Sky, SunFrame, UnderwaterFog,
     Wetness, Wind, MAX_LIGHTS,
 };
 pub use frustum_cull::{
