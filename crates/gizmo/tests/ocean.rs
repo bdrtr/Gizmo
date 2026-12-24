@@ -481,8 +481,46 @@ fn mirrored_water_reflects_the_sky_each_face_s_own_way() {
     );
 }
 
-/// A wake that has thinned is white in threads with dark water between them — foam is there or it
-/// is not — and not a dimmer sheet of the same shape.
+/// Two patches joined are the ends of one band: the water between them is white, however far
+/// apart they are. Unjoined, they are two patches with open water between.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn joined_patches_are_one_band() {
+    let sun = Vec3::new(0.2, 1.0, 0.1);
+    // Twelve metres apart along X (up the frame), two metres in radius.
+    let ends = |joined: bool| {
+        let far = WakePoint::new(Vec2::new(6.0, 0.0), 2.0, 1.0);
+        vec![
+            WakePoint::new(Vec2::new(-6.0, 0.0), 2.0, 1.0),
+            if joined { far.joined() } else { far },
+        ]
+    };
+    let (Some(band), Some(apart)) = (
+        water_from_above(ends(true), sun, false),
+        water_from_above(ends(false), sun, false),
+    ) else {
+        return;
+    };
+    // The middle of the frame is half way between them; a patch is a quarter of the way up or down.
+    let middle = |f: &[[u8; 3]]| brightness(mean(f, (0.48, 0.52), (0.47, 0.53)));
+    let at_a_patch = |f: &[[u8; 3]]| brightness(mean(f, (0.48, 0.52), (0.71, 0.76)));
+    assert!(
+        at_a_patch(&apart) > 0.7 && middle(&apart) < 0.6 * at_a_patch(&apart),
+        "unjoined: a patch is {}, the water between the two {}",
+        at_a_patch(&apart),
+        middle(&apart)
+    );
+    assert!(
+        middle(&band) > 0.9 * at_a_patch(&band),
+        "joined: a patch is {}, the band between the two {}",
+        at_a_patch(&band),
+        middle(&band)
+    );
+}
+
+/// A wake that has thinned is broken: foam in streaks and threads with churned water between them,
+/// not the whole band still white (as it was when overlapping patches were summed) nor a dimmer
+/// sheet of the same shape.
 #[test]
 #[ignore = "requires a GPU adapter"]
 fn a_thinning_wake_breaks_into_lace() {
@@ -494,7 +532,7 @@ fn a_thinning_wake_breaks_into_lace() {
     };
     let (Some(thick), Some(thin), Some(bare)) = (
         water_from_above(band(1.0), sun, false),
-        water_from_above(band(0.4), sun, false),
+        water_from_above(band(0.5), sun, false),
         water_from_above(Vec::new(), sun, false),
     ) else {
         return;
@@ -519,8 +557,8 @@ fn a_thinning_wake_breaks_into_lace() {
     let foam = thin.iter().filter(|p| toward_white(**p) > 0.7).count() as f32 / thin.len() as f32;
     let darkest = toward_white(thin[thin.len() / 10]);
     assert!(
-        foam > 0.2 && foam < 0.8 && darkest < 0.6,
-        "of a wake at four tenths of its strength {foam} is white, and its darkest tenth is {darkest} of the way \
+        foam > 0.05 && foam < 0.85 && darkest < 0.6,
+        "of a wake at half its strength {foam} is white, and its darkest tenth is {darkest} of the way \
          from open water ({water}) to the whole wake ({white})"
     );
 }

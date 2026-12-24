@@ -490,6 +490,21 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A wake is bands of foam over churned water, not discs of white paint.** A wake was round
+  patches, each drawn alone: a trail was scalloped unless its patches were crowded, a bow's arms
+  were a row of separate discs, and the foam was one flat white with a hard edge — "the foam is
+  not real", Karayel's owner said (2026-12-24). A `WakePoint` can be `joined` to the one before it:
+  the two are the ends of one band, its width and whiteness going from the one's to the other's,
+  so a trail astern and the arms off a bow are three bands, however far apart their patches are
+  (`joined` rides the radius's sign; a faded patch that a band runs from is kept as its end).
+  Under and round the foam the water a hull has churned is milky with fine bubbles — the shallow
+  colour, lit from above — half as wide again as the foam and outlasting it. Foam itself is lit
+  by the sky and, where its face is turned to it, by the sun; it is uneven, brighter where its
+  bubbles are piled; thin foam lets the water through; and it thins as a haze of streaks with a
+  few threads in it, soft-edged, where it had thinned into wire. Tests, on a GPU
+  (`crates/gizmo/tests/ocean.rs`): `joined_patches_are_one_band`,
+  `a_thinning_wake_breaks_into_lace` (rewritten: a wake at half strength is broken, neither whole
+  nor a dimmer sheet); and `a_band_s_patches_are_packed_joined`. The foam's look is judged by eye.
 - **The sea's chop is not corduroy.** Under a `Sea`'s own trains the water shader drew ten plain
   sine trains, and plain sines side by side read as stripes. The chop is eight trains now, fanned
   about the wind, each coming in groups (its strength a slow noise that runs with it at half its

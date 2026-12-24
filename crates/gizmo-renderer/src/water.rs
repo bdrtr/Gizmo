@@ -59,10 +59,12 @@ pub const MAX_WAKE_POINTS: usize = 64;
 
 /// A patch of white water: where a hull has just been, where its bow breaks the sea.
 ///
-/// A wake is a run of these — a game drops one every couple of metres a ship travels, lets each
+/// A wake is a run of these — a game drops one every few metres a ship travels, lets each
 /// widen and fade as it ages, and hands the lot to
-/// [`Renderer::set_wake`](crate::Renderer::set_wake) every frame. Patches closer together than
-/// their radius read as one band. The water breaks them up with the same drifting noise as its
+/// [`Renderer::set_wake`](crate::Renderer::set_wake) every frame. A patch [joined](Self::joined)
+/// to the one before it is the end of a band that runs between the two, its width and whiteness
+/// going from the one's to the other's: a trail astern and the two arms off a bow are three such
+/// bands, with no scallops between their patches however far apart those are. The water breaks them up with the same drifting noise as its
 /// crests' foam, lights them as it lights that, and they ride the waves: a patch is a place on
 /// the sea, not a decal over it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -73,6 +75,8 @@ pub struct WakePoint {
     pub radius: f32,
     /// How white, `0` (gone) to `1`.
     pub strength: f32,
+    /// Whether it is joined to the patch before it in the list: the two are the ends of one band.
+    pub joined: bool,
 }
 
 impl WakePoint {
@@ -83,7 +87,15 @@ impl WakePoint {
             position,
             radius,
             strength,
+            joined: false,
         }
+    }
+
+    /// The same patch, joined to the one before it in the list: the ends of one band.
+    #[must_use]
+    pub fn joined(mut self) -> Self {
+        self.joined = true;
+        self
     }
 }
 
@@ -91,17 +103,26 @@ impl WakePoint {
 /// that holds them all with their count — outside it a pixel does not look at any.
 fn wake_rows(points: &[WakePoint]) -> ([[f32; 4]; MAX_WAKE_POINTS], [f32; 4]) {
     let mut rows = [[0.0; 4]; MAX_WAKE_POINTS];
-    let live: Vec<&WakePoint> = points
-        .iter()
-        .filter(|p| p.strength > 0.0 && p.radius > 0.0 && p.position.is_finite())
-        .take(MAX_WAKE_POINTS)
-        .collect();
-    if live.is_empty() {
+    // A patch that is gone is left out, unless a band runs from it to the next; and a patch whose
+    // band's other end was left out stands alone. A joined patch is told by a negative radius.
+    let sound = |p: &WakePoint| p.radius > 0.0 && p.strength >= 0.0 && p.position.is_finite();
+    let mut live: Vec<(WakePoint, bool)> = Vec::new();
+    let mut before_kept = false;
+    for (i, p) in points.iter().enumerate() {
+        let ends_a_band = points.get(i + 1).is_some_and(|n| n.joined && sound(n));
+        let kept = sound(p) && (p.strength > 0.0 || ends_a_band || (p.joined && before_kept));
+        if kept && live.len() < MAX_WAKE_POINTS {
+            live.push((*p, p.joined && before_kept));
+        }
+        before_kept = kept;
+    }
+    if !live.iter().any(|(p, _)| p.strength > 0.0) {
         return (rows, [0.0; 4]);
     }
-    let (mut lo, mut hi) = (live[0].position, live[0].position);
-    for (row, p) in rows.iter_mut().zip(&live) {
-        *row = [p.position.x, p.position.y, p.radius, p.strength.min(1.0)];
+    let (mut lo, mut hi) = (live[0].0.position, live[0].0.position);
+    for (row, (p, joined)) in rows.iter_mut().zip(&live) {
+        let radius = if *joined { -p.radius } else { p.radius };
+        *row = [p.position.x, p.position.y, radius, p.strength.min(1.0)];
         lo = lo.min(p.position - gizmo_math::Vec2::splat(p.radius));
         hi = hi.max(p.position + gizmo_math::Vec2::splat(p.radius));
     }
@@ -503,6 +524,35 @@ mod tests {
             .map(|i| WakePoint::new(Vec2::new(i as f32, 0.0), 1.0, 1.0))
             .collect();
         assert_eq!(wake_rows(&many).1[3], MAX_WAKE_POINTS as f32);
+    }
+
+    /// A joined patch is packed with a negative radius; a faded patch that a band runs from is
+    /// kept, as the band's end; and a patch joined to one that was left out stands alone.
+    #[test]
+    fn a_band_s_patches_are_packed_joined() {
+        use gizmo_math::Vec2;
+        let at = |x: f32, strength: f32| WakePoint::new(Vec2::new(x, 0.0), 2.0, strength);
+        let band = [at(0.0, 0.0), at(5.0, 0.6).joined(), at(10.0, 1.0).joined()];
+        let (rows, bounds) = wake_rows(&band);
+        assert_eq!(rows[0], [0.0, 0.0, 2.0, 0.0], "the faded end of the band");
+        assert_eq!(rows[1], [5.0, 0.0, -2.0, 0.6]);
+        assert_eq!(rows[2], [10.0, 0.0, -2.0, 1.0]);
+        assert_eq!(bounds[3], 3.0);
+        // The band's first patch is not sound: the second stands alone, the third is joined to it.
+        let broken = [
+            WakePoint::new(Vec2::new(f32::NAN, 0.0), 2.0, 1.0),
+            at(5.0, 0.6).joined(),
+            at(10.0, 1.0).joined(),
+        ];
+        let (rows, bounds) = wake_rows(&broken);
+        assert_eq!(rows[0], [5.0, 0.0, 2.0, 0.6]);
+        assert_eq!(rows[1], [10.0, 0.0, -2.0, 1.0]);
+        assert_eq!(bounds[3], 2.0);
+        // A band wholly faded is no wake.
+        assert_eq!(
+            wake_rows(&[at(0.0, 0.0), at(5.0, 0.0).joined()]).1,
+            [0.0; 4]
+        );
     }
 
     /// The uniform is rows of four floats — the size `water.wgsl` declares — and says

@@ -313,8 +313,10 @@ fn foam_lace(p: vec2<f32>, t: f32) -> f32 {
 // thins, holes opening at the middles of the lace's cells until only its threads are left. `streaks`
 // (0 … 1) tears it unevenly. Not a dimmer sheet: foam is white or it is not there.
 fn foam_cover(cover: f32, lace: f32, streaks: f32) -> f32 {
-    let body = lace * 0.7 + streaks * 0.3;
-    return clamp((body - (1.0 - cover * 1.5)) / 0.45, 0.0, 1.0) * step(0.001, cover);
+    // (More of the soft streaks than of the lace's threads, and a wide, soft edge: thin foam is a
+    // haze of bubbles with a few threads in it, not wire.)
+    let body = lace * 0.42 + streaks * 0.58;
+    return clamp((body - (1.0 - cover * 1.45)) / 0.75, 0.0, 1.0) * step(0.001, cover);
 }
 
 // How far past the surface point `world_position` the opaque world is along the eye's line through
@@ -336,21 +338,38 @@ fn water_depth(pixel: vec2<i32>, world_position: vec3<f32>, view_dir: vec3<f32>)
 
 // How white the wake is at the world point `p` (`Renderer::set_wake`): the sum of its patches, each
 // falling off to nothing at its radius. A pixel outside the circle that holds the wake looks at none.
-fn wake_at(p: vec2<f32>) -> f32 {
+fn wake_at(p: vec2<f32>) -> vec2<f32> {
     let bounds = water.wake_bounds;
     if (bounds.w < 0.5 || distance(p, bounds.xy) > bounds.z) {
-        return 0.0;
+        return vec2<f32>(0.0);
     }
     var white = 0.0;
+    var churned = 0.0;
     let n = u32(bounds.w);
     for (var i = 0u; i < n; i += 1u) {
         let w = water.wakes[i];
-        let d = distance(p, w.xy) / max(w.z, 1.0e-3);
+        var at = w.xy;
+        var radius = abs(w.z);
+        var strength = w.w;
+        // Joined to the patch before it (a negative radius): the nearest point of the band between
+        // the two, its width and whiteness between theirs.
+        if (w.z < 0.0 && i > 0u) {
+            let v = water.wakes[i - 1u];
+            let along = w.xy - v.xy;
+            let t = clamp(dot(p - v.xy, along) / max(dot(along, along), 1.0e-6), 0.0, 1.0);
+            at = v.xy + along * t;
+            radius = mix(abs(v.z), radius, t);
+            strength = mix(v.w, strength, t);
+        }
+        let d = distance(p, at) / max(radius, 1.0e-3);
         // The strongest patch here, not their sum: a trail of overlapping patches thins as each of
         // them does, instead of staying whole until the last has gone.
-        white = max(white, w.w * clamp(1.0 - d * d, 0.0, 1.0));
+        white = max(white, strength * clamp(1.0 - d * d, 0.0, 1.0));
+        // The water a hull has churned stays full of fine bubbles long after its foam has gone, and
+        // further out than it: half as wide again, and fading as the square root.
+        churned = max(churned, sqrt(strength) * clamp(1.0 - d * d * 0.45, 0.0, 1.0));
     }
-    return clamp(white, 0.0, 1.0);
+    return vec2<f32>(clamp(white, 0.0, 1.0), clamp(churned, 0.0, 1.0));
 }
 
 // The sky's light on the water from above: straight up, and — where a sun stands — a third of the way
@@ -582,21 +601,31 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
     // lace, most of a metre and a hand's breadth; past where a pixel resolves them, their mean. Worked
     // out only where a wake lies: the lace is the dearest thing here, and most of a sea has none.
     let wake = wake_at(in.world_position.xz);
-    if (wake > 0.0) {
+    if (wake.y > 0.0) {
+        // Churned water: milky with fine bubbles, the shallow colour lit from above, under the foam
+        // and round it.
+        let milky = shallow * (sky_up * 1.5 + sun_in * 0.8);
+        lit = mix(lit, milky, 0.55 * wake.y * wake.y);
+    }
+    if (wake.x > 0.0) {
         let resolved = clamp(1.0 - footprint * 0.35, 0.0, 1.0);
         // (pulled about by a slow noise and of two unlike sizes, so that it is no honeycomb)
         let pull = vec2<f32>(value_noise(in.rest * 0.9 + 5.3), value_noise(in.rest * 0.9 + 41.7)) - 0.5;
-        let patchy = value_noise(in.rest * 0.55 + time * 0.2);
         let lace = mix(
             0.45,
-            max(foam_lace(in.rest * (0.9 + 0.8 * patchy) + pull * 1.6, time * 0.7), foam_lace(in.rest * 3.7 + pull * 2.3 + 7.3, time) * 0.7),
+            max(foam_lace(in.rest * 1.3 + pull * 1.6, time * 0.7), foam_lace(in.rest * 3.9 + pull * 2.3 + 7.3, time) * 0.7),
             resolved,
         );
         let streaks = foam_noise(in.rest * 2.3, time * 1.7) * 0.6 + foam_noise(in.rest * 0.7, time) * 0.4;
-        foam = max(foam, foam_cover(wake, lace, streaks));
+        foam = max(foam, foam_cover(wake.x, lace, streaks));
     }
-    let foam_lit = water.foam.rgb * (sky_up * 0.9 + sun_in * 0.75);
-    lit = mix(lit, foam_lit, clamp(foam, 0.0, 1.0));
+    // Foam is a heap of bubbles, not paint: lit by the sky and, where its face is turned to it, by the
+    // sun; uneven, brighter where the bubbles are piled; and thin foam lets the water show through.
+    let bubbles = foam_noise(in.rest * 11.0, time * 2.3);
+    let foam_sun = sun * (0.2 + 0.7 * max(dot(N, L), 0.0));
+    let foam_lit = water.foam.rgb * (sky_up * 0.95 + foam_sun) * (0.78 + 0.3 * bubbles);
+    let foam_cover_here = clamp(foam, 0.0, 1.0);
+    lit = mix(lit, foam_lit, foam_cover_here * (0.55 + 0.45 * foam_cover_here) * (0.85 + 0.15 * bubbles));
 
     // The surface is drawn whole: what is behind it is already in `body`.
     return vec4<f32>(apply_fog(lit, fog), 1.0);
