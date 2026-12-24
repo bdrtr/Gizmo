@@ -176,6 +176,12 @@ pub(crate) fn gltf_primitive_vertices(
     let lightmap_uvs: Option<Vec<[f32; 2]>> =
         reader.read_tex_coords(1).map(|it| it.into_f32().collect());
 
+    // `COLOR_0`, where the primitive has one: glTF multiplies the base colour by it, and its alpha is a
+    // channel of its own (a game's surface reads it, and it is a swaying vertex's weight —
+    // `MeshRenderer::sway`). Dropped until 2026-12-24: every vertex came in opaque white.
+    let colors: Option<Vec<[f32; 4]>> =
+        reader.read_colors(0).map(|it| it.into_rgba_f32().collect());
+
     let joints: Option<Vec<[u16; 4]>> = reader.read_joints(0).map(|it| it.into_u16().collect());
     let weights: Option<Vec<[f32; 4]>> = reader.read_weights(0).map(|it| it.into_f32().collect());
 
@@ -221,7 +227,10 @@ pub(crate) fn gltf_primitive_vertices(
             position: pos,
             normal,
             tex_coords: uv,
-            color: [1.0, 1.0, 1.0, 1.0],
+            color: colors
+                .as_ref()
+                .and_then(|c| c.get(idx).copied())
+                .unwrap_or([1.0, 1.0, 1.0, 1.0]),
             joint_indices: j,
             joint_weights: w,
             tangent,
@@ -263,6 +272,64 @@ pub(crate) fn gltf_primitive_vertices(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A primitive's `COLOR_0` reaches its vertices — four channels, or three with an opaque alpha —
+    /// and a primitive without one is opaque white, as every primitive was until it was read.
+    #[test]
+    fn a_primitive_s_vertex_colours_are_read() {
+        // One triangle: positions, RGBA colours and RGB colours, all 32-bit floats in one buffer.
+        let colours: [[f32; 4]; 3] = [
+            [1.0, 0.0, 0.0, 0.25],
+            [0.0, 1.0, 0.0, 0.5],
+            [0.2, 0.4, 0.6, 1.0],
+        ];
+        let mut bytes: Vec<u8> = Vec::new();
+        for p in [[0.0f32, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]] {
+            bytes.extend(p.iter().flat_map(|v| v.to_le_bytes()));
+        }
+        for c in colours {
+            bytes.extend(c.iter().flat_map(|v| v.to_le_bytes()));
+        }
+        for c in colours {
+            bytes.extend(c[..3].iter().flat_map(|v| v.to_le_bytes()));
+        }
+        let json = r#"{
+          "asset": { "version": "2.0" },
+          "buffers": [{ "byteLength": 120 }],
+          "bufferViews": [
+            { "buffer": 0, "byteOffset": 0, "byteLength": 36 },
+            { "buffer": 0, "byteOffset": 36, "byteLength": 48 },
+            { "buffer": 0, "byteOffset": 84, "byteLength": 36 }
+          ],
+          "accessors": [
+            { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
+              "min": [0.0, 0.0, 0.0], "max": [1.0, 1.0, 0.0] },
+            { "bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC4" },
+            { "bufferView": 2, "componentType": 5126, "count": 3, "type": "VEC3" }
+          ],
+          "meshes": [{ "primitives": [
+            { "attributes": { "POSITION": 0, "COLOR_0": 1 } },
+            { "attributes": { "POSITION": 0, "COLOR_0": 2 } },
+            { "attributes": { "POSITION": 0 } }
+          ] }]
+        }"#;
+        let doc = gltf::Gltf::from_slice(json.as_bytes()).expect("the fixture parses");
+        let buffers = [gltf::buffer::Data(bytes)];
+        let read: Vec<Vec<[f32; 4]>> = doc
+            .meshes()
+            .next()
+            .expect("a mesh")
+            .primitives()
+            .map(|p| {
+                let vertices = gltf_primitive_vertices(&p, &buffers).expect("a triangle");
+                vertices.iter().map(|v| v.color).collect()
+            })
+            .collect();
+        assert_eq!(read[0], colours, "four channels");
+        let opaque = colours.map(|[r, g, b, _]| [r, g, b, 1.0]);
+        assert_eq!(read[1], opaque, "three channels, an opaque alpha");
+        assert_eq!(read[2], [[1.0; 4]; 3], "no colours: opaque white");
+    }
 
     fn wsum(w: [f32; 4]) -> f32 {
         w[0] + w[1] + w[2] + w[3]

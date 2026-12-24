@@ -490,6 +490,13 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A glTF's vertex colours are read.** `COLOR_0` was dropped at import: every vertex of every
+  model came in opaque white, so a model painted by vertex lost its colours, and nothing a file
+  could carry reached a vertex's alpha — a game's surface (`SurfaceInput::vertex_alpha`), a
+  swaying vertex's weight (`MeshRenderer::sway`). It is read now, four channels or three with an
+  opaque alpha, and multiplies the base colour as glTF says. Of the 66 models in this repository
+  and the games written against it two carry `COLOR_0` (Quaternius' deer and sheep), all of it
+  white: nothing drawn today changes. Test: `a_primitive_s_vertex_colours_are_read`.
 - **A mesh mirrored by its transform is drawn the right way out.** A negative scale hands the
   rasteriser every triangle wound the other way, and the engine did nothing about it: a
   single-sided mesh was drawn by its back faces (its front ones culled), a double-sided one had
