@@ -35,6 +35,13 @@ pub struct PlanarReflection {
     /// wants; [`plain`](Self::plain) asks for this.
     #[serde(default)]
     pub plain: bool,
+    /// A capture without shadows: the mirror's view plans no shadow pass of its own — the sun's
+    /// four maps and the lights', drawn a second time for the mirror as they are for the frame —
+    /// and what it reflects is lit as if nothing stood in the light's way. Under waves that is not
+    /// seen; on still water a shadow cast across a beach is missing from the beach's reflection.
+    /// `false` (the default) draws them; [`without_shadows`](Self::without_shadows) asks for this.
+    #[serde(default)]
+    pub shadowless: bool,
 }
 
 impl Default for PlanarReflection {
@@ -44,6 +51,7 @@ impl Default for PlanarReflection {
             local_offset: 0.0,
             reflectance: 1.0,
             plain: false,
+            shadowless: false,
         }
     }
 }
@@ -78,6 +86,14 @@ impl PlanarReflection {
     #[must_use]
     pub fn plain(mut self) -> Self {
         self.plain = true;
+        self
+    }
+
+    /// The same mirror with a [shadowless](Self::shadowless) capture: no shadow pass is drawn for
+    /// its view.
+    #[must_use]
+    pub fn without_shadows(mut self) -> Self {
+        self.shadowless = true;
         self
     }
 

@@ -116,3 +116,110 @@ fn a_plain_capture_reflects_the_scene_without_the_air_s_light() {
         plain.1
     );
 }
+
+/// A looking-glass floor, a white wall standing over it in the sun, and between the sun and the wall
+/// a slab out of sight that casts its shadow on it: how bright the wall is seen directly (the
+/// upper part of the frame) and in the glass (the lower), 0–1.
+fn shaded_wall(mirror: PlanarReflection) -> Option<(f32, f32)> {
+    // (The sun shines on the face of the wall the camera sees.)
+    let towards_sun = -Vec3::new(0.6, -0.7, 0.3).normalize();
+    let built = GpuFrames::new(SIZE, SIZE, move |scene, _state| {
+        let world = &mut *scene.world;
+        world.spawn_bundle((
+            Transform::new(Vec3::new(4.0, -0.05, 0.0)).with_scale(Vec3::new(12.0, 0.05, 12.0)),
+            GlobalTransform::default(),
+            MeshSource("standard_cube".into()),
+            MaterialDesc::new().with_unlit(Vec4::new(0.0, 0.0, 0.0, 1.0)),
+            MeshRenderer::new(),
+            mirror.facing(Vec3::Y, 1.0),
+        ));
+        let wall = Vec3::new(5.0, 1.4, 0.0);
+        world.spawn_bundle((
+            Transform::new(wall).with_scale(Vec3::new(0.2, 1.2, 2.5)),
+            GlobalTransform::default(),
+            MeshSource("standard_cube".into()),
+            MaterialDesc::new().with_pbr(Vec4::new(0.9, 0.9, 0.9, 1.0), 0.9, 0.0),
+            MeshRenderer::new(),
+        ));
+        // (Above what the camera sees, and above what the glass shows.)
+        world.spawn_bundle((
+            Transform::new(wall + towards_sun * 5.0).with_scale(Vec3::new(4.0, 0.1, 4.0)),
+            GlobalTransform::default(),
+            MeshSource("standard_cube".into()),
+            MaterialDesc::new().with_pbr(Vec4::new(0.5, 0.5, 0.5, 1.0), 0.9, 0.0),
+            MeshRenderer::new(),
+        ));
+        world.spawn_bundle((
+            Transform::new(Vec3::ZERO)
+                .with_rotation(Quat::from_rotation_arc(Vec3::NEG_Z, -towards_sun)),
+            GlobalTransform::default(),
+            DirectionalLight::new(Vec3::ONE, 4.0, LightRole::Sun),
+        ));
+        let camera = world.spawn_bundle(CameraBundle {
+            position: Vec3::new(-3.0, 2.2, 0.0),
+            yaw: 0.0,
+            pitch: -0.3,
+            primary: true,
+            ..Default::default()
+        });
+        if let Some(mut c) = world.query_mut::<&mut Camera>().get_mut(camera) {
+            c.clear_color = Some(Vec3::ZERO);
+        }
+    });
+    let mut run = match built {
+        Ok(run) => run,
+        Err(e) => {
+            eprintln!("skipping: no usable GPU adapter ({e})");
+            return None;
+        }
+    };
+    for _ in 0..4 {
+        run.frame(0.0, idle);
+    }
+    let frame = run.capture();
+    let pixels = frame.as_chunks::<4>().0;
+    if let Ok(dir) = std::env::var("PLANAR_DUMP") {
+        let mut bytes = format!("P6 {SIZE} {SIZE} 255\n").into_bytes();
+        bytes.extend(pixels.iter().flat_map(|p| [p[0], p[1], p[2]]));
+        let name = format!("{dir}/wall-{}.ppm", u8::from(mirror.shadowless));
+        let _ = std::fs::write(name, bytes);
+    }
+    // The middle of the wall as the frame shows it, and of its picture in the glass.
+    let mean = |columns: std::ops::Range<usize>, rows: std::ops::Range<usize>| {
+        let mut sum = 0.0;
+        for y in rows.clone() {
+            for x in columns.clone() {
+                let p = pixels[y * SIZE as usize + x];
+                sum += (f32::from(p[0]) + f32::from(p[1]) + f32::from(p[2])) / 765.0;
+            }
+        }
+        sum / (columns.len() * rows.len()) as f32
+    };
+    Some((mean(60..130, 45..80), mean(60..130, 102..130)))
+}
+
+/// **A shadowless capture reflects what stands in a shadow as lit, and costs no shadow pass.** A
+/// wall in a shadow is as dark in the whole glass as it is seen directly; in the shadowless glass
+/// it is the sunlit wall, while the wall itself — the frame's own view — stays in its shadow.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_shadowless_capture_reflects_a_shaded_wall_as_lit() {
+    let (Some(whole), Some(shadowless)) = (
+        shaded_wall(PlanarReflection::new()),
+        shaded_wall(PlanarReflection::new().without_shadows()),
+    ) else {
+        return;
+    };
+    assert!(
+        (whole.0 - shadowless.0).abs() < 0.03,
+        "the wall itself is {} with a whole glass under it and {} with a shadowless one",
+        whole.0,
+        shadowless.0
+    );
+    assert!(
+        shadowless.1 > whole.1 * 1.5 + 0.1,
+        "the wall in the glass is {} with its shadow and {} in the shadowless capture",
+        whole.1,
+        shadowless.1
+    );
+}

@@ -50,6 +50,22 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`PlanarReflection::without_shadows()` — a mirror's capture that draws no shadow pass.** A
+  mirror's view planned the sun's four maps and the lights' as the frame's own does: the scene's
+  shadow casters drawn again for a picture seen rippled in water. In Karayel (2026-12-25) that
+  was 0.7 ms of GPU and a third of the capture's CPU time, for nothing the sea showed. A capture
+  so marked is lit as a `CameraDetail::Simple` view is, with nothing in the light's way — under
+  waves that is not seen; on still water a shadow cast across a beach is missing from the beach's
+  reflection, which is why it is asked for and not the default. Saved with the mirror
+  (`#[serde(default)]`: an older scene loads drawing them).
+  The capture's own hand-over of its commands is now timed apart (`render.mirrors.submit` in
+  `Renderer::draw_laps`): in Karayel it is half of `render.mirrors` (0.35 ms of 0.69), and is what
+  remains of a capture's CPU cost — a view's uploads are written to buffers the next view writes
+  again, so a capture cannot yet ride in the frame's own submission.
+  Tests: `a_mirror_s_capture_has_its_shadows_until_it_is_asked_to_leave_them`; on a GPU
+  (`crates/gizmo/tests/planar.rs`) `a_shadowless_capture_reflects_a_shaded_wall_as_lit` — a wall
+  in a slab's shadow is as dark in the whole glass as seen directly, and sunlit in the shadowless
+  one, while the wall itself stays in its shadow.
 - **A mirror can ask for a plain capture.** A `PlanarReflection` draws the scene again, whole —
   the passes over the finished picture included: ambient occlusion and the volumetric light, a
   full-screen pass each. On Karayel's open sea, where the mirror is the water and its waves break

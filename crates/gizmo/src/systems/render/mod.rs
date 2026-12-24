@@ -1283,7 +1283,7 @@ fn capture_planar_reflections(
     let frustum = crate::math::Frustum::from_matrix(&(projection * Camera::view(eye, turn)));
 
     // Which mirrors, decided before anything is drawn.
-    let visible: Vec<(Entity, gizmo_math::Vec4, bool)> = {
+    let visible: Vec<(Entity, gizmo_math::Vec4, bool, bool)> = {
         let transforms = world.query::<&gizmo_physics_core::components::GlobalTransform>();
         let meshes = world.query::<&crate::renderer::components::Mesh>();
         let renderers = world.query::<&MeshRenderer>();
@@ -1305,6 +1305,7 @@ fn capture_planar_reflections(
                     *id,
                     plane,
                     reflection.plain,
+                    reflection.shadowless,
                 ))
             })
             .collect()
@@ -1317,7 +1318,7 @@ fn capture_planar_reflections(
     let taa = renderer.taa.take();
     let ssgi = renderer.ssgi.take();
     let history = renderer.previous_view_proj.take();
-    for (owner, plane, plain) in visible {
+    for (owner, plane, plain, shadowless) in visible {
         if !renderer.planar.prepare(owner.id(), size) {
             let texture = renderer.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("planar_reflection"),
@@ -1387,24 +1388,35 @@ fn capture_planar_reflections(
         // A plain capture (`PlanarReflection::plain`) is drawn without ambient occlusion and without
         // the volumetric light: put aside for this view, as the frame's history is for every mirror.
         let spared = plain.then(|| (renderer.ssao.take(), renderer.volumetric.take()));
-        draw_camera_view(
-            world,
-            &mut encoder,
-            &hdr,
-            renderer,
-            Some(camera),
-            true,
-            None,
-            false,
-            Some(fixed),
-        );
+        if shadowless {
+            // (and, for `PlanarReflection::without_shadows`, with no shadow pass of its own)
+            view::draw_shadowless_capture(world, &mut encoder, &hdr, renderer, camera, fixed);
+        } else {
+            draw_camera_view(
+                world,
+                &mut encoder,
+                &hdr,
+                renderer,
+                Some(camera),
+                true,
+                None,
+                false,
+                Some(fixed),
+            );
+        }
         if let Some((ssao, volumetric)) = spared {
             renderer.ssao = ssao;
             renderer.volumetric = volumetric;
         }
         let Renderer { planar, post, .. } = renderer;
         planar.record_copy(&mut encoder, &post.hdr_texture, owner.id());
+        // (Timed on its own: a capture's commands are handed over apart from the frame's, and how
+        // much of `render.mirrors` that is, is the first thing asked of a slow one.)
+        let handed = crate::core::time::Instant::now();
         renderer.queue.submit(std::iter::once(encoder.finish()));
+        renderer
+            .draw_laps
+            .push(("render.mirrors.submit", handed.elapsed()));
     }
     renderer.taa = taa;
     renderer.ssgi = ssgi;

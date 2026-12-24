@@ -163,6 +163,24 @@ mod tests {
         assert_eq!(old, PlanarReflection::water());
     }
 
+    /// A mirror's capture draws its shadows unless it is asked not to, keeps what else it was asked,
+    /// and one saved before it could be asked loads drawing them.
+    #[test]
+    fn a_mirror_s_capture_has_its_shadows_until_it_is_asked_to_leave_them() {
+        use crate::components::PlanarReflection;
+        assert!(!PlanarReflection::new().shadowless);
+        assert!(!PlanarReflection::water().plain().shadowless);
+        let bare = PlanarReflection::water().plain().without_shadows();
+        assert!(bare.shadowless && bare.plain);
+        let mut saved = serde_json::to_value(bare).expect("a mirror serialises");
+        saved
+            .as_object_mut()
+            .expect("as a map")
+            .remove("shadowless");
+        let old: PlanarReflection = serde_json::from_value(saved).expect("an old mirror loads");
+        assert_eq!(old, PlanarReflection::water().plain());
+    }
+
     #[test]
     fn a_reflection_mirrors_across_the_plane_and_fixes_points_on_it() {
         assert_eq!(

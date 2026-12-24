@@ -66,6 +66,31 @@ pub(super) fn draw_camera_view(
     renderer.bloom_intensity = bloom;
 }
 
+/// A capture drawn without the shadow passes (`PlanarReflection::without_shadows`): `camera`'s view
+/// from `capture`, as [`draw_camera_view`] draws a capture, with no shadow map planned and the
+/// lighting told there is none to read — the way a `CameraDetail::Simple` view is lit.
+pub(super) fn draw_shadowless_capture(
+    world: &World,
+    encoder: &mut wgpu::CommandEncoder,
+    view: &wgpu::TextureView,
+    renderer: &mut Renderer,
+    camera: Entity,
+    capture: FixedView,
+) {
+    draw_camera_view_with(
+        world,
+        encoder,
+        view,
+        renderer,
+        Some(camera),
+        true,
+        None,
+        false,
+        Some(capture),
+        true,
+    );
+}
+
 #[allow(clippy::too_many_arguments)]
 fn draw_camera_view_with(
     world: &World,
