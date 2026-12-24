@@ -15,7 +15,7 @@
 #ifdef RAIN_MAP
 #import gizmo::common::{rain_exposure}
 #endif
-#import gizmo::surface::{Surface, tangent_frame, surface_lobes, clip_height, clipped_away, clip_cap, rain_on, rain_ripples, ripple_footprint, water_normal, wet_surface, wet_darkening, wet_roughness, Beads, bead_density, rain_beads, bead_normal, bead_roughness, beaded}
+#import gizmo::surface::{Surface, tangent_frame, handedness_under, surface_lobes, clip_height, clipped_away, clip_cap, rain_on, rain_ripples, ripple_footprint, water_normal, wet_surface, wet_darkening, wet_roughness, Beads, bead_density, rain_beads, bead_normal, bead_roughness, beaded}
 #ifdef CUSTOM_SURFACE
 #import gizmo::surface::{SurfaceInput}
 #import gizmo::custom_surface::{material_surface}
@@ -227,9 +227,11 @@ fn vs_main(@builtin(instance_index) instance_idx: u32, input: VertexInput) -> Ve
     // skin yarısı (skin_mat) zaten düz; model yarısı da düz olmalı.
     let skinned_tangent = skin_mat * vec4<f32>(input.tangent.xyz, 0.0);
     let model_mat3 = mat3x3<f32>(model[0].xyz, model[1].xyz, model[2].xyz);
-    let frame = tangent_frame(normal_mat * skinned_normal, model_mat3 * skinned_tangent.xyz, input.tangent.w);
+    // Turned over for a mirrored instance (`handedness_under`); the lighting pass reads it from here.
+    let handedness = handedness_under(input.tangent.w, model_mat3 * mat3x3<f32>(skin_mat[0].xyz, skin_mat[1].xyz, skin_mat[2].xyz));
+    let frame = tangent_frame(normal_mat * skinned_normal, model_mat3 * skinned_tangent.xyz, handedness);
     out.normal = frame.N;
-    out.world_tangent = vec4<f32>(frame.T, input.tangent.w);
+    out.world_tangent = vec4<f32>(frame.T, handedness);
     out.bitangent = frame.B;
 
     out.inst_albedo = inst.albedo_color;

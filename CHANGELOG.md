@@ -469,6 +469,29 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A mesh mirrored by its transform is drawn the right way out.** A negative scale hands the
+  rasteriser every triangle wound the other way, and the engine did nothing about it: a
+  single-sided mesh was drawn by its back faces (its front ones culled), a double-sided one had
+  its normal turned away from the eye on both sides — the rasteriser's "front" taken for the
+  mesh's back — and a normal map leaned the wrong way along one axis. Karayel's fore-and-aft
+  sails, turned to the other tack by a scale of −1 across the ship, came out mottled and dark
+  (2026-12-24). No pipeline changed: a mirrored instance is drawn from the same triangles wound
+  back. An indexed mesh's index buffer now holds its triangles twice, as given and then wound the
+  other way (`Mesh::mirrored_indices`; index memory doubles, the batch does not split); a mesh
+  without indices — a triangle list, a changing mesh, a second detail level — is drawn through
+  one shared buffer of `0, 2, 1, 3, 5, 4, …` (`MeshArena::reversed_triangles`). Which is drawn is
+  decided where an instance's range already was, from the sign of its matrix's determinant
+  (`kept::ranges`), so every pass that draws the batch — shadows, the prepass, motion, the
+  G-buffer, forward — follows. A `MeshInstances` set is drawn in two hands, the
+  copies its entity's transform and their own mirror between them apart from the rest (nearly
+  every set is one hand, and pays one pass over its copies at upload). The vertex stages turn the
+  tangent's handedness over under a mirror (`handedness_under`), for the bitangent
+  `cross(M·N, M·T) = det(M)·M·cross(N, T)`. Not covered: a mirror that only a bone's matrix makes.
+  Tests, on a GPU (`crates/gizmo/tests/mirrored.rs`, `--ignored`): `a_mirrored_box_is_the_same_box`
+  (indexed, a triangle list, the second detail level; mirrored along each axis and all three),
+  `a_set_s_mirrored_copies_are_the_same_boxes` (matrices and compact copies; one copy, every copy,
+  the entity, both), `a_mirrored_double_sided_sheet_is_lit_from_its_lit_side`,
+  `a_normal_map_leans_the_mirrored_way_on_a_mirrored_mesh` — each fails with its part switched off.
 - **A wake thins into lace.** White water laid by `Renderer::set_wake` was a sheet that dimmed: at
   half strength the whole band was still white (it measured 1.0 of the way from open water to a
   fresh wake, everywhere). Foam is there or it is not: as a patch weakens, holes open at the

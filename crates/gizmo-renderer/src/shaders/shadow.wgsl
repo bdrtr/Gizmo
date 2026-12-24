@@ -13,7 +13,7 @@
 #endif
 #ifdef CUT_OUT
 #import gizmo::common::{instance_keeps}
-#import gizmo::surface::{Surface, tangent_frame, clip_height, clipped_away}
+#import gizmo::surface::{Surface, tangent_frame, handedness_under, clip_height, clipped_away}
 #ifdef CUSTOM_SURFACE
 #import gizmo::surface::{SurfaceInput}
 #import gizmo::custom_surface::{material_surface}
@@ -172,7 +172,8 @@ fn vs_main(@builtin(instance_index) instance_idx: u32, input: VertexInput) -> Ve
     let normal_mat = inverse_transpose_3x3(mat3x3<f32>(model[0].xyz, model[1].xyz, model[2].xyz));
     let skinned_tangent = skin_mat * vec4<f32>(input.tangent.xyz, 0.0);
     let model_mat3 = mat3x3<f32>(model[0].xyz, model[1].xyz, model[2].xyz);
-    let frame = tangent_frame(normal_mat * (skin_normal_mat * input.normal), model_mat3 * skinned_tangent.xyz, input.tangent.w);
+    let handedness = handedness_under(input.tangent.w, model_mat3 * mat3x3<f32>(skin_mat[0].xyz, skin_mat[1].xyz, skin_mat[2].xyz));
+    let frame = tangent_frame(normal_mat * (skin_normal_mat * input.normal), model_mat3 * skinned_tangent.xyz, handedness);
     out.normal = frame.N;
     out.tangent = frame.T;
     out.bitangent = frame.B;

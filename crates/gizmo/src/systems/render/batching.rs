@@ -1541,6 +1541,13 @@ impl Walk<'_> {
         } else {
             (obj.mesh.ibuf.as_ref(), obj.mesh.index_format)
         };
+        // A level without indices that the transform mirrors is drawn through the arena's reversed
+        // ones (`Prepared::mirrored`): another index buffer, so a batch of its own.
+        let reversed = prepared.reversed(renderer, lod, active_ibuf.is_some());
+        let (active_ibuf, active_index_format) = match &reversed {
+            Some(reversed) => (Some(reversed), wgpu::IndexFormat::Uint32),
+            None => (active_ibuf, active_index_format),
+        };
 
         // Where this entity was drawn last frame — the object half of its velocity.
         let previous_model = if velocity_read {

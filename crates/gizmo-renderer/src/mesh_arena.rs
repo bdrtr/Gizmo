@@ -33,8 +33,18 @@ const INDEX_SLAB: u32 = 1 << 23;
 #[derive(Clone)]
 pub struct MeshArena {
     pools: Arc<Mutex<Pools>>,
+    /// [`reversed_triangles`](Self::reversed_triangles)' buffer and how many indices it holds.
+    reversed: Arc<Mutex<Option<(Arc<wgpu::Buffer>, u32)>>>,
     device: wgpu::Device,
     queue: wgpu::Queue,
+}
+
+/// `0, 2, 1, 3, 5, 4, …`, `len` of them (a multiple of three): see
+/// [`MeshArena::reversed_triangles`].
+fn reversed_triangle_indices(len: u32) -> Vec<u32> {
+    (0..len / 3)
+        .flat_map(|t| [3 * t, 3 * t + 2, 3 * t + 1])
+        .collect()
 }
 
 /// How much of an arena is in use — for a game to print, and for tests.
@@ -203,9 +213,44 @@ impl MeshArena {
         };
         Self {
             pools: Arc::new(Mutex::new(pools)),
+            reversed: Arc::default(),
             device: device.clone(),
             queue: queue.clone(),
         }
+    }
+
+    /// An index buffer of at least `corners` 32-bit indices `0, 2, 1, 3, 5, 4, …`: a triangle
+    /// list's corners, every triangle wound the other way. A mesh without indices — a flat triangle
+    /// list, a second detail level — is drawn through it, from its first vertex (`base_vertex`),
+    /// for an instance whose transform mirrors it, as an indexed mesh is drawn from
+    /// [`Mesh::mirrored_indices`]: so that the instance's front faces are still the
+    /// counter-clockwise ones.
+    ///
+    /// One buffer for every such mesh, made at the first call and made again, longer, when a mesh
+    /// needs more of it (a buffer handed out before stays as it was: it starts the same way).
+    #[must_use]
+    pub fn reversed_triangles(&self, corners: u32) -> Arc<wgpu::Buffer> {
+        let mut held = self
+            .reversed
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((buffer, len)) = held.as_ref() {
+            if *len >= corners {
+                return buffer.clone();
+            }
+        }
+        // Whole triangles, and room to spare so that a slightly larger mesh does not make another.
+        let len = corners.max(3 * 1024).next_power_of_two().div_ceil(3) * 3;
+        let buffer = Arc::new(wgpu::util::DeviceExt::create_buffer_init(
+            &self.device,
+            &wgpu::util::BufferInitDescriptor {
+                label: Some("MeshArena reversed triangles"),
+                contents: bytemuck::cast_slice(&reversed_triangle_indices(len)),
+                usage: wgpu::BufferUsages::INDEX,
+            },
+        ));
+        *held = Some((buffer.clone(), len));
+        buffer
     }
 
     fn place(&self, index: bool, bytes: &[u8], len: u32) -> Placed {
@@ -399,7 +444,9 @@ mod tests {
         {
             assert_eq!(first.index_format, wgpu::IndexFormat::Uint32);
             assert_eq!((first.vertex_count, first.index_count), (4, 6));
-            assert_eq!(second.first_index, first.first_index + 6);
+            // (Six indices, and the six of the same triangles wound the other way.)
+            assert_eq!(first.mirrored_indices(), first.first_index + 6);
+            assert_eq!(second.first_index, first.first_index + 12);
             assert_eq!(second.first_vertex, first.first_vertex + 4);
             assert!(std::sync::Arc::ptr_eq(
                 first.ibuf.as_ref().expect("indexed"),

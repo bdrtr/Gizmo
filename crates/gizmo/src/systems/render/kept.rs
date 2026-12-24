@@ -50,6 +50,11 @@ pub(super) struct Prepared {
     pub(super) casts: bool,
     /// What each detail level draws of the batch's buffers: the mesh, then its second level.
     pub(super) ranges: [MeshRange; 2],
+    /// Whether the transform mirrors the mesh (a negative determinant): its triangles reach the
+    /// screen wound the other way, so each level is drawn from the same triangles wound back —
+    /// `ranges` are those — and a level with no indices of its own through the arena's
+    /// (`reversed`).
+    pub(super) mirrored: bool,
     /// The instance as uploaded.
     pub(super) instance: crate::renderer::gpu_types::InstanceRaw,
 }
@@ -132,31 +137,10 @@ pub(super) fn prepare(
         instance.ambient[0] = reflection.reflectance;
     }
 
-    // What each level draws of the buffers it is in: 0 onwards for a mesh with buffers of its own,
-    // its place in a shared one for a mesh made in a `MeshArena`. The second level is a flattened
-    // triangle list (`Mesh::new` unpacks meshopt's output), drawn without the mesh's indices.
-    let full = match mesh.ibuf {
-        Some(_) => MeshRange {
-            first: mesh.first_index,
-            count: mesh.index_count,
-            base_vertex: mesh.first_vertex as i32,
-        },
-        None => MeshRange {
-            first: mesh.first_vertex,
-            count: mesh.vertex_count,
-            base_vertex: 0,
-        },
-    };
+    // Whether the transform mirrors the mesh, and so which winding of its triangles is drawn.
+    let mirrored = upload_model.determinant() < 0.0;
     let has_lod1 = !mesh.lod_vbufs.is_empty();
-    let lod1 = if has_lod1 {
-        MeshRange {
-            first: mesh.lod_first_vertices.first().copied().unwrap_or(0),
-            count: mesh.lod_vertex_counts[0],
-            base_vertex: 0,
-        }
-    } else {
-        MeshRange::default()
-    };
+    let ranges = ranges(mesh, mirrored);
 
     Prepared {
         routing,
@@ -169,12 +153,75 @@ pub(super) fn prepare(
         material_transparent: mat.is_transparent,
         alpha: mat.albedo.w,
         casts: mesh_renderer.shadows.casts(),
-        ranges: [full, lod1],
+        ranges,
+        mirrored,
         instance,
     }
 }
 
+/// What each detail level of `mesh` draws of the buffers it is in — the mesh, then its second level
+/// — for an instance whose transform mirrors it (`mirrored`: a negative determinant) or does not:
+/// 0 onwards for a mesh with buffers of its own, its place in a shared one for a mesh made in a
+/// `MeshArena`. The second level is a flattened triangle list (`Mesh::new` unpacks meshopt's
+/// output), drawn without the mesh's indices.
+///
+/// A transform that mirrors the mesh hands the rasteriser every triangle wound the other way: its
+/// front faces would be the ones culled, and `front_facing` the wrong way round for a double-sided
+/// surface's normal. Such an instance is drawn from the same triangles wound back: an indexed
+/// mesh's second copy of its indices (`Mesh::mirrored_indices`), and a triangle list through the
+/// arena's reversed indices (`Prepared::reversed`), from its first vertex.
+pub(super) fn ranges(mesh: &Mesh, mirrored: bool) -> [MeshRange; 2] {
+    let flat = |first: u32, count: u32| match mirrored {
+        false => MeshRange {
+            first,
+            count,
+            base_vertex: 0,
+        },
+        true => MeshRange {
+            first: 0,
+            count,
+            base_vertex: first as i32,
+        },
+    };
+    let full = match mesh.ibuf {
+        Some(_) => MeshRange {
+            first: match mirrored {
+                false => mesh.first_index,
+                true => mesh.mirrored_indices(),
+            },
+            count: mesh.index_count,
+            base_vertex: mesh.first_vertex as i32,
+        },
+        None => flat(mesh.first_vertex, mesh.vertex_count),
+    };
+    let lod1 = if mesh.lod_vbufs.is_empty() {
+        MeshRange::default()
+    } else {
+        flat(
+            mesh.lod_first_vertices.first().copied().unwrap_or(0),
+            mesh.lod_vertex_counts[0],
+        )
+    };
+    [full, lod1]
+}
+
 impl Prepared {
+    /// The index buffer a level with no indices of its own is drawn through when the transform
+    /// mirrors the mesh (`MeshArena::reversed_triangles`): `indexed` says whether the level has
+    /// its own. `None` for an instance that is not mirrored, and for a level that is indexed.
+    pub(super) fn reversed(
+        &self,
+        renderer: &crate::renderer::Renderer,
+        lod: usize,
+        indexed: bool,
+    ) -> Option<std::sync::Arc<wgpu::Buffer>> {
+        (self.mirrored && !indexed).then(|| {
+            renderer
+                .mesh_arena
+                .reversed_triangles(self.ranges[lod].count)
+        })
+    }
+
     /// Which detail level the view draws: the second, when the mesh has one and its box is more
     /// than fifteen of its radii away (scaled by the object's bias) — a 2 m object switches at 30 m.
     pub(super) fn lod_for(&self, cam_pos: Vec3) -> usize {

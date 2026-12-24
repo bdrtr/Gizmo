@@ -77,6 +77,14 @@ struct TangentFrame {
     B: vec3<f32>,
 };
 
+// A tangent's handedness (`tangent.w`, ±1; 0 reads as +1) for a mesh carried by `m`: turned over where
+// `m` mirrors — a negative determinant, a negative scale — because a mirror turns the bitangent over,
+// `cross(M·N, M·T) = det(M) · M·cross(N, T)`. Without it a mirrored instance's normal map leans the
+// wrong way along one axis.
+fn handedness_under(handedness: f32, m: mat3x3<f32>) -> f32 {
+    return select(-1.0, 1.0, handedness >= 0.0) * select(1.0, -1.0, determinant(m) < 0.0);
+}
+
 // The tangent basis at a vertex, in world space. For the VERTEX stage, for the same reason, and the
 // fragment stage interpolates it without renormalising: only the normal it finally builds has to be
 // unit length, and its branches and three square roots per fragment are what this saves.

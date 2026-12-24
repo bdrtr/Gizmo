@@ -65,7 +65,7 @@
 #ifdef LOBES
 #import gizmo::pbr_ext::{compute_direct_lighting_anisotropic, subsurface_ambient, anisotropic_reflection, coat_env_attenuation, coat_env_specular, layer_clear_coat, subsurface_light}
 #endif
-#import gizmo::surface::{Surface, tangent_frame, clip_height, clipped_away, clip_cap, rain_on, rain_ripples, ripple_footprint, wet_surface, Beads, bead_density, rain_beads, beaded}
+#import gizmo::surface::{Surface, tangent_frame, handedness_under, clip_height, clipped_away, clip_cap, rain_on, rain_ripples, ripple_footprint, wet_surface, Beads, bead_density, rain_beads, beaded}
 #ifdef CUSTOM_SURFACE
 #import gizmo::surface::{SurfaceInput}
 #import gizmo::custom_surface::{material_surface}
@@ -408,7 +408,10 @@ fn vs_main(@builtin(instance_index) instance_idx: u32, input: VertexInput) -> Ve
     // A tangent is a direction on the surface, so it goes through the plain matrices, not the
     // inverse transpose.
     let skinned_tangent = skin_mat * vec4<f32>(input.tangent.xyz, 0.0);
-    let frame = tangent_frame(world_normal, mat3x3<f32>(model[0].xyz, model[1].xyz, model[2].xyz) * skinned_tangent.xyz, input.tangent.w);
+    let model_mat3 = mat3x3<f32>(model[0].xyz, model[1].xyz, model[2].xyz);
+    // Turned over for a mirrored instance (`handedness_under`).
+    let handedness = handedness_under(input.tangent.w, model_mat3 * mat3x3<f32>(skin_mat[0].xyz, skin_mat[1].xyz, skin_mat[2].xyz));
+    let frame = tangent_frame(world_normal, model_mat3 * skinned_tangent.xyz, handedness);
     out.normal = frame.N;
     out.tangent = frame.T;
     out.bitangent = frame.B;

@@ -167,13 +167,14 @@ impl PreparedMesh {
         let indices = |bytes| buffer("IBuf", bytes, wgpu::BufferUsages::INDEX);
         let (ibuf, index_count, index_format) = match &self.indices {
             None => (None, 0, wgpu::IndexFormat::Uint32),
+            // Both windings, the mirrored copy after the mesh's own (`Mesh::index_count`).
             Some(Indices::Narrow(list)) => (
-                Some(indices(bytemuck::cast_slice(list))),
+                Some(indices(bytemuck::cast_slice(&super::wound_both_ways(list)))),
                 list.len() as u32,
                 wgpu::IndexFormat::Uint16,
             ),
             Some(Indices::Wide(list)) => (
-                Some(indices(bytemuck::cast_slice(list))),
+                Some(indices(bytemuck::cast_slice(&super::wound_both_ways(list)))),
                 list.len() as u32,
                 wgpu::IndexFormat::Uint32,
             ),

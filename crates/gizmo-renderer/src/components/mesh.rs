@@ -31,8 +31,13 @@ pub struct Mesh {
     /// indices refer to the full-resolution vertex array). Batching drops the index in that
     /// case.
     pub ibuf: Option<Arc<wgpu::Buffer>>,
-    /// The number of indices in `ibuf` — this, not `vertex_count`, is how many elements get
-    /// drawn. Meaningless (0) while `ibuf` is `None`.
+    /// The number of indices this mesh's triangles take in `ibuf` — this, not `vertex_count`, is
+    /// how many elements get drawn. Meaningless (0) while `ibuf` is `None`.
+    ///
+    /// `ibuf` holds them **twice**: the triangles as given, then, straight after, the same
+    /// triangles wound the other way ([`mirrored_indices`](Self::mirrored_indices)) — what an
+    /// instance whose transform mirrors the mesh is drawn from, so that its front faces are still
+    /// the counter-clockwise ones the pipelines cull and light by.
     pub index_count: u32,
     /// `ibuf`'s element width. Whatever format the buffer was WRITTEN in must be what
     /// `set_index_buffer` is given — binding a 16-bit buffer as 32-bit does not crash, it
@@ -489,7 +494,8 @@ impl Mesh {
                 unique_vertices[new_idx as usize] = vertices[i];
             }
             let placed_vertices = arena.place_vertices(&unique_vertices);
-            let placed_indices = arena.place_indices(&indices);
+            // Both windings in one piece of the arena: the mirrored copy follows the mesh's own.
+            let placed_indices = arena.place_indices(&wound_both_ways(&indices));
             let mut mesh = Self::assemble(
                 placed_vertices.buffer,
                 &unique_vertices,
@@ -555,6 +561,28 @@ impl Mesh {
             leases: None,
         }
     }
+}
+
+impl Mesh {
+    /// Where, in [`ibuf`](Self::ibuf), this mesh's triangles start again wound the other way:
+    /// [`index_count`](Self::index_count) indices from there draw the mesh for an instance its
+    /// transform mirrors (a negative scale). Meaningless while `ibuf` is `None` — a mesh without
+    /// indices is drawn mirrored through
+    /// [`MeshArena::reversed_triangles`](crate::mesh_arena::MeshArena::reversed_triangles).
+    #[must_use]
+    pub fn mirrored_indices(&self) -> u32 {
+        self.first_index + self.index_count
+    }
+}
+
+/// `indices` — whole triangles — and after them the same triangles wound the other way: what a
+/// mesh's index buffer holds (see [`Mesh::index_count`]).
+pub(crate) fn wound_both_ways<T: Copy>(indices: &[T]) -> Vec<T> {
+    let mut both = Vec::with_capacity(indices.len() * 2);
+    both.extend_from_slice(indices);
+    let triangles = indices.as_chunks::<3>().0;
+    both.extend(triangles.iter().flat_map(|t| [t[0], t[2], t[1]]));
+    both
 }
 
 /// The ECS component saying an entity is a Mesh that can be drawn, and how it is drawn.
