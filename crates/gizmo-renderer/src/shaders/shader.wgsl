@@ -839,7 +839,7 @@ fn shade(in: VertexOutput) -> vec4<f32> {
     }
 #ifdef LOBES
     if (subsurface > 0.0) {
-        ambient = subsurface_ambient(ambient, subsurface);
+        ambient = subsurface_ambient(ambient, subsurface, albedo);
     }
 #endif
 
@@ -905,7 +905,34 @@ fn shade(in: VertexOutput) -> vec4<f32> {
             sun_light = layer_clear_coat(sun_light, N, view_dir, L, scene.sun_color.rgb, scene.sun_color.w, shadow_visibility, clear_coat, coat_roughness);
         }
         if (subsurface > 0.0) {
-            sun_light += subsurface_light(N, view_dir, L, metallic, subsurface) * scene.sun_color.rgb * scene.sun_color.w * shadow_visibility;
+            // The light that goes through a surface is shadowed a step toward the sun from it, off
+            // the surface's own depth in the map: as the deferred pass takes it (`deferred_lighting.wgsl`).
+            var through_visibility = 1.0;
+#ifdef SUN_SHADOWS
+            if (shadow_fade > 0.0 && in.inst_emissive.w >= 0.0) {
+#ifdef SUN_SHADOW_PER_VERTEX
+                // The vertices' coordinate is pushed off the front along its normal: taken back, and
+                // pushed toward the sun instead — which in the cascade is depth alone.
+                let through_coord = in.sun_shadow + vec4<f32>(
+                    sun_shadow_lean(scene.light_view_proj[0], scene.cascade_params.y, scene.shadow_bias.y, L)
+                        - sun_shadow_lean(scene.light_view_proj[0], scene.cascade_params.y, scene.shadow_bias.y, normalize(in.normal)),
+                    0.0,
+                );
+                through_visibility = mix(1.0, sun_shadow_tap(t_shadow, s_shadow, through_coord, L, L, scene.shadow_bias.x), shadow_fade);
+#else
+                let through_cascade = select_cascade(view_depth);
+                through_visibility = mix(
+                    1.0,
+                    sun_shadow_visibility(
+                        t_shadow, s_shadow, scene.light_view_proj[through_cascade], i32(through_cascade), scene.cascade_params.y, in.world_position, L,
+                        surface_axes, L, scene.shadow_bias.xy, scene.camera_forward.w,
+                    ),
+                    shadow_fade,
+                );
+#endif
+            }
+#endif
+            sun_light += subsurface_light(N, view_dir, L, albedo, metallic, subsurface) * scene.sun_color.rgb * scene.sun_color.w * through_visibility;
         }
 #endif
         total_lighting += sun_light;

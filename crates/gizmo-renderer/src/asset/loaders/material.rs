@@ -125,6 +125,21 @@ fn gltf_coat_and_anisotropy(material: &gltf::Material<'_>) -> (Option<(f32, f32)
     (coat, anisotropy)
 }
 
+/// `KHR_materials_diffuse_transmission`'s factor: how much of the light on the far side of a thin
+/// surface comes through it, spread as a matte surface spreads it — a sail, a leaf, a lampshade.
+/// `None` for a material without the extension, glTF's zero for a factor left out. It is the
+/// engine's [`Material::subsurface`]; the extension's colour and textures are not read (what comes
+/// through takes its colour from the base colour).
+fn gltf_diffuse_transmission(material: &gltf::Material<'_>) -> Option<f32> {
+    material
+        .extension_value("KHR_materials_diffuse_transmission")
+        .map(|d| {
+            d.get("diffuseTransmissionFactor")
+                .and_then(gltf::json::Value::as_f64)
+                .map_or(0.0, |v| v as f32)
+        })
+}
+
 /// Apply `KHR_materials_emissive_strength` to the emissive factor.
 ///
 /// The extension multiplies the emissive colour by a scalar (default 1.0) to
@@ -414,6 +429,11 @@ pub(super) fn build_gltf_materials(
             if let Some(strength) = anisotropy {
                 mat = mat.with_anisotropy(strength);
             }
+            // `KHR_materials_diffuse_transmission`: until 2026-12-24 it was not read, and a sail came in
+            // as opaque as its hull.
+            if let Some(through) = gltf_diffuse_transmission(&material) {
+                mat = mat.with_subsurface(through);
+            }
             // `KHR_materials_transmission` and `KHR_materials_volume`, without their textures.
             if let Some(t) = material.transmission() {
                 mat = mat.with_transmission(t.transmission_factor());
@@ -489,6 +509,27 @@ mod tests {
             "a green tint leaves the number to the index: {}",
             got[3]
         );
+    }
+
+    /// `KHR_materials_diffuse_transmission`'s factor is read from the extension JSON: glTF's zero for
+    /// a factor left out, nothing for a material without the extension.
+    #[test]
+    fn diffuse_transmission_extension_is_read() {
+        let json = r#"{
+          "asset": { "version": "2.0" },
+          "extensionsUsed": ["KHR_materials_diffuse_transmission"],
+          "materials": [
+            {},
+            { "extensions": { "KHR_materials_diffuse_transmission": { "diffuseTransmissionFactor": 0.6 } } },
+            { "extensions": { "KHR_materials_diffuse_transmission": {} } }
+          ]
+        }"#;
+        let doc = gltf::Gltf::from_slice(json.as_bytes()).expect("parse");
+        let got: Vec<Option<f32>> = doc
+            .materials()
+            .map(|m| gltf_diffuse_transmission(&m))
+            .collect();
+        assert_eq!(got, [None, Some(0.6), Some(0.0)]);
     }
 
     /// `KHR_materials_clearcoat` and `KHR_materials_anisotropy` are read from the extension JSON: the

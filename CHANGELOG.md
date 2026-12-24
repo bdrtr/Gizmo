@@ -50,6 +50,10 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A glTF's `KHR_materials_diffuse_transmission` is read.** Its factor — how much of the light on a
+  thin surface's far side comes through — is `Material::subsurface`; a sail or a leaf exported with
+  it came in as opaque as a wall. The extension's colour and textures are not read (what comes
+  through takes its colour from the base colour). Test: `diffuse_transmission_extension_is_read`.
 - **Water carries a wake and takes the sun's shadow: `Renderer::set_wake`, `water::WakePoint`.**
   A ship crossed the ocean and left it as it found it, and lay on it without a shadow: the water
   shader had foam only where a crest broke or the surface met something, and never read the
@@ -460,6 +464,24 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A thin sheet lets the sun through, in its own colour.** `Material::subsurface` scattered light
+  through a surface in one skin red, whatever the surface was — through a green sheet with the sun
+  behind it the light measured (0.72, 0.48, 0.29) — and had no term for a sheet at all: it glowed
+  only toward the sun, and with the sun off the line of sight a sail's unlit side was as dark as
+  an opaque one's (0.238 against 0.238). What came through was also weighed by the shadow looked
+  up for the surface's own light, pushed off along the shading normal: a sheet the sun meets at a
+  slant lay half in its own shadow (Karayel's sails at sunset, 2026-12-24). What comes through now
+  takes the albedo's colour, deepened as a longer path through a medium deepens it (skin still
+  passes red, a leaf green, canvas a warm cream); a surface turned from the sun shows the light on
+  its far side, spread as a matte surface spreads it; and that light's shadow is looked up a step
+  toward the sun, off the surface's own depth in the map — so a sheet is not in its own shadow
+  whichever face is seen, what stands between it and the sun still shadows the glow, and a thick
+  body's far side, a step inside the body, stays dark. Both paths (`deferred_lighting.wgsl`,
+  `shader.wgsl`, the per-vertex tier included). Tests, on a GPU (`crates/gizmo/tests/thin_sheet.rs`,
+  `--ignored`): `a_sheet_lets_the_sun_through_in_its_own_colour`,
+  `what_is_behind_a_sheet_shadows_the_light_through_it` — either face to the sun, the sun behind
+  the sheet and aslant; both fail on the old shaders, and with the surface's own shadow lookup —
+  and `a_thick_body_stays_dark_on_its_far_side`.
 - **A low sun's sky is not olive.** `Sky::atmosphere` reddened the sun by Rayleigh and Mie
   extinction alone, and what was left of a low sun's light scattered into a green-grey dome — the
   corner of the sky away from a 10° sun measured (0.51, 0.56, 0.56). Ozone's absorption of

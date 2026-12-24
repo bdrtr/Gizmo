@@ -103,10 +103,18 @@ fn compute_clear_coat(
     return vec3<f32>(D * V_term * F) * light_color * intensity * visibility * NoL;
 }
 
-// Subsurface's lift of the ambient term.
-fn subsurface_ambient(ambient: vec3<f32>, subsurface: f32) -> vec3<f32> {
-    let sss_color = vec3<f32>(0.96, 0.28, 0.15);
-    return ambient + ambient * subsurface * sss_color * 0.45;
+// The colour of light that has been through a surface, per unit of the light that went in: the
+// albedo, deepened — what a medium absorbs it absorbs more of the further light goes in it, so skin
+// passes red, a leaf a deeper green and canvas a warm cream. (It was one red for all three.)
+fn subsurface_tint(albedo: vec3<f32>) -> vec3<f32> {
+    let peak = max(max(albedo.r, albedo.g), max(albedo.b, 1e-4));
+    return albedo * albedo / peak;
+}
+
+// Subsurface's lift of the ambient term (`ambient` has the albedo in it already).
+fn subsurface_ambient(ambient: vec3<f32>, subsurface: f32, albedo: vec3<f32>) -> vec3<f32> {
+    let peak = max(max(albedo.r, albedo.g), max(albedo.b, 1e-4));
+    return ambient + ambient * subsurface * (albedo / peak) * 0.45;
 }
 
 // The mirror ray, bent along the tangent by anisotropy. A smooth surface bends it most.
@@ -141,13 +149,19 @@ fn layer_clear_coat(
     return lit * coat_atten + coat_spec * clear_coat;
 }
 
-// What scatters through the surface from a light, per unit of that light.
-fn subsurface_light(N: vec3<f32>, V: vec3<f32>, L: vec3<f32>, metallic: f32, subsurface: f32) -> vec3<f32> {
+// What scatters through the surface from a light, per unit of that light: the light wrapped a little
+// past the terminator, a glow toward the light seen through the surface, and — what makes a sail, a
+// leaf or a lampshade of a thin double-sided sheet — the light on its far side, spread as a matte
+// surface spreads it. The caller weighs it by the shadow a step toward the light from the surface —
+// off the surface's own depth in the shadow map — so a sheet is not in its own shadow whichever face
+// is seen, and a thick body's far side, which is a step inside the body, is.
+fn subsurface_light(N: vec3<f32>, V: vec3<f32>, L: vec3<f32>, albedo: vec3<f32>, metallic: f32, subsurface: f32) -> vec3<f32> {
+    let NoL = dot(N, L);
     let sss_wrap = 0.35;
-    let sss_ndl = max((dot(N, L) + sss_wrap) / (1.0 + sss_wrap), 0.0);
+    let sss_ndl = max((NoL + sss_wrap) / (1.0 + sss_wrap), 0.0);
     let sss_power = 8.0;
     let sss_scale = 0.65;
     let sss_trans = pow(max(dot(-V, L), 0.0), sss_power) * sss_scale * (1.0 - metallic);
-    let sss_color = vec3<f32>(0.96, 0.28, 0.15);
-    return (sss_ndl * 0.12 + sss_trans) * subsurface * sss_color;
+    let through = max(-NoL, 0.0) * 0.31830988 * (1.0 - metallic); // Lambert, from behind
+    return (sss_ndl * 0.12 + sss_trans + through) * subsurface * subsurface_tint(albedo);
 }

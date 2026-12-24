@@ -176,7 +176,13 @@ pub struct Material {
     /// How rough that layer is, from [`MIN_COAT_ROUGHNESS`], a hard lacquer, to 1. A rougher coat has a
     /// broader, dimmer highlight and a blurrier reflection: worn paint, a satin varnish.
     pub clear_coat_roughness: f32,
-    /// How much light scatters through the surface — skin, wax, leaves. 0 = opaque.
+    /// How much light scatters through the surface — skin, wax, leaves, cloth. 0 = opaque.
+    ///
+    /// What comes through takes its colour from the albedo, deepened. On a thin
+    /// [double-sided](Self::is_double_sided) sheet — a sail, a leaf, a lampshade — it is the share
+    /// of the sun on the far side that shows on the near one: the sheet glows where the sun is
+    /// behind it, and what stands between it and the sun still casts its shadow on that glow. A
+    /// glTF's `KHR_materials_diffuse_transmission` factor is read into it.
     pub subsurface: f32,
     /// Light that reaches the surface no matter where the sun is (linear RGB).
     ///

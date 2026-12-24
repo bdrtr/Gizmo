@@ -531,7 +531,7 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
     let irradiance = environment_irradiance(N, get_procedural_environment(N, 1.0)) + ambient_base;
     var ambient = select(albedo * irradiance * (1.0 - metallic), vec3<f32>(0.0), lightmapped);
     if (subsurface > 0.0) {
-        ambient = subsurface_ambient(ambient, subsurface);
+        ambient = subsurface_ambient(ambient, subsurface, albedo);
     }
     
     // 2. Specular IBL (Pre-filtered Environment Map with Anisotropic Stretch)
@@ -616,7 +616,25 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
         }
 
         if (subsurface > 0.0) {
-            sun_light += subsurface_light(N, V, L, metallic, subsurface) * scene.sun_color.rgb * scene.sun_color.w * shadow_visibility;
+            // The light that goes through a surface reaches it from the sun's side, whichever face
+            // that is: its shadow is looked up a step toward the sun, off the surface's own depth in the
+            // map. (Not along the shading normal, as the surface's own light is: where a sheet is
+            // edge-on to the sun a normal map turns that to either side texel by texel, and the sheet
+            // came out mottled with its own shadow.) Contact shadows are traced from the near side and
+            // say nothing of it.
+            var through_visibility = 1.0;
+            if (receives_shadows && shadow_fade > 0.0) {
+                let through_cascade = select_cascade(view_depth);
+                through_visibility = mix(
+                    1.0,
+                    sun_shadow_visibility(
+                        t_shadow, s_shadow, scene.light_view_proj[through_cascade], i32(through_cascade), scene.cascade_params.y, world_pos, L,
+                        surface_axes, L, scene.shadow_bias.xy, scene.camera_forward.w,
+                    ),
+                    shadow_fade,
+                );
+            }
+            sun_light += subsurface_light(N, V, L, albedo, metallic, subsurface) * scene.sun_color.rgb * scene.sun_color.w * through_visibility;
         }
 
         total_lighting += sun_light;
