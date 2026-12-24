@@ -531,11 +531,15 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
     let contact = clamp(1.0 - depth_here / 0.28, 0.0, 1.0);
     foam = max(foam, contact * contact * clamp(breakup * 2.2 - 0.3, 0.0, 1.0) * step(0.001, water.shape.w));
     // The wake a game laid: whole where it is fresh, thinning into lace and then threads. Two sizes of
-    // lace, most of a metre and a hand's breadth; past where a pixel resolves them, their mean.
-    let resolved = clamp(1.0 - footprint * 0.35, 0.0, 1.0);
-    let lace = mix(0.45, max(foam_lace(in.rest * 1.4, time * 0.7), foam_lace(in.rest * 4.6 + 7.3, time) * 0.6), resolved);
-    let streaks = foam_noise(in.rest * 2.3, time * 1.7) * 0.6 + foam_noise(in.rest * 0.7, time) * 0.4;
-    foam = max(foam, foam_cover(wake_at(in.world_position.xz), lace, streaks));
+    // lace, most of a metre and a hand's breadth; past where a pixel resolves them, their mean. Worked
+    // out only where a wake lies: the lace is the dearest thing here, and most of a sea has none.
+    let wake = wake_at(in.world_position.xz);
+    if (wake > 0.0) {
+        let resolved = clamp(1.0 - footprint * 0.35, 0.0, 1.0);
+        let lace = mix(0.45, max(foam_lace(in.rest * 1.4, time * 0.7), foam_lace(in.rest * 4.6 + 7.3, time) * 0.6), resolved);
+        let streaks = foam_noise(in.rest * 2.3, time * 1.7) * 0.6 + foam_noise(in.rest * 0.7, time) * 0.4;
+        foam = max(foam, foam_cover(wake, lace, streaks));
+    }
     let foam_lit = water.foam.rgb * (sky_up * 0.9 + sun_in * 0.75);
     lit = mix(lit, foam_lit, clamp(foam, 0.0, 1.0));
 
