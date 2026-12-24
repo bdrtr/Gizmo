@@ -50,6 +50,29 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A sea has a shore: lees where its waves die down, and surf over a bottom that comes up.**
+  A sea was the same sea everywhere. The swell that ran in the open ran as high up a beach and
+  into a bay, and all a shore had was the hand's width of foam that anything standing in water
+  has — Karayel's first island stood in a full sea, its beach flooded with every wave and its
+  waterline a thin white scribble (2026-12-24).
+  - `Sea::with_lee(Lee::new(centre, radius).with_edge(metres).with_swell(share))` — up to
+    `MAX_LEES` (4) round stretches of sheltered water: within the radius less the edge the waves
+    stand at `swell` of their height, and across the edge they grow back to all of it. A lee is
+    part of the `Sea`, so `height`, `displacement`, `normal` and `velocity` are the calmer
+    water's and what floats there rides the water that is drawn (`afloat_on_sea_system` with it);
+    the water's shader reads the lees with the waves (`Sea::packed_lees`, five rows more of the
+    water block), scales the waves, their slopes and their sway by `sea_shelter`, and lays the
+    breeze's chop and whitecaps lighter there. A sea saved before lees loads with none.
+  - `Water::with_surf(depth)` — over a bottom nearer the surface than `depth` metres the water
+    whitens: whole at its edge, thinning into lace outward (the wake's lace), in bands that wash
+    in, and more along one stretch of a shore than the next. The bottom's depth is the eye's line
+    through the water stood upright, so it needs no map of the bottom; a blended surface's only,
+    as what is under the water is. `0` (the default) is the shore as it was.
+  Tests: `a_lee_calms_the_sea_and_what_floats_rides_it`, `surf_and_lees_reach_the_shader`; on a
+  GPU (`crates/gizmo/tests/ocean.rs`), `a_lee_s_calmer_water_is_drawn_where_it_is_reckoned` (the
+  markers of `what_is_put_at_the_sea_s_height…`, in a lee and across its edge) and
+  `surf_whitens_the_water_over_a_shoaling_bottom`. A lee is round and is laid by the game: the
+  sea knows no bottom, and a wave neither bends round a headland nor breaks on a windward shore.
 - **A sky has clouds.** `Sky::atmosphere` was a clean dome: half of every outdoor frame a
   gradient, with nothing for a low sun to light and nothing for water to reflect but that
   gradient — the first thing missing from Karayel's picture once its sea was right (2026-12-24).

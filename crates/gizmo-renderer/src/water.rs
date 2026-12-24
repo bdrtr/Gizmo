@@ -52,6 +52,11 @@ pub struct Water {
     pub ripples: f32,
     /// How far the scene behind the surface is bent, `0` (not at all) to about `2`.
     pub refraction: f32,
+    /// Surf: the depth of water, metres, from which a bottom coming up under the surface whitens it
+    /// — whole at the water's edge, where a wave runs out over the sand, thinning into lace out to
+    /// this depth, in bands that wash in. `0` (the default) leaves a shore the hand's width of foam
+    /// anything standing in the water has. A blended surface's only, as what is under it is.
+    pub surf: f32,
 }
 
 /// The most [`WakePoint`]s the water draws ([`Renderer::set_wake`](crate::Renderer::set_wake)).
@@ -173,6 +178,7 @@ impl Water {
             foam_colour: Vec3::splat(0.86),
             ripples: 1.0,
             refraction: 1.0,
+            surf: 0.0,
         }
     }
 
@@ -202,6 +208,13 @@ impl Water {
     #[must_use]
     pub fn with_foam(mut self, foam: f32) -> Self {
         self.foam = foam.clamp(0.0, 1.0);
+        self
+    }
+
+    /// The same water with [`surf`](Self::surf) over a bottom nearer than `depth` metres.
+    #[must_use]
+    pub fn with_surf(mut self, depth: f32) -> Self {
+        self.surf = depth.max(0.0);
         self
     }
 
@@ -238,9 +251,10 @@ impl Water {
                 self.foam_colour.z,
                 self.sea.max_height(),
             ],
-            absorb: [absorb.x, absorb.y, absorb.z, 0.0],
+            absorb: [absorb.x, absorb.y, absorb.z, self.surf],
             wake_bounds: [0.0; 4],
             wakes: [[0.0; 4]; MAX_WAKE_POINTS],
+            lees: self.sea.packed_lees(),
         }
     }
 }
@@ -266,6 +280,8 @@ pub(crate) struct WaterUniform {
     wake_bounds: [f32; 4],
     /// The wake's patches: `x`, `z`, radius, strength.
     wakes: [[f32; 4]; MAX_WAKE_POINTS],
+    /// The sea's lees and, in the last row, their swells ([`Sea::packed_lees`]).
+    lees: [[f32; 4]; gizmo_math::sea::MAX_LEES + 1],
 }
 
 /// The water's uniform buffer on group 0 (binding 18), and what is in it.
@@ -555,11 +571,37 @@ mod tests {
         );
     }
 
+    /// Surf and the sea's lees reach the shader: the depth surf reaches to beside the absorption,
+    /// the lees as the sea packs them. A sea saved before it had lees loads with none.
+    #[test]
+    fn surf_and_lees_reach_the_shader() {
+        use gizmo_math::{Lee, Vec2};
+        let plain = Water::new(Sea::from_wind(0.3, 8.0, 0.0));
+        assert_eq!(plain.uniform().absorb[3], 0.0);
+        assert_eq!(plain.uniform().lees, [[0.0; 4]; 5]);
+        let lee = Lee::new(Vec2::new(5.0, -7.0), 90.0)
+            .with_edge(30.0)
+            .with_swell(0.25);
+        let shore = Water::new(plain.sea.with_lee(lee)).with_surf(1.5);
+        let u = shore.uniform();
+        assert_eq!(u.absorb[3], 1.5);
+        assert_eq!(u.lees[0], [5.0, -7.0, 90.0, 30.0]);
+        assert_eq!(u.lees[4], [0.25, 0.0, 0.0, 0.0]);
+        assert_eq!(Water::new(Sea::still(0.0)).with_surf(-2.0).surf, 0.0);
+        let mut saved = serde_json::to_value(shore.sea).expect("a sea serialises");
+        saved.as_object_mut().expect("as a map").remove("lees");
+        let old: Sea = serde_json::from_value(saved).expect("a sea saved before lees loads");
+        assert_eq!(old, plain.sea);
+    }
+
     /// The uniform is rows of four floats — the size `water.wgsl` declares — and says
     /// what the water is: its waves as the sea packs them, its level, its colours.
     #[test]
     fn the_water_uniform_is_what_the_shader_declares() {
-        assert_eq!(std::mem::size_of::<WaterUniform>(), (32 + 5 + 1 + 64) * 16);
+        assert_eq!(
+            std::mem::size_of::<WaterUniform>(),
+            (32 + 5 + 1 + 64 + 5) * 16
+        );
         let sea = Sea::from_wind(0.3, 9.0, 1.5);
         let water = Water::new(sea).with_clarity(6.0).with_foam(0.25);
         let u = water.uniform();

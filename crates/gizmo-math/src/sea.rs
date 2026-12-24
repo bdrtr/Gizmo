@@ -85,14 +85,81 @@ impl Wave {
     }
 }
 
+/// The most [`Lee`]s a sea has.
+pub const MAX_LEES: usize = 4;
+
+/// A lee: a round stretch of sheltered water — behind an island, in a bay, over a shoal — where
+/// the sea's waves die down. A sea was the same sea everywhere: the swell that ran in the open ran
+/// as high up a beach and into a harbour. Within [`radius`](Self::radius) less
+/// [`edge`](Self::edge) of [`centre`](Self::centre) the waves stand at [`swell`](Self::swell) of
+/// their height; across the edge they grow back to all of it. What floats there rides the calmer
+/// water that is drawn: the lee is part of the [`Sea`] ([`Sea::with_lee`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Lee {
+    /// Its middle, in the world's XZ plane.
+    pub centre: Vec2,
+    /// How far from there the shelter reaches, metres. `0`: no lee.
+    pub radius: f32,
+    /// The width of the band, inside the radius, across which the waves grow from the lee's own
+    /// to the open sea's, metres.
+    pub edge: f32,
+    /// What is left of the waves at its heart, `0` (glass) to `1` (no shelter at all).
+    pub swell: f32,
+}
+
+impl Lee {
+    /// A lee about `centre` reaching `radius` metres, its edge the outer two fifths of that, with
+    /// an eighth of the sea's height left at its heart.
+    #[must_use]
+    pub fn new(centre: Vec2, radius: f32) -> Self {
+        let radius = radius.max(0.0);
+        Self {
+            centre,
+            radius,
+            edge: radius * 0.4,
+            swell: 0.125,
+        }
+    }
+
+    /// The same lee with its edge `edge` metres wide (no wider than the lee).
+    #[must_use]
+    pub fn with_edge(mut self, edge: f32) -> Self {
+        self.edge = edge.clamp(0.0, self.radius);
+        self
+    }
+
+    /// The same lee with `swell` of the sea's height left at its heart.
+    #[must_use]
+    pub fn with_swell(mut self, swell: f32) -> Self {
+        self.swell = swell.clamp(0.0, 1.0);
+        self
+    }
+
+    /// How much of the open sea's waves stand over the point `(x, z)`: [`swell`](Self::swell) in
+    /// the heart, 1 from the radius out.
+    #[must_use]
+    pub fn factor(&self, x: f32, z: f32) -> f32 {
+        if self.radius <= 0.0 {
+            return 1.0;
+        }
+        let d = (Vec2::new(x, z) - self.centre).length();
+        let edge = self.edge.max(1.0e-3);
+        let t = ((d - (self.radius - edge)) / edge).clamp(0.0, 1.0);
+        self.swell + (1.0 - self.swell) * t * t * (3.0 - 2.0 * t)
+    }
+}
+
 /// A sea — see the [module](self). Up to [`MAX_WAVES`] waves over still water at
-/// [`level`](Self::level).
+/// [`level`](Self::level), calmer in up to [`MAX_LEES`] [`Lee`]s.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Sea {
     waves: [Wave; MAX_WAVES],
     count: u32,
     /// The still water's height, metres (world Y).
     pub level: f32,
+    /// Where the water is sheltered ([`with_lee`](Self::with_lee)); a radius of 0 is none.
+    #[serde(default)]
+    lees: [Lee; MAX_LEES],
 }
 
 impl Default for Sea {
@@ -110,7 +177,43 @@ impl Sea {
             waves: [Wave::new(0.0, 1.0, 0.0); MAX_WAVES],
             count: 0,
             level,
+            lees: [Lee::default(); MAX_LEES],
         }
+    }
+
+    /// The same sea with one more [`Lee`]. Past [`MAX_LEES`] it is left out.
+    #[must_use]
+    pub fn with_lee(mut self, lee: Lee) -> Self {
+        if let Some(free) = self.lees.iter_mut().find(|l| l.radius <= 0.0) {
+            *free = lee;
+        }
+        self
+    }
+
+    /// The sea's lees, those it has.
+    pub fn lees(&self) -> impl Iterator<Item = &Lee> {
+        self.lees.iter().filter(|l| l.radius > 0.0)
+    }
+
+    /// How much of the open sea's waves stand over the water that rests at `(x, z)`: 1 in the open,
+    /// each [`Lee`]'s share inside it (two that overlap shelter twice).
+    #[must_use]
+    pub fn shelter(&self, x: f32, z: f32) -> f32 {
+        self.lees.iter().map(|l| l.factor(x, z)).product()
+    }
+
+    /// The lees for a shader: a row each of `(centre.x, centre.z, radius, edge)` — the unused ones
+    /// zeros, which shelter nothing — and a last row of their four swells.
+    #[must_use]
+    pub fn packed_lees(&self) -> [[f32; 4]; MAX_LEES + 1] {
+        let mut out = [[0.0; 4]; MAX_LEES + 1];
+        for (i, l) in self.lees.iter().enumerate() {
+            if l.radius > 0.0 {
+                out[i] = [l.centre.x, l.centre.y, l.radius, l.edge.max(1.0e-3)];
+                out[MAX_LEES][i] = l.swell;
+            }
+        }
+        out
     }
 
     /// The same sea with one more wave. Past [`MAX_WAVES`] the wave is left out.
@@ -207,7 +310,8 @@ impl Sea {
             d.z += w.direction.y * sway;
             d.y += w.amplitude * s;
         }
-        d
+        // In a lee the water that rests here moves by its share of that.
+        d * self.shelter(x, z)
     }
 
     /// The still-water point whose water is over the world point `(x, z)` at `time` — the inverse
@@ -252,12 +356,15 @@ impl Sea {
     #[must_use]
     pub fn normal_at_rest(&self, x: f32, z: f32, time: f32) -> Vec3 {
         let sharp = self.sharpness();
+        // (In a lee the waves are their share as high: their slopes too. The lee's own edge, tens of
+        // metres wide, adds none worth counting.)
+        let lee = self.shelter(x, z);
         // The tangents: ∂P/∂x = (jxx, sx, jxz) and ∂P/∂z = (jxz, sz, jzz).
         let (mut jxx, mut jzz, mut jxz, mut sx, mut sz) = (1.0f32, 1.0f32, 0.0f32, 0.0f32, 0.0f32);
         for w in self.waves() {
             let (s, c) = w.phase(x, z, time).sin_cos();
-            let slope = w.k() * w.amplitude * c;
-            let pull = sharp * w.steepness * s;
+            let slope = lee * w.k() * w.amplitude * c;
+            let pull = lee * sharp * w.steepness * s;
             sx += w.direction.x * slope;
             sz += w.direction.y * slope;
             jxx -= pull * w.direction.x * w.direction.x;
@@ -287,7 +394,7 @@ impl Sea {
             v.z += w.direction.y * sway;
             v.y -= w.amplitude * omega * c;
         }
-        v
+        v * self.shelter(px, pz)
     }
 
     /// The highest the surface can stand above the still water: the sum of the amplitudes. What a
@@ -330,6 +437,76 @@ impl Sea {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// **In a lee the sea is its share as high, and what floats there reads that sea.** At the
+    /// lee's heart every point of the surface moves by the lee's share of what it moves by in the
+    /// open; past its radius the sea is the open sea's, to the bit; across the edge the share only
+    /// grows; and `height` over where a point of the calmer surface ended up is that point's height.
+    #[test]
+    fn a_lee_calms_the_sea_and_what_floats_rides_it() {
+        let open = Sea::from_wind(0.7, 11.0, 1.0);
+        let lee = Lee::new(Vec2::new(40.0, -30.0), 200.0)
+            .with_edge(60.0)
+            .with_swell(0.2);
+        let sea = open.with_lee(lee);
+        assert_eq!(sea.lees().count(), 1);
+        assert_eq!(open.lees().count(), 0);
+        let mut worst = 0.0f32;
+        for i in 0..200 {
+            let a = i as f32 * 0.61;
+            let t = i as f32 * 0.43;
+            // In the heart: within 140 m of the centre.
+            let r = (i % 14) as f32 * 10.0;
+            let (x, z) = (40.0 + a.cos() * r, -30.0 + a.sin() * r);
+            let (calm, full) = (sea.displacement(x, z, t), open.displacement(x, z, t));
+            assert!(
+                (calm - full * 0.2).length() < 1.0e-5,
+                "{calm:?} of {full:?}"
+            );
+            assert!((sea.velocity(x, z, t).y.abs()) <= open.max_height() * 3.0);
+            // Past the radius: the open sea.
+            let far = 200.0 + (i % 9) as f32 * 30.0;
+            let (x, z) = (40.0 + a.cos() * far, -30.0 + a.sin() * far);
+            assert_eq!(sea.displacement(x, z, t), open.displacement(x, z, t));
+            assert_eq!(sea.normal_at_rest(x, z, t), open.normal_at_rest(x, z, t));
+            // Anywhere, the edge included: what is asked for is on the surface that is drawn.
+            let anywhere = (i % 26) as f32 * 10.0;
+            let (x, z) = (40.0 + a.cos() * anywhere, -30.0 + a.sin() * anywhere);
+            let d = sea.displacement(x, z, t);
+            worst = worst.max((sea.height(x + d.x, z + d.z, t) - (1.0 + d.y)).abs());
+        }
+        assert!(
+            worst < 5.0e-3,
+            "the height is {worst} m off the calmer surface"
+        );
+        let mut last = 0.0;
+        for step in 0..=60 {
+            let f = lee.factor(40.0 + 130.0 + step as f32 * 1.5, -30.0);
+            assert!(
+                f >= last && (0.2..=1.0).contains(&f),
+                "the share across the edge: {f}"
+            );
+            last = f;
+        }
+        assert_eq!(lee.factor(40.0, -30.0), 0.2);
+        assert_eq!(last, 1.0);
+        // A flatter sea is a flatter normal.
+        let steep = |s: &Sea| {
+            (0..100)
+                .map(|i| 1.0 - s.normal_at_rest(40.0 + i as f32 * 0.9, -30.0, 3.0).y)
+                .sum::<f32>()
+        };
+        assert!(steep(&sea) < 0.2 * steep(&open));
+        // As a shader reads them; a fifth lee is left out.
+        let packed = sea.packed_lees();
+        assert_eq!(packed[0], [40.0, -30.0, 200.0, 60.0]);
+        assert_eq!(packed[1], [0.0; 4]);
+        assert_eq!(packed[MAX_LEES], [0.2, 0.0, 0.0, 0.0]);
+        let crowded = (0..6).fold(open, |s, i| {
+            s.with_lee(Lee::new(Vec2::splat(i as f32 * 1000.0), 10.0))
+        });
+        assert_eq!(crowded.lees().count(), MAX_LEES);
+    }
 
     /// **What floats reads the surface that is drawn.** The drawn surface is a flat grid moved by
     /// `displacement`; `height` over where a grid point ended up is that point's height — for a

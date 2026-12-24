@@ -10,7 +10,7 @@
 //! ```
 
 use gizmo::core::input::Input;
-use gizmo::math::{Sea, Wave};
+use gizmo::math::{Lee, Sea, Wave};
 use gizmo::prelude::*;
 use gizmo::renderer::components::{LightRole, MeshData, PlanarReflection};
 use gizmo::renderer::water::{ocean_grid, WakePoint, Water};
@@ -23,6 +23,13 @@ fn idle(_: &mut World, _: &mut SimpleSceneState, _: f32, _: &Input) {}
 
 /// The frame as `(r, g, b)` rows, or `None` (and a note) without a hardware GPU.
 fn draw(setup: impl FnOnce(&mut gizmo::simple::SceneBuilder)) -> Option<Vec<[u8; 3]>> {
+    // One renderer at a time: the tests run side by side, and a dozen renderers alive at once ran a
+    // graphics card out of memory now and then ("wgpu error: Out of Memory", a different test each
+    // time).
+    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE_AT_A_TIME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut run = match GpuFrames::new(SIZE, SIZE, move |scene, _state| setup(scene)) {
         Ok(run) => run,
         Err(e) => {
@@ -154,6 +161,97 @@ fn what_is_put_at_the_sea_s_height_is_at_the_drawn_surface() {
     assert!(
         green > 4 * 4,
         "the control: on still water the markers placed by a rough sea must not all be covered ({green})"
+    );
+}
+
+/// **A lee is drawn as it is reckoned.** The same markers on a sea with a lee over them — its heart
+/// under the middle ones, its edge under the outer — sort as they do in the open: what `Sea::height`
+/// says of the calmer water is where that water is drawn. Placed by the open sea, they do not.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_lee_s_calmer_water_is_drawn_where_it_is_reckoned() {
+    let open = crossing_sea();
+    let sheltered = open.with_lee(Lee::new(Vec2::ZERO, 11.0).with_edge(7.0).with_swell(0.15));
+    let Some((red, green)) = markers_over(sheltered, sheltered) else {
+        return;
+    };
+    assert!(red > 32 * 4, "the markers over the surface: {red} pixels");
+    assert_eq!(
+        green, 0,
+        "a marker under the calmer surface shows through it"
+    );
+    let Some((_, green)) = markers_over(sheltered, open) else {
+        return;
+    };
+    assert!(
+        green > 4 * 4,
+        "the control: markers placed by the open sea must not all be covered in the lee ({green})"
+    );
+}
+
+/// Still water over a bottom that slopes up to the surface, seen from above, with surf reaching to
+/// `surf` metres of depth: the frame's brightness in three strips — over the shallows by the
+/// water's edge, over the middle of the reach, and over deep water.
+fn shoaling(surf: f32) -> Option<[f32; 3]> {
+    let frame = draw(move |scene| {
+        scene.renderer.sky = Some(Sky::uniform([0.7, 0.7, 0.7]));
+        scene.renderer.set_water(
+            Water::new(Sea::still(0.0))
+                .with_foam(0.5)
+                .with_clarity(30.0)
+                .with_surf(surf),
+        );
+        let world = &mut *scene.world;
+        water_surface(world, 0.5, 64, 0.9);
+        // A dark slab tilted about Z: its top passes through the surface at x = −6 and is a quarter
+        // of a metre deeper with every metre of x.
+        let tilt = (-0.25f32).atan();
+        world.spawn_bundle((
+            Transform::new(Vec3::new(-6.0, 0.0, 0.0) + Quat::from_rotation_z(tilt) * Vec3::NEG_Y)
+                .with_rotation(Quat::from_rotation_z(tilt))
+                .with_scale(Vec3::new(60.0, 1.0, 40.0)),
+            GlobalTransform::default(),
+            MeshSource("standard_cube".into()),
+            MaterialDesc::new().with_unlit(Vec4::new(0.05, 0.05, 0.05, 1.0)),
+            MeshRenderer::new(),
+        ));
+        camera(world, Vec3::new(0.0, 20.0, 0.0), 0.0, -1.5607);
+    })?;
+    // The camera looks down with +X up the frame: a point x metres along is at the fraction
+    // 0.5 − x / 23.1 of its height (20 m up, a 60° field).
+    let row = |x: f32| 0.5 - x / 23.1;
+    let strip = |from: f32, to: f32| brightness(mean(&frame, (0.2, 0.8), (row(to), row(from))));
+    Some([strip(-5.6, -4.8), strip(-4.0, -2.4), strip(4.0, 9.0)])
+}
+
+/// **Surf whitens the water over a bottom that comes up under it**, most by the water's edge, and
+/// leaves deep water alone; without it there is none (the hand's width of foam at the very edge is
+/// all a shore had).
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn surf_whitens_the_water_over_a_shoaling_bottom() {
+    let (Some(plain), Some(surf)) = (shoaling(0.0), shoaling(1.0)) else {
+        return;
+    };
+    assert!(
+        surf[0] > plain[0] + 0.08 && surf[0] > surf[1] + 0.05,
+        "by the edge (0.1 … 0.3 m deep) the water is {} with surf and {} without; mid-reach \
+         (0.5 … 0.9 m) {}",
+        surf[0],
+        plain[0],
+        surf[1]
+    );
+    assert!(
+        surf[1] > plain[1] + 0.006,
+        "mid-reach the water is {} with surf, {} without",
+        surf[1],
+        plain[1]
+    );
+    assert!(
+        (surf[2] - plain[2]).abs() < 0.01,
+        "deep water is {} with surf and {} without",
+        surf[2],
+        plain[2]
     );
 }
 

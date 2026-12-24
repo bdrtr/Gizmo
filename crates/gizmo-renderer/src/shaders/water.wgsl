@@ -27,12 +27,16 @@ struct WaterUniforms {
     shallow: vec4<f32>,
     // rgb = the foam's colour, a = the sea's greatest height.
     foam: vec4<f32>,
-    // rgb = absorption per metre.
+    // rgb = absorption per metre, a = the depth surf reaches to (`Water::surf`; 0 = none).
     absorb: vec4<f32>,
     // The wake (`Renderer::set_wake`): the circle that holds it (x, z, radius) and how many patches
     // it has; then the patches, each x, z, radius, strength.
     wake_bounds: vec4<f32>,
     wakes: array<vec4<f32>, 64>,
+    // The sea's lees (`Sea::packed_lees`): four of `(centre.x, centre.z, radius, edge)` — a radius of
+    // 0 is none — and their four swells.
+    lees: array<vec4<f32>, 4>,
+    lee_swell: vec4<f32>,
 };
 @group(0) @binding(18)
 var<uniform> water: WaterUniforms;
@@ -154,6 +158,20 @@ struct VertexOutput {
 // Gerstner waves: the water that rests at `p` sways along each wave's direction and rises by its
 // amplitude (`gizmo_math::sea` has the same sums, for what floats).
 
+// How much of the open sea's waves stand over the water resting at `p`: 1 in the open, each lee's
+// swell at its heart (`Sea::shelter`).
+fn sea_shelter(p: vec2<f32>) -> f32 {
+    var share = 1.0;
+    for (var i = 0u; i < 4u; i += 1u) {
+        let lee = water.lees[i];
+        if (lee.z > 0.0) {
+            let swell = water.lee_swell[i];
+            share *= swell + (1.0 - swell) * smoothstep(lee.z - lee.w, lee.z, distance(p, lee.xy));
+        }
+    }
+    return share;
+}
+
 // Where the water resting at `p` is at `t`, as an offset — of the waves a grid of `cell`-metre cells
 // can carry (a wave shorter than two cells is left out, one longer than eight is whole; 0: all of them).
 fn sea_displacement(p: vec2<f32>, t: f32, cell: f32) -> vec3<f32> {
@@ -167,7 +185,7 @@ fn sea_displacement(p: vec2<f32>, t: f32, cell: f32) -> vec3<f32> {
         let c = cos(theta);
         d += carried * vec3<f32>(a.x * b.x * c, a.w * sin(theta), a.y * b.x * c);
     }
-    return d;
+    return d * sea_shelter(p);
 }
 
 // The surface at the point resting at `p`, for a pixel `footprint` metres across: its slope
@@ -194,6 +212,8 @@ fn sea_surface(p: vec2<f32>, t: f32, footprint: f32) -> SeaSurface {
     var jzz = 1.0;
     var jxz = 0.0;
     var unresolved = 0.0;
+    // In a lee the waves are their share as high: their slopes and their sway too.
+    let lee = sea_shelter(p);
     let n = u32(water.shape.x);
     for (var i = 0u; i < n; i += 1u) {
         let a = water.waves[i * 2u];
@@ -205,10 +225,10 @@ fn sea_surface(p: vec2<f32>, t: f32, footprint: f32) -> SeaSurface {
         let theta = a.z * dot(a.xy, p) - b.y * t;
         let s = sin(theta);
         let c = cos(theta);
-        let slope = a.z * a.w;
+        let slope = lee * a.z * a.w;
         sx += seen * a.x * slope * c;
         sz += seen * a.y * slope * c;
-        let pull = b.z * s;
+        let pull = lee * b.z * s;
         fxx -= seen * pull * a.x * a.x;
         fzz -= seen * pull * a.y * a.y;
         fxz -= seen * pull * a.x * a.y;
@@ -242,7 +262,8 @@ fn sea_surface(p: vec2<f32>, t: f32, footprint: f32) -> SeaSurface {
         let group = clamp(2.4 * value_noise((p - dir * (0.5 * pace * t)) / (4.0 * length_m) + f32(j) * 13.7) - 0.35, 0.0, 1.7);
         let theta = k * (dot(dir, p) + dot(warp, vec2<f32>(dir.y, dir.x)) * length_m * 1.8) - k * pace * t + f32(j) * 1.7;
         let st = sin(theta);
-        let slope = 0.075 * water.shape.z * gusts;
+        // (The breeze is half kept out of a lee too.)
+        let slope = 0.075 * water.shape.z * gusts * (0.5 + 0.5 * lee);
         let lean = slope * group * cos(theta) * (1.0 + 0.8 * st);
         let seen = smoothstep(1.5, 7.0, length_m / footprint);
         normal += seen * vec3<f32>(-dir.x * lean, 0.0, -dir.y * lean);
@@ -257,7 +278,7 @@ fn sea_surface(p: vec2<f32>, t: f32, footprint: f32) -> SeaSurface {
     out.normal = normalize(normal);
     out.jacobian = jxx * jzz - jxz * jxz;
     out.unresolved = unresolved;
-    out.chop = chop * clamp((gusts - 0.55) * 1.6, 0.0, 1.0);
+    out.chop = chop * clamp((gusts - 0.55) * 1.6, 0.0, 1.0) * lee;
     return out;
 }
 
@@ -317,6 +338,21 @@ fn foam_cover(cover: f32, lace: f32, streaks: f32) -> f32 {
     // haze of bubbles with a few threads in it, not wire.)
     let body = lace * 0.42 + streaks * 0.58;
     return clamp((body - (1.0 - cover * 1.45)) / 0.75, 0.0, 1.0) * step(0.001, cover);
+}
+
+// What thinning foam breaks into at the sea's point `rest`: its lace (x) — two sizes of it, most of a
+// metre and a hand's breadth, pulled about by a slow noise so that it is no honeycomb; past where a
+// pixel of `footprint` metres resolves them, their mean — and the streaks it is drawn out in (y).
+fn lace_and_streaks(rest: vec2<f32>, time: f32, footprint: f32) -> vec2<f32> {
+    let resolved = clamp(1.0 - footprint * 0.35, 0.0, 1.0);
+    let pull = vec2<f32>(value_noise(rest * 0.9 + 5.3), value_noise(rest * 0.9 + 41.7)) - 0.5;
+    let lace = mix(
+        0.45,
+        max(foam_lace(rest * 1.3 + pull * 1.6, time * 0.7), foam_lace(rest * 3.9 + pull * 2.3 + 7.3, time) * 0.7),
+        resolved,
+    );
+    let streaks = foam_noise(rest * 2.3, time * 1.7) * 0.6 + foam_noise(rest * 0.7, time) * 0.4;
+    return vec2<f32>(lace, streaks);
 }
 
 // How far past the surface point `world_position` the opaque world is along the eye's line through
@@ -597,6 +633,22 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
     // A hand's width of it along the eye's line through the water, thinning outward.
     let contact = clamp(1.0 - depth_here / 0.28, 0.0, 1.0);
     foam = max(foam, contact * contact * clamp(breakup * 2.2 - 0.3, 0.0, 1.0) * step(0.001, water.shape.w));
+    // Surf (`Water::surf`): over a bottom that comes up under the surface the water whitens — whole at
+    // its edge, where a wave runs out over the sand, thinning into lace out to the depth given — in
+    // bands that wash in (their phase runs with the depth, so they lie along the shore). The bottom's
+    // depth is the eye's line through the water, stood upright. Worked out only over a bottom so near.
+    let surf_reach = water.absorb.w;
+    let bottom = depth_here * clamp(abs(view_dir.y), 0.08, 1.0);
+    if (surf_reach > 0.0 && bottom < surf_reach && water.shape.w > 0.001) {
+        let shoal = 1.0 - bottom / surf_reach;
+        let wash = 0.5 + 0.5 * sin(bottom / surf_reach * 8.0 + time * 1.1 + breakup * 4.0);
+        let edge = clamp(1.0 - bottom / (0.18 * surf_reach), 0.0, 1.0);
+        // (more of it along one stretch of a shore than the next)
+        let stretch = clamp(0.5 + 1.0 * value_noise(in.rest * 0.05 + 11.0), 0.0, 1.0);
+        let whole = clamp(shoal * (0.5 + 0.5 * wash) * stretch + 0.45 * edge, 0.0, 1.0);
+        let breaks = lace_and_streaks(in.rest, time, footprint);
+        foam = max(foam, foam_cover(whole, breaks.x, breaks.y));
+    }
     // The wake a game laid: whole where it is fresh, thinning into lace and then threads. Two sizes of
     // lace, most of a metre and a hand's breadth; past where a pixel resolves them, their mean. Worked
     // out only where a wake lies: the lace is the dearest thing here, and most of a sea has none.
@@ -608,16 +660,8 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
         lit = mix(lit, milky, 0.55 * wake.y * wake.y);
     }
     if (wake.x > 0.0) {
-        let resolved = clamp(1.0 - footprint * 0.35, 0.0, 1.0);
-        // (pulled about by a slow noise and of two unlike sizes, so that it is no honeycomb)
-        let pull = vec2<f32>(value_noise(in.rest * 0.9 + 5.3), value_noise(in.rest * 0.9 + 41.7)) - 0.5;
-        let lace = mix(
-            0.45,
-            max(foam_lace(in.rest * 1.3 + pull * 1.6, time * 0.7), foam_lace(in.rest * 3.9 + pull * 2.3 + 7.3, time) * 0.7),
-            resolved,
-        );
-        let streaks = foam_noise(in.rest * 2.3, time * 1.7) * 0.6 + foam_noise(in.rest * 0.7, time) * 0.4;
-        foam = max(foam, foam_cover(wake.x, lace, streaks));
+        let breaks = lace_and_streaks(in.rest, time, footprint);
+        foam = max(foam, foam_cover(wake.x, breaks.x, breaks.y));
     }
     // Foam is a heap of bubbles, not paint: lit by the sky and, where its face is turned to it, by the
     // sun; uneven, brighter where the bubbles are piled; and thin foam lets the water show through.

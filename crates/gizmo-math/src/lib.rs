@@ -103,7 +103,7 @@ pub use fixed::{Fp32, FpVec3};
 pub use frustum::{Frustum, Intersection, Plane};
 pub use ray::Ray;
 pub use rng::Rng;
-pub use sea::{Sea, Wave};
+pub use sea::{Lee, Sea, Wave};
 
 /// Below this magnitude a denominator is treated as zero (degenerate) by [`safe_recip`].
 pub const DEGENERATE_EPS: f32 = 1e-20;
