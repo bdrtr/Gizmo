@@ -269,10 +269,15 @@ fn a_lee_s_calmer_water_is_drawn_where_it_is_reckoned() {
 /// `surf` metres of depth: the frame's brightness in three strips — over the shallows by the
 /// water's edge, over the middle of the reach, and over deep water.
 fn shoaling(surf: f32) -> Option<[f32; 3]> {
+    shoaling_on(Sea::still(0.0), surf)
+}
+
+/// [`shoaling`], on `sea`.
+fn shoaling_on(sea: Sea, surf: f32) -> Option<[f32; 3]> {
     let frame = draw(move |scene| {
         scene.renderer.sky = Some(Sky::uniform([0.7, 0.7, 0.7]));
         scene.renderer.set_water(
-            Water::new(Sea::still(0.0))
+            Water::new(sea)
                 .with_foam(0.5)
                 .with_clarity(30.0)
                 .with_surf(surf),
@@ -298,6 +303,47 @@ fn shoaling(surf: f32) -> Option<[f32; 3]> {
     let row = |x: f32| 0.5 - x / 23.1;
     let strip = |from: f32, to: f32| brightness(mean(&frame, (0.2, 0.8), (row(to), row(from))));
     Some([strip(-5.6, -4.8), strip(-4.0, -2.4), strip(4.0, 9.0)])
+}
+
+/// **In a lee the surf is as little as the waves.** The same shoaling bottom inside a lee whose
+/// waves are a tenth of the sea's: mid-reach — half a metre to nine tenths deep, where an open
+/// beach is laced with white — the water is as it is with no surf at all, and by the edge (0.1 …
+/// 0.3 m deep) it is whitened a small part of what the open beach is. In a lee whose waves are
+/// half the sea's, the edge is whitened between the two. (It was the same sheet of white in a cove
+/// where the sea lies still as on a beach the swell breaks on.)
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn surf_in_a_lee_is_as_little_as_its_waves() {
+    let cove = |swell: f32| {
+        Sea::still(0.0).with_lee(Lee::new(Vec2::ZERO, 80.0).with_edge(5.0).with_swell(swell))
+    };
+    let (Some(plain), Some(open), Some(still), Some(half)) = (
+        shoaling(0.0),
+        shoaling(1.0),
+        shoaling_on(cove(0.1), 1.0),
+        shoaling_on(cove(0.5), 1.0),
+    ) else {
+        return;
+    };
+    assert!(
+        open[1] > plain[1] + 0.006 && (still[1] - plain[1]).abs() < 0.004,
+        "mid-reach the water is {} with no surf, {} on an open beach, {} in the lee",
+        plain[1],
+        open[1],
+        still[1]
+    );
+    let whitened = |strip: f32| (strip - plain[0]) / (open[0] - plain[0]);
+    assert!(
+        whitened(still[0]) < 0.25,
+        "by the edge the lee's water is whitened {} of what an open beach's is",
+        whitened(still[0])
+    );
+    assert!(
+        whitened(half[0]) > whitened(still[0]) + 0.03 && whitened(half[0]) < 0.9,
+        "by the edge: {} of an open beach's white where the waves are half, {} where a tenth",
+        whitened(half[0]),
+        whitened(still[0])
+    );
 }
 
 /// Still water before a dark wall that stands in it, seen from low over the water, with surf

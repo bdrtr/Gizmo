@@ -591,6 +591,17 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **In a lee the surf is as little as the waves.** `Water::with_surf` whitened the water over a
+  shoaling bottom to the same depth whatever the sea did there — and a `Lee` is where the sea
+  does little. In Karayel (2026-12-25) the cove behind the island, whose waves are a tenth of the
+  sea's, was a sheet of white from the beach out to a metre's depth: eighteen metres of it on a
+  flat shore, seen from the beach. Surf now reaches to as small a share of its depth as the
+  waves are of their height there (never less than three tenths), and is as much the fainter:
+  the cove's shallows are clear water over sand with a line of lace at the edge; the open beach
+  is as it was.
+  Test, on a GPU (`crates/gizmo/tests/ocean.rs`): `surf_in_a_lee_is_as_little_as_its_waves` —
+  mid-reach the lee's water is as with no surf at all, by the edge it has under a quarter of the
+  open beach's white (it had all of it), and a lee of half the waves lies between.
 - **A sky's clouds have no sharp-cornered patches in them; nor has the water's foam.** Seen in
   Karayel (2026-12-25): a square-cornered piece of cloud standing in a soft sky, a little off the
   sun, in every picture — it moved with the clouds. The clouds' noise (and the water's, the same

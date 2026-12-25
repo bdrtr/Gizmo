@@ -203,6 +203,9 @@ struct SeaSurface {
     unresolved: f32,
     // How high the chop's crests stand here, 0 … 1, where the breeze is laid on: where they whiten.
     chop: f32,
+    // The share of their height the waves have here (`sea_shelter`): 1 on the open sea, a lee's swell
+    // inside it.
+    shelter: f32,
 };
 
 fn sea_surface(p: vec2<f32>, t: f32, footprint: f32) -> SeaSurface {
@@ -299,6 +302,7 @@ fn sea_surface(p: vec2<f32>, t: f32, footprint: f32) -> SeaSurface {
     out.jacobian = jxx * jzz - jxz * jxz;
     out.unresolved = unresolved;
     out.chop = chop * clamp((gusts - 0.55) * 1.6, 0.0, 1.0) * lee;
+    out.shelter = lee;
     return out;
 }
 
@@ -766,7 +770,12 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
     let contact = clamp(1.0 - depth_here / 0.28, 0.0, 1.0) * foams;
     // (The bottom under this point, for surf: worked out here, where every pixel passes, because it
     // is read from what is behind neighbouring pixels.)
-    let surf_reach = water.absorb.w;
+    // In a lee the surf is as little as the waves: it reaches to as small a share of its depth as
+    // the waves are of their height there (and is as much the fainter, below). It reached as deep
+    // in a cove where the sea lies still as on an open beach: a harbour's shallows were a sheet of
+    // white from the shore to a metre's depth.
+    let quiet = surface.shelter;
+    let surf_reach = water.absorb.w * (0.3 + 0.7 * quiet);
     // How what is behind the water lies, from its points under neighbouring pixels: its face, turned
     // up. From it, two things.
     let behind_at = in.world_position - view_dir * depth_here;
@@ -814,7 +823,8 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
         let edge = clamp(1.0 - bottom / (0.18 * surf_reach), 0.0, 1.0);
         // (more of it along one stretch of a shore than the next)
         let stretch = clamp(0.5 + 1.0 * value_noise(in.rest * 0.05 + 11.0), 0.0, 1.0);
-        let whole = clamp(shoal * (0.5 + 0.5 * wash) * stretch + 0.45 * edge * shelving, 0.0, 1.0);
+        let whole = clamp(shoal * (0.5 + 0.5 * wash) * stretch + 0.45 * edge * shelving, 0.0, 1.0)
+            * (0.45 + 0.55 * quiet);
         let breaks = lace_and_streaks(in.rest, time, footprint);
         foam = max(foam, foam_cover(whole, breaks.x, breaks.y));
     }
