@@ -675,9 +675,9 @@ pub struct SceneUniforms {
     /// `Renderer::sky`: rgb = the colour straight up, a = intensity; a < 0 = no override, the
     /// environment preset's sky lights the scene.
     pub sky_zenith: [f32; 4],
-    /// rgb = the colour at the horizon; a unused.
+    /// rgb = the colour at the horizon; a = where lightning is in the clouds (`Clouds::flashing`), radians.
     pub sky_horizon: [f32; 4],
-    /// rgb = the colour straight down; a unused.
+    /// rgb = the colour straight down; a = how bright that lightning is, 0 for none.
     pub sky_ground: [f32; 4],
     /// `Renderer::wetness`: x = level, y = puddles, z = 1 / puddle size (m), w = rings a square metre a second
     /// on its water (`Rainfall::ripples`, while `Renderer::rainfall` falls); zeros = dry.

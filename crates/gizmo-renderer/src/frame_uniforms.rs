@@ -515,6 +515,9 @@ pub struct Clouds {
     /// How much of the sun the thickest of them keep off what is under them, 0 (none) to 1 (nearly
     /// all).
     pub shadow: f32,
+    /// Lightning in them this frame: toward where (radians, as [`heading`](Self::heading)) and how
+    /// bright, 0 for none — see [`flashing`](Self::flashing).
+    pub flash: [f32; 2],
 }
 
 impl Clouds {
@@ -526,7 +529,19 @@ impl Clouds {
             heading: 0.0,
             speed: 8.0,
             shadow: 0.75,
+            flash: [0.0; 2],
         }
+    }
+
+    /// The same clouds lit from inside by lightning toward `heading`, `strength` bright (about 1 for a
+    /// near stroke, in the scene's light units). For a frame at a time: a game hands the sky a flash
+    /// that flickers and dies. The sky, the water and what else mirrors the clouds show it; what it
+    /// throws on the scene is a light of the game's own. The clouds are not drawn again for it. The
+    /// desktop's: the forward-only path's flat layer does not flash.
+    #[must_use]
+    pub fn flashing(mut self, heading: f32, strength: f32) -> Self {
+        self.flash = [heading, strength.max(0.0)];
+        self
     }
 
     /// The same clouds keeping `shadow` of the sun off what is under them (0 – 1).
@@ -767,6 +782,8 @@ impl SceneUniforms {
             elapsed_time,
         } = frame;
 
+        let flash = (environment.sky.and_then(|s| s.clouds_over_air()))
+            .map_or([0.0; 2], |(_, clouds)| clouds.flash);
         // A fog in the display encoding is the composite's (`PostProcessUniforms::with_display_fog`): the draws stand in
         // none, an exponential fog of no density.
         let (fog, fog_shape) = match environment.fog {
@@ -834,14 +851,14 @@ impl SceneUniforms {
                 if s.haze >= 0.0 {
                     // (its clouds in the green and blue, which an atmosphere has no use for)
                     let [packed, drift] = s.clouds.map_or([0.0; 2], |c| c.uniform(*elapsed_time));
-                    [-1.0 - s.haze, packed, drift, 0.0]
+                    [-1.0 - s.haze, packed, drift, flash[0]]
                 } else {
                     [s.horizon[0], s.horizon[1], s.horizon[2], 0.0]
                 }
             }),
-            sky_ground: environment
-                .sky
-                .map_or([0.0; 4], |s| [s.ground[0], s.ground[1], s.ground[2], 0.0]),
+            sky_ground: environment.sky.map_or([0.0; 4], |s| {
+                [s.ground[0], s.ground[1], s.ground[2], flash[1]]
+            }),
             wetness: environment.wetness.map_or([0.0; 4], |w| {
                 w.uniform(environment.rainfall.map_or(0.0, |r| r.ripples))
             }),
@@ -1551,5 +1568,22 @@ mod tests {
         }
         let (fog, shape) = above_floor(settings, -5000.0, Some(0.0));
         assert_eq!((fog[3], shape[0]), (0.0, 0.0));
+    }
+
+    /// Lightning is the clouds' alone: a sky without them has none to light.
+    #[test]
+    fn only_clouds_flash() {
+        let told = |sky: Sky| {
+            let mut frame = SceneFrame::default();
+            frame.environment.sky = Some(sky);
+            let u = SceneUniforms::new(&frame);
+            [u.sky_horizon[3], u.sky_ground[3]]
+        };
+        let air = Sky::atmosphere(3.0, [0.02; 3]);
+        let lit = Clouds::new(0.8).flashing(1.5, 0.7);
+        assert_eq!(told(air.with_clouds(lit)), [1.5, 0.7]);
+        assert_eq!(told(air.with_clouds(Clouds::new(0.8))), [0.0; 2]);
+        assert_eq!(told(air), [0.0; 2]);
+        assert_eq!(told(Sky::uniform([0.1; 3]).with_clouds(lit)), [0.0; 2]);
     }
 }

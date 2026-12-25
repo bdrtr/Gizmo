@@ -716,10 +716,11 @@ const CLOUD_MIDDLE: f32 = 1800.0;
 
 // `sky` along `dir` with the cubes' clouds over it, as a surface `roughness` rough sees them. Past the
 // roughness where a surface sees too much sky at once to tell a cloud, `scene_environment` has their
-// share of it already. `moved` and `state` are the scene's `cloud_moved` and `cloud_state`.
+// share of it already. `moved` and `state` are the scene's `cloud_moved` and `cloud_state`; `flash` is
+// lightning in them (`Clouds::flashing`): toward where, and how bright.
 fn clouds_over(
     sky: vec3<f32>, dir: vec3<f32>, roughness: f32, clouds: texture_cube_array<f32>, s: sampler, moved: vec4<f32>,
-    state: vec4<f32>, intensity: f32,
+    state: vec4<f32>, intensity: f32, flash: vec2<f32>,
 ) -> vec3<f32> {
     if (state.w == 0.0 || roughness > 0.6 || dir.y <= 0.0) {
         return sky;
@@ -732,7 +733,16 @@ fn clouds_over(
         let next = textureSampleLevel(clouds, s, dir + vec3<f32>(moved.z, 0.0, moved.w) * lean, 1 - shown, 0.0);
         cloud = mix(cloud, next, state.z);
     }
-    return sky * (1.0 - cloud.a) + cloud.rgb * intensity;
+    var lit = cloud.rgb * intensity;
+    if (flash.y > 0.0) {
+        // From inside: brightest about the stroke, low in the sky, and over all of it a little. The
+        // cloud's own light and shade tell its heaps apart by it too.
+        let stroke = normalize(vec3<f32>(cos(flash.x), 0.22, sin(flash.x)));
+        let near = max(dot(dir, stroke), 0.0);
+        let spread = 0.08 + 0.3 * pow(near, 6.0) + 0.9 * pow(near, 40.0);
+        lit += vec3<f32>(0.62, 0.74, 1.0) * (flash.y * spread * (0.25 * cloud.a + 1.5 * dot(cloud.rgb, vec3<f32>(0.33))));
+    }
+    return sky * (1.0 - cloud.a) + lit;
 }
 
 // How much of the sun the clouds let through to `p`: 1 where none is in its way.

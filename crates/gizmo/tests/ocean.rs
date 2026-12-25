@@ -897,6 +897,37 @@ fn clouds_fill_their_share_of_the_sky_and_the_water_reflects_them() {
     );
 }
 
+/// **Lightning lights the clouds from inside**: the sky is brighter for it, most toward the stroke, and
+/// a sky without clouds is not.
+#[test]
+#[ignore = "requires a GPU adapter"]
+#[cfg_attr(gizmo_forward_only, ignore = "the flat clouds do not flash")]
+fn lightning_lights_the_clouds_it_is_in() {
+    let air = Sky::atmosphere(3.0, [0.02, 0.06, 0.09]).with_intensity(0.1);
+    let clouds = Clouds::new(0.85);
+    // (The camera looks along +X.)
+    let (ahead, back) = (0.0, std::f32::consts::PI);
+    let (Some(dark), Some(near), Some(behind), Some(clear), Some(clear_lit)) = (
+        sky_frame(air.with_clouds(clouds)),
+        sky_frame(air.with_clouds(clouds.flashing(ahead, 1.0))),
+        sky_frame(air.with_clouds(clouds.flashing(back, 1.0))),
+        sky_frame(air),
+        sky_frame(air.with_clouds(Clouds::new(0.0).flashing(ahead, 1.0))),
+    ) else {
+        return;
+    };
+    let mean = |f: &[[u8; 3]]| {
+        let sky = &f[..SIZE as usize * SIZE as usize * 2 / 5];
+        sky.iter().map(|p| f32::from(p[2])).sum::<f32>() / sky.len() as f32
+    };
+    let (dark, near, behind) = (mean(&dark), mean(&near), mean(&behind));
+    assert!(
+        near > behind + 15.0 && behind > dark + 2.0,
+        "the sky is {dark} of 255, {near} with a stroke ahead and {behind} with one behind"
+    );
+    assert_eq!(clear, clear_lit, "there is nothing in a clear sky to light");
+}
+
 /// **Water with a mirror shows the clouds it is under**: they are in its capture, and come from
 /// there (the sky each face reflects for itself is the clear one — worked out per face as well, the
 /// clouds were worked out twice a pixel). Still water under a clouded sky is another picture from

@@ -486,7 +486,8 @@ fn get_procedural_environment(dir: vec3<f32>, roughness: f32) -> vec3<f32> {
         scene.environment_preset_b, scene.environment_blend_t, scene.sun_direction,
     );
 #ifdef CLOUD_CUBES
-    return clouds_over(sky, dir, roughness, t_clouds, s_behind, scene.cloud_moved, scene.cloud_state, scene.sky_zenith.a);
+    return clouds_over(sky, dir, roughness, t_clouds, s_behind, scene.cloud_moved, scene.cloud_state, scene.sky_zenith.a,
+        vec2<f32>(scene.sky_horizon.w, scene.sky_ground.w));
 #else
     return sky;
 #endif

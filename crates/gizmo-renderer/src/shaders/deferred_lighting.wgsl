@@ -76,7 +76,8 @@ fn get_procedural_environment(dir: vec3<f32>, roughness: f32) -> vec3<f32> {
         dir, roughness, scene.sky_zenith, scene.sky_horizon.rgb, scene.sky_ground.rgb, scene.environment_preset,
         scene.environment_preset_b, scene.environment_blend_t, scene.sun_direction,
     );
-    return clouds_over(sky, dir, roughness, t_clouds, s_clouds, scene.cloud_moved, scene.cloud_state, scene.sky_zenith.a);
+    return clouds_over(sky, dir, roughness, t_clouds, s_clouds, scene.cloud_moved, scene.cloud_state, scene.sky_zenith.a,
+        vec2<f32>(scene.sky_horizon.w, scene.sky_ground.w));
 }
 
 // The anisotropic GGX, clear-coat and env-BRDF lobes now live in gizmo::pbr_ext (imported at

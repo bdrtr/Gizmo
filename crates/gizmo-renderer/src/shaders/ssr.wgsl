@@ -52,7 +52,8 @@ fn reflected_environment(R: vec3<f32>, N: vec3<f32>, world_pos: vec3<f32>, rough
         scene.environment_preset_b, scene.environment_blend_t, scene.sun_direction,
     );
 #ifdef CLOUD_CUBES
-    sky = clouds_over(sky, bent, roughness, t_clouds, s_clouds, scene.cloud_moved, scene.cloud_state, scene.sky_zenith.a);
+    sky = clouds_over(sky, bent, roughness, t_clouds, s_clouds, scene.cloud_moved, scene.cloud_state, scene.sky_zenith.a,
+        vec2<f32>(scene.sky_horizon.w, scene.sky_ground.w));
 #endif
     return probe_environment(R, world_pos, roughness, sky);
 }

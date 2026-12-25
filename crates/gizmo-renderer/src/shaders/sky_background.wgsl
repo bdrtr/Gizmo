@@ -59,7 +59,8 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     colour += scene.sun_color.rgb * scene.sun_color.w * disc * 12.0;
 #ifdef CLOUD_CUBES
     // (Over the disc: a cloud before the sun hides it.)
-    colour = clouds_over(colour, dir, 0.0, t_clouds, s_clouds, scene.cloud_moved, scene.cloud_state, scene.sky_zenith.a);
+    colour = clouds_over(colour, dir, 0.0, t_clouds, s_clouds, scene.cloud_moved, scene.cloud_state, scene.sky_zenith.a,
+        vec2<f32>(scene.sky_horizon.w, scene.sky_ground.w));
 #endif
     return vec4<f32>(colour, 1.0);
 }

@@ -856,6 +856,7 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
 #ifdef CLOUD_CUBES
     reflected = clouds_over(
         reflected, R, rough, t_clouds, s_behind, scene.cloud_moved, scene.cloud_state, scene.sky_zenith.a,
+        vec2<f32>(scene.sky_horizon.w, scene.sky_ground.w),
     );
 #endif
     let f = fresnel;

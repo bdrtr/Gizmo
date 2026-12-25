@@ -50,6 +50,11 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Lightning in the clouds** (`Clouds::flashing(heading, strength)`): the clouds lit from inside for a
+  frame, brightest toward the stroke, in the sky and in what mirrors it, without drawing them again. A
+  game hands the sky a flash that flickers and dies; the light it throws on the scene is the game's own
+  `DirectionalLight`. Desktop only: the forward-only path's flat clouds do not flash. Found writing
+  Karayel. Tests: `only_clouds_flash`; on a GPU `lightning_lights_the_clouds_it_is_in`.
 - **A sea's short waves are a wind sea's, by a Fourier transform** (`gizmo_renderer::chop`). Under a
   `Sea`'s own waves the water drew eight trains of sines, which seen low over the water crossed in a
   weave. On the desktop, once a game has called `Renderer::set_water`, the waves from about nine metres
