@@ -79,6 +79,8 @@ pub struct SceneState {
     pub behind_sampler: wgpu::Sampler,
     /// The environment drawn into a cube, which the forward-only path's lit shader reads (`env_cube`).
     pub(crate) env_cube: crate::env_cube::EnvironmentCube,
+    /// The sky's clouds, in that cube's slot on the desktop (`crate::clouds`).
+    pub clouds: crate::clouds::CloudDome,
     /// Reflection probes as the forward-only path's lit shader reads them, on group 0.
     pub(crate) forward_probes: ForwardProbes,
     /// The frame's water and its uniform on group 0 (`crate::water`).
@@ -341,7 +343,7 @@ impl SceneView {
             ],
             (&scene.behind_view, &scene.behind_depth_view),
             &scene.behind_sampler,
-            scene.env_cube.view(),
+            scene.environment_view(),
             &scene.forward_probes,
             &scene.water.buffer,
             (&scene.shadow_texture_view, &scene.shadow_sampler),
@@ -509,7 +511,7 @@ impl SceneState {
                 [uniform, table, indices],
                 view,
                 &self.behind_sampler,
-                self.env_cube.view(),
+                self.environment_view(),
                 &self.forward_probes,
                 &self.water.buffer,
                 (&self.shadow_texture_view, &self.shadow_sampler),
@@ -638,6 +640,27 @@ impl SceneState {
         uniforms: &crate::gpu_types::SceneUniforms,
     ) -> bool {
         self.env_cube.update(device, queue, encoder, uniforms)
+    }
+
+    /// What group 0's environment slot shows: the clouds' cube on the desktop once a sky has had some,
+    /// the environment's cube otherwise.
+    fn environment_view(&self) -> &wgpu::TextureView {
+        self.clouds.view().unwrap_or(self.env_cube.view())
+    }
+
+    /// Draws this frame's share of the sky's clouds ([`clouds`](crate::clouds)), once a frame whichever view
+    /// asks first. The desktop's: the forward-only path does nothing here.
+    pub fn update_clouds(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: &crate::frame_uniforms::SceneFrame,
+    ) {
+        if self.clouds.update(device, queue, encoder, frame) {
+            let behind = (self.behind_view.clone(), self.behind_depth_view.clone());
+            self.set_behind_view(device, Some((&behind.0, &behind.1)));
+        }
     }
 
     /// Lights the scene from `map`, reflects it and draws it behind the scene, on the forward-only path,
@@ -1558,6 +1581,7 @@ pub fn build_scene_pipelines(device: &wgpu::Device, queue: &wgpu::Queue) -> Scen
         behind_depth_view: behind_depth_fallback.clone(),
         behind_depth_fallback,
         env_cube,
+        clouds: crate::clouds::CloudDome::default(),
         forward_probes,
         water,
         wind: None,

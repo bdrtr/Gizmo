@@ -98,7 +98,16 @@ fn global_entries() -> Vec<Entry> {
         fragment_sampler(4, Sampler::Filtering),
         // The environment, mip by roughness (`crate::env_cube`), which the forward-only path's lit
         // shader reads in place of working it out per pixel. On the global group for the same reason.
-        fragment_texture(5, Dim::Cube, FILTERED),
+        // The desktop has the sky's clouds there (`crate::clouds`), two cubes of them.
+        fragment_texture(
+            5,
+            if cfg!(gizmo_forward_only) {
+                Dim::Cube
+            } else {
+                Dim::CubeArray
+            },
+            FILTERED,
+        ),
         // The depth of the frame under the glass (`crate::transmission`): how far behind a surface the
         // opaque world is, which a surface over a volume (water) reads for its depth. One sampled
         // texture more: the desktop's deferred lighting layout held 16 with it before the forward-only

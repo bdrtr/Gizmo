@@ -406,6 +406,7 @@ pub fn draw_ahead_of_views(world: &World, renderer: &mut Renderer, detail: Simul
     // What the last frame drew is what this one's views see into (`ShadowSettings::fit_to_scene`) —
     // the captures below included.
     renderer.scene_extent.begin_frame();
+    renderer.scene.clouds.begin_frame();
     capture_irradiance_volume(world, renderer);
     capture_reflection_probes(world, renderer);
     renderer.planar.begin_frame();

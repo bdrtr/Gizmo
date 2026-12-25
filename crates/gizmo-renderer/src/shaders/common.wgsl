@@ -96,6 +96,13 @@ struct SceneUniforms {
     // `Renderer::set_wind`: xy = the wind's velocity along world X and Z (m/s), z = its gusts, w = the
     // seconds since the last frame. Zeros = still air. Read through `gizmo::surface::wind_sway`.
     wind: vec4<f32>,
+    // The clouds in their cubes (`gizmo_renderer::clouds`), which `clouds_over` and `cloud_shadow` read.
+    // `cloud_moved`: how far the eye has come over them since the cube shown was drawn (xy, metres), and
+    // since the next one was (zw). `cloud_state`: xy = how far they have drifted, in tiles, z = how far
+    // the next cube has taken over, w = 0: no cubes, and `scene_environment` works the clouds out flat;
+    // else one more than the cube shown.
+    cloud_moved: vec4<f32>,
+    cloud_state: vec4<f32>,
 };
 
 // Depth bias in METRES, for every shadow lookup that is a surface's: the cascades' and the local
@@ -651,6 +658,10 @@ fn clouded_sky(
     if (cover <= 0.0 || d.y <= 0.0) {
         return sky;
     }
+    // (`drift` under 0: they are in the cube of clouds, and `clouds_over` lays them on.)
+    if (drift < 0.0 && roughness <= 0.6) {
+        return sky;
+    }
     let heading = floor(packed) * 0.024543693;
     // A surface that sees the sky through a wide cone sees the clouds as their share of it.
     if (roughness > 0.6) {
@@ -671,6 +682,71 @@ fn clouded_sky(
     // Into the haze toward the horizon, where a cloud is seen through all the air there is.
     let near = smoothstep(0.0, 0.22, d.y);
     return mix(sky, mix(sky, colour, 0.35 + 0.65 * near), thick * smoothstep(0.0, 0.07, d.y));
+}
+
+// The clouds of the cube (`gizmo_renderer::clouds`): the height their bases lie at, and the size of the
+// tile they repeat over, metres.
+const CLOUD_BASE: f32 = 1300.0;
+const CLOUD_TILE: f32 = 24000.0;
+
+struct CloudLight {
+    sun: vec3<f32>,
+    sky: vec3<f32>,
+};
+
+// What an atmosphere's clouds are lit by: the sun as the air has left it, and the dome round them. As
+// `atmosphere_sky` has both.
+fn cloud_light(haze: f32, tint: vec3<f32>, sun: vec4<f32>) -> CloudLight {
+    let up = max(normalize(-sun.xyz + vec3<f32>(0.0, 1.0e-5, 0.0)).y, 0.0);
+    let beta_r = vec3<f32>(5.8e-6, 13.5e-6, 33.1e-6);
+    let beta_m = vec3<f32>(2.0e-6) * max(haze - 1.0, 0.0);
+    let mass = air_mass(up);
+    let dusk = smoothstep(-0.12, 0.02, normalize(-sun.xyz + vec3<f32>(0.0, 1.0e-5, 0.0)).y) * sun.w;
+    let sunlight = exp(-(beta_r * 8400.0 + beta_m * 1250.0) * mass - vec3<f32>(0.012, 0.052, 0.006) * mass) * dusk;
+    let gathered = vec3<f32>(1.0) - exp(-(beta_r * 8400.0 + beta_m * 1250.0) * 2.0);
+    let fill = (beta_r / (beta_r + beta_m)) * 0.035 * gathered * (0.35 + 0.65 * up) * dusk;
+    var light: CloudLight;
+    light.sun = sunlight * tint;
+    light.sky = (fill * 9.0 + sunlight * 0.045 + vec3<f32>(0.0012, 0.0016, 0.0030)) * 2.4 * tint;
+    return light;
+}
+
+// The height a cloud is taken to be at when the eye has moved under it, metres.
+const CLOUD_MIDDLE: f32 = 1800.0;
+
+// `sky` along `dir` with the cubes' clouds over it, as a surface `roughness` rough sees them. Past the
+// roughness where a surface sees too much sky at once to tell a cloud, `scene_environment` has their
+// share of it already. `moved` and `state` are the scene's `cloud_moved` and `cloud_state`.
+fn clouds_over(
+    sky: vec3<f32>, dir: vec3<f32>, roughness: f32, clouds: texture_cube_array<f32>, s: sampler, moved: vec4<f32>,
+    state: vec4<f32>, intensity: f32,
+) -> vec3<f32> {
+    if (state.w == 0.0 || roughness > 0.6 || dir.y <= 0.0) {
+        return sky;
+    }
+    // Where the eye was when each cube was drawn, what is seen along `dir` now stood a little aside.
+    let shown = i32(state.w) - 1;
+    let lean = dir.y / CLOUD_MIDDLE;
+    var cloud = textureSampleLevel(clouds, s, dir + vec3<f32>(moved.x, 0.0, moved.y) * lean, shown, 0.0);
+    if (state.z > 0.0) {
+        let next = textureSampleLevel(clouds, s, dir + vec3<f32>(moved.z, 0.0, moved.w) * lean, 1 - shown, 0.0);
+        cloud = mix(cloud, next, state.z);
+    }
+    return sky * (1.0 - cloud.a) + cloud.rgb * intensity;
+}
+
+// How much of the sun the clouds let through to `p`: 1 where none is in its way.
+fn cloud_shadow(
+    p: vec3<f32>, to_sun: vec3<f32>, clouds: texture_cube_array<f32>, s: sampler, state: vec4<f32>,
+) -> f32 {
+    if (state.w == 0.0) {
+        return 1.0;
+    }
+    let rise = max(CLOUD_BASE - p.y, 0.0);
+    let q = fract((p.xz + to_sun.xz * (rise / max(to_sun.y, 0.05))) / CLOUD_TILE - state.xy);
+    let inset = 1.0 - 2.0 / f32(textureDimensions(clouds).x);
+    let at = (q * 2.0 - 1.0) * inset;
+    return textureSampleLevel(clouds, s, vec3<f32>(at.x, -1.0, at.y), i32(state.w) - 1, 0.0).r;
 }
 
 // `Sky::atmosphere` along `dir`: sunlight scattered once by air (Rayleigh) and by haze (Mie) on its

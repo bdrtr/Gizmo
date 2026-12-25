@@ -1,4 +1,5 @@
 use crate::pipeline::load_shader;
+use gizmo_math::{Mat3, Mat4, Vec3};
 
 // ── GPU-side uniform ──────────────────────────────────────────────────────────
 
@@ -10,6 +11,45 @@ struct TaaParamsGpu {
     _pad: f32,
     input: [f32; 2], // the size the scene is drawn at, which the blit writes back into
     _pad2: [f32; 2],
+    sky_to_last: [[f32; 4]; 3], // ndc (x, y, 1) of the sky → where it was: clip (x, y, w)
+}
+
+/// Where the sky is seen from in a frame, for the next one to find it by ([`TaaState::follow_sky`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SkyView {
+    /// The camera's view-projection, without the frame's jitter.
+    pub view_proj: Mat4,
+    /// Where the eye is over the sky's clouds, metres along X and Z
+    /// ([`clouds::eye_over`](crate::clouds::eye_over)); `None` with no clouds.
+    pub over_clouds: Option<[f64; 2]>,
+}
+
+impl SkyView {
+    /// Takes a point of the sky seen at NDC `(x, y, 1)` from here to where `last` saw it, as clip `(x,
+    /// y, w)`. The identity under a projection that sees no sky (an orthographic one: every direction
+    /// is the same one).
+    fn to_last(self, last: Self) -> Mat3 {
+        // A direction in clip space: the view-projection without where the camera is.
+        let directions = |m: Mat4| {
+            Mat3::from_cols(
+                Vec3::new(m.x_axis.x, m.x_axis.y, m.x_axis.w),
+                Vec3::new(m.y_axis.x, m.y_axis.y, m.y_axis.w),
+                Vec3::new(m.z_axis.x, m.z_axis.y, m.z_axis.w),
+            )
+        };
+        let (now, before) = (directions(self.view_proj), directions(last.view_proj));
+        if now.determinant().abs() < 1e-6 || before.determinant().abs() < 1e-6 {
+            return Mat3::IDENTITY;
+        }
+        // A cloud at the height the shaders take them to be at (`clouds_over`) stood aside by as much
+        // as the eye has gone under it.
+        let mut aside = Mat3::IDENTITY;
+        if let (Some(here), Some(there)) = (self.over_clouds, last.over_clouds) {
+            let gone = |i: usize| ((here[i] - there[i]) / f64::from(crate::clouds::MIDDLE)) as f32;
+            aside.y_axis = Vec3::new(gone(0), 1.0, gone(1));
+        }
+        before * aside * now.inverse()
+    }
 }
 
 // ── TaaState ──────────────────────────────────────────────────────────────────
@@ -39,6 +79,9 @@ pub struct TaaState {
     frame_parity: bool,
     /// The frame counter driving the Halton jitter sequence.
     pub frame_index: u32,
+    /// Where the last frame saw the sky from, and what takes this one's there.
+    sky_view: Option<SkyView>,
+    sky_to_last: Mat3,
 
     // Samplers and uniform buffer (never recreated on resize)
     params_buffer: wgpu::Buffer,
@@ -195,6 +238,8 @@ impl TaaState {
             history_b_view,
             frame_parity: false,
             frame_index: 0,
+            sky_view: None,
+            sky_to_last: Mat3::IDENTITY,
             params_buffer,
             linear_sampler,
             nearest_sampler,
@@ -277,6 +322,7 @@ impl TaaState {
         // Reset parity so stale history doesn't ghost after resize
         self.frame_parity = false;
         self.frame_index = 0;
+        self.sky_view = None;
     }
 
     /// Halton sequence jitter: pixel offsets in [−0.5, 0.5] range.
@@ -325,6 +371,15 @@ impl TaaState {
         &self.linear_sampler
     }
 
+    /// Takes where this frame sees the sky from: its history is read from where the last frame saw it.
+    /// Before [`update_params`](Self::update_params), once a frame.
+    pub fn follow_sky(&mut self, view: SkyView) {
+        self.sky_to_last = self
+            .sky_view
+            .map_or(Mat3::IDENTITY, |last| view.to_last(last));
+        self.sky_view = Some(view);
+    }
+
     /// Uploads this frame's jitter (NDC) and whether there is history to keep (`alpha` 1 = none).
     pub fn update_params(&self, queue: &wgpu::Queue, jitter: [f32; 2], alpha: f32) {
         let data = TaaParamsGpu {
@@ -333,6 +388,11 @@ impl TaaState {
             _pad: 0.0,
             input: [self.input.0 as f32, self.input.1 as f32],
             _pad2: [0.0; 2],
+            sky_to_last: [
+                self.sky_to_last.x_axis.extend(0.0).to_array(),
+                self.sky_to_last.y_axis.extend(0.0).to_array(),
+                self.sky_to_last.z_axis.extend(0.0).to_array(),
+            ],
         };
         queue.write_buffer(&self.params_buffer, 0, bytemuck::bytes_of(&data));
     }
@@ -735,5 +795,40 @@ mod tests {
         // Same input → same output; consecutive frames differ (real sampling spread).
         assert_eq!(TaaState::get_jitter(3), TaaState::get_jitter(3));
         assert_ne!(TaaState::get_jitter(0), TaaState::get_jitter(1));
+    }
+
+    /// Where the sky was: turned with the camera, moved with nothing but its clouds, and left where it
+    /// is by a projection in which every line of sight is the same one.
+    #[test]
+    fn the_sky_is_found_where_the_last_frame_saw_it() {
+        let proj = Mat4::perspective_rh(1.0, 1.5, 0.1, 1000.0);
+        let seen_from = |eye: Vec3, toward: Vec3, over_clouds| SkyView {
+            view_proj: proj * Mat4::look_at_rh(eye, eye + toward, Vec3::Y),
+            over_clouds,
+        };
+        let ndc = |view: SkyView, dir: Vec3| {
+            let c = view.view_proj * dir.extend(0.0);
+            Vec3::new(c.x / c.w, c.y / c.w, 1.0)
+        };
+        let dir = Vec3::new(0.2, 0.5, -1.0).normalize();
+        let before = seen_from(Vec3::new(5.0, 2.0, 1.0), Vec3::new(0.1, 0.3, -1.0), None);
+        // Turned, and walked: the walk moves no sky.
+        let now = seen_from(Vec3::new(9.0, 2.0, 4.0), Vec3::new(0.2, 0.35, -1.0), None);
+        let was = now.to_last(before) * ndc(now, dir);
+        assert!((was / was.z - ndc(before, dir)).length() < 1e-4);
+
+        // The eye three metres on under the clouds: one now along `dir` stood three metres further on.
+        let still = |over| seen_from(Vec3::ZERO, Vec3::new(0.1, 0.3, -1.0), Some(over));
+        let (before, now) = (still([10.0, 20.0]), still([13.0, 20.0]));
+        let was = now.to_last(before) * ndc(now, dir);
+        let cloud = dir * (crate::clouds::MIDDLE / dir.y) + Vec3::X * 3.0;
+        assert!((was / was.z - ndc(before, cloud)).length() < 1e-4);
+        assert!(was.x / was.z > ndc(now, dir).x);
+
+        let flat = SkyView {
+            view_proj: Mat4::orthographic_rh(-5.0, 5.0, -5.0, 5.0, 0.1, 100.0),
+            over_clouds: None,
+        };
+        assert_eq!(flat.to_last(flat), Mat3::IDENTITY);
     }
 }

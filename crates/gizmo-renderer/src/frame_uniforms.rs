@@ -72,7 +72,7 @@ use gizmo_math::{Mat4, Vec3};
 /// many lights are actually in view.
 ///
 /// Why not more: the light array lives in the *uniform* block, 64 bytes a light and 4 more for its
-/// shadow's entry, so the hard ceiling is `(65536 - 3328) / 68` = 914 lights, and past a few hundred
+/// shadow's entry, so the hard ceiling is `(65536 - 3360) / 68` = 914 lights, and past a few hundred
 /// the honest move is to put the array in a storage buffer rather than to inch this number toward a
 /// cliff. 256 is a round number well inside the limit that no hand-lit scene is going to reach.
 pub const MAX_LIGHTS: usize = 256;
@@ -469,7 +469,9 @@ pub struct Sky {
 /// sky above, drifting on a wind of their own. Part of the sky: what is seen behind the scene, what
 /// water and every glossy surface reflect, what the dome lights by.
 ///
-/// Drawn, not simulated, and flat: one layer, with no height to it and no shadow on the ground.
+/// On the desktop they are heaps of cloud a kilometre and more tall ([`clouds`](crate::clouds)) that shade
+/// the ground, the water and the lit air under them. The forward-only path draws one flat layer, with
+/// no shadow.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct Clouds {
@@ -477,9 +479,11 @@ pub struct Clouds {
     pub cover: f32,
     /// Where they drift toward, radians about +Y from +X (toward +Z at a quarter turn).
     pub heading: f32,
-    /// How fast, metres a second at the layer's height (2 500 m: ten metres a second crosses the
-    /// zenith in about four minutes).
+    /// How fast, metres a second.
     pub speed: f32,
+    /// How much of the sun the thickest of them keep off what is under them, 0 (none) to 1 (nearly
+    /// all).
+    pub shadow: f32,
 }
 
 impl Clouds {
@@ -490,7 +494,15 @@ impl Clouds {
             cover: cover.clamp(0.0, 1.0),
             heading: 0.0,
             speed: 8.0,
+            shadow: 0.75,
         }
+    }
+
+    /// The same clouds keeping `shadow` of the sun off what is under them (0 – 1).
+    #[must_use]
+    pub fn with_shadow(mut self, shadow: f32) -> Self {
+        self.shadow = shadow.clamp(0.0, 1.0);
+        self
     }
 
     /// The same clouds drifting toward `heading` at `speed` m/s.
@@ -562,6 +574,13 @@ impl Sky {
     pub fn with_clouds(mut self, clouds: Clouds) -> Self {
         self.clouds = Some(clouds);
         self
+    }
+
+    /// An atmosphere's haze and the clouds over it; `None` for any other sky, or a cover of none.
+    pub(crate) fn clouds_over_air(&self) -> Option<(f32, Clouds)> {
+        self.clouds
+            .filter(|c| self.haze >= 0.0 && c.cover > 0.0)
+            .map(|c| (self.haze, c))
     }
 
     /// The same sky, drawn behind the scene or not — see [`background`](Self::background).
@@ -802,6 +821,8 @@ impl SceneUniforms {
                 let [x, z, gusts] = w.uniform();
                 [x, z, gusts, environment.since_last_frame.max(0.0)]
             }),
+            cloud_moved: [0.0; 4],
+            cloud_state: [0.0; 4],
             // Read by nothing today — the post composite owns exposure and `deferred_lighting.wgsl`
             // says as much next to the field it no longer reads. Fed from the camera in both paths
             // regardless, so a shader that starts reading it does not find two different answers.
@@ -1196,7 +1217,7 @@ mod tests {
         // And 4 bytes a light of `light_shadows`.
         assert_eq!(
             std::mem::size_of::<SceneUniforms>(),
-            3328 + MAX_LIGHTS * (LIGHT_BYTES + 4)
+            3360 + MAX_LIGHTS * (LIGHT_BYTES + 4)
         );
         assert_eq!(
             std::mem::offset_of!(SceneUniforms, inv_view_proj),
@@ -1212,7 +1233,7 @@ mod tests {
     ///
     /// `maxUniformBufferBindingSize` is **64 KiB** everywhere WebGPU runs — that is the
     /// guaranteed floor, and the number `MAX_LIGHTS` has always been argued against. The argument
-    /// lived in prose: docs/ENGINE.md works out `(65536 − 3328) / 68 = 914` lights as the hard
+    /// lived in prose: docs/ENGINE.md works out `(65536 − 3360) / 68 = 914` lights as the hard
     /// ceiling. Nothing computed it, so raising `MAX_LIGHTS` past it would have compiled, passed
     /// every test, and then failed at **run time** on the first machine that enforces the floor —
     /// as a bind-group validation error, which is the least informative place to learn about an
@@ -1241,8 +1262,8 @@ mod tests {
         // …and the ceiling the documentation argues from is the one this layout actually has.
         let fixed = block - MAX_LIGHTS * per_light;
         assert_eq!(
-            fixed, 3328,
-            "the block's fixed part (3312 before the wind, 2026-12-24; 3328 with the display fog, 2026-11-28 to 2026-11-30, 560 before the fog override, 592 before the shadow bias, 608 \
+            fixed, 3360,
+            "the block's fixed part (3328 before the clouds' cubes, 2026-12-25; 3312 before the wind, 2026-12-24; 3328 with the display fog, 2026-11-28 to 2026-11-30, 560 before the fog override, 592 before the shadow bias, 608 \
              before the sky, 656 before the local shadow layers, 3216 before the wetness, 3232 before \
              the rain map)"
         );

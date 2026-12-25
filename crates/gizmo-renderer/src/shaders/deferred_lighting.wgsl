@@ -7,7 +7,7 @@
 // fullscreen pass, the procedural environment/IBL and contact shadows. The shadow lookups — the
 // sun's and the local lights' — are common.wgsl's, handed the textures, so the forward shader takes
 // the same ones.
-#import gizmo::common::{SceneUniforms, LightData, dielectric_f0, light_falloff, compute_direct_lighting, compute_sphere_lighting, compute_tube_lighting, compute_rect_lighting, rotate_by_quat, spot_cone, spot_cookie_uv, light_contact_length, gizmo_cluster_index, scene_environment, apply_fog, local_shadow_layer, local_shadow_visibility, light_source_radius, receiver_axes, sun_shadow_visibility, shadow_distance_fade, BAKED_SUN_SHARE, is_baked_surface, ReceiverAxes}
+#import gizmo::common::{SceneUniforms, clouds_over, cloud_shadow, LightData, dielectric_f0, light_falloff, compute_direct_lighting, compute_sphere_lighting, compute_tube_lighting, compute_rect_lighting, rotate_by_quat, spot_cone, spot_cookie_uv, light_contact_length, gizmo_cluster_index, scene_environment, apply_fog, local_shadow_layer, local_shadow_visibility, light_source_radius, receiver_axes, sun_shadow_visibility, shadow_distance_fade, BAKED_SUN_SHARE, is_baked_surface, ReceiverAxes}
 #import gizmo::fog::height_fog
 #import gizmo::surface::{WATER_F0}
 #import gizmo::pbr_ext::{approximate_env_brdf, compute_direct_lighting_anisotropic, subsurface_ambient, anisotropic_reflection, coat_env_attenuation, coat_env_specular, layer_clear_coat, subsurface_light}
@@ -17,6 +17,9 @@
 #import gizmo::reflection_probes::{probe_environment, environment_irradiance}
 
 @group(0) @binding(0) var<uniform> scene: SceneUniforms;
+// The clouds (`gizmo_renderer::clouds`), and the sampler they are read with.
+@group(0) @binding(4) var s_clouds: sampler;
+@group(0) @binding(5) var t_clouds: texture_cube_array<f32>;
 
 
 // Clustered light lists (gizmo-renderer/src/clustered.rs). On the GLOBAL group because the web
@@ -69,10 +72,11 @@ fn select_cascade(view_depth: f32) -> u32 {
 
 // What lights and is reflected by a surface: `scene_environment` along `dir`, as in `shader.wgsl`.
 fn get_procedural_environment(dir: vec3<f32>, roughness: f32) -> vec3<f32> {
-    return scene_environment(
+    let sky = scene_environment(
         dir, roughness, scene.sky_zenith, scene.sky_horizon.rgb, scene.sky_ground.rgb, scene.environment_preset,
         scene.environment_preset_b, scene.environment_blend_t, scene.sun_direction,
     );
+    return clouds_over(sky, dir, roughness, t_clouds, s_clouds, scene.cloud_moved, scene.cloud_state, scene.sky_zenith.a);
 }
 
 // The anisotropic GGX, clear-coat and env-BRDF lobes now live in gizmo::pbr_ext (imported at
@@ -603,6 +607,9 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
     if (scene.sun_direction.w > 0.5 && shadow_visibility > 0.0) {
         shadow_visibility = min(shadow_visibility, contact_shadow(iuv, normalize(-scene.sun_direction.xyz), scene.cluster_depth.z));
     }
+    // The clouds' shadow, over the cascades' and past where they end.
+    let cloud_light = select(1.0, cloud_shadow(world_pos, normalize(-scene.sun_direction.xyz), t_clouds, s_clouds, scene.cloud_state), scene.sun_direction.w > 0.5);
+    shadow_visibility *= cloud_light;
     // `MeshRenderer::receives_shadows == false` (RT5's alpha is negative): no shadow falls here —
     // not the cascades, not contact shadows, and below, not the point-light cube.
     let receives_shadows = dielectric >= 0.0;
@@ -651,7 +658,7 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
                     shadow_fade,
                 );
             }
-            sun_light += subsurface_light(N, V, L, albedo, metallic, subsurface) * scene.sun_color.rgb * scene.sun_color.w * through_visibility;
+            sun_light += subsurface_light(N, V, L, albedo, metallic, subsurface) * scene.sun_color.rgb * scene.sun_color.w * through_visibility * select(1.0, cloud_light, receives_shadows);
         }
 
         total_lighting += sun_light;

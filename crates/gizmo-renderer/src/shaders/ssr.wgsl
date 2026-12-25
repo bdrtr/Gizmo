@@ -1,10 +1,18 @@
 // SSR Raymarching Shader
 // SceneUniforms shared from gizmo::common (composed by load_shader_composed).
 #import gizmo::common::{SceneUniforms, dielectric_f0, scene_environment, is_baked_surface}
+#ifdef CLOUD_CUBES
+#import gizmo::common::{clouds_over}
+#endif
 #import gizmo::pbr_ext::{approximate_env_brdf}
 #import gizmo::reflection_probes::{probe_environment}
 
 @group(0) @binding(0) var<uniform> scene: SceneUniforms;
+#ifdef CLOUD_CUBES
+// The clouds (`gizmo_renderer::clouds`), and the sampler they are read with.
+@group(0) @binding(4) var s_clouds: sampler;
+@group(0) @binding(5) var t_clouds: texture_cube_array<f32>;
+#endif
 
 @group(1) @binding(0) var t_hdr: texture_2d<f32>;
 @group(1) @binding(1) var t_normal_roughness: texture_2d<f32>;
@@ -39,10 +47,13 @@ struct SsrParams {
 // really there. The same expression as `deferred_lighting.wgsl`'s.
 fn reflected_environment(R: vec3<f32>, N: vec3<f32>, world_pos: vec3<f32>, roughness: f32) -> vec3<f32> {
     let bent = normalize(mix(R, N, roughness));
-    let sky = scene_environment(
+    var sky = scene_environment(
         bent, roughness, scene.sky_zenith, scene.sky_horizon.rgb, scene.sky_ground.rgb, scene.environment_preset,
         scene.environment_preset_b, scene.environment_blend_t, scene.sun_direction,
     );
+#ifdef CLOUD_CUBES
+    sky = clouds_over(sky, bent, roughness, t_clouds, s_clouds, scene.cloud_moved, scene.cloud_state, scene.sky_zenith.a);
+#endif
     return probe_environment(R, world_pos, roughness, sky);
 }
 

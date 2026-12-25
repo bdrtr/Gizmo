@@ -15,6 +15,8 @@ struct TaaParams {
     _pad:           f32,
     input:          vec2<f32>,   // the current frame's size — the HDR target the blit writes into
     _pad2:          vec2<f32>,
+    // Where a point of the sky seen at (ndc.xy, 1) was last frame, as (clip.xy, clip.w).
+    sky_to_last:    mat3x3<f32>,
 };
 
 @group(0) @binding(0) var<uniform> params:     TaaParams;
@@ -117,7 +119,16 @@ fn fs_resolve(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32
     // just uncovered the floor, the floor pixel takes the object's motion and reads its history from
     // behind where the object came from — the floor — instead of from its own place, which last frame
     // was the object (a bright band trailing a moving piece).
-    var history_uv = uv; // fallback: no surface here or around (the sky)
+    // With no surface here or around it is the sky, which wrote no velocity: what stands in its
+    // direction moved with the camera's turning, and its clouds with the wind. Read at its own pixel,
+    // as it was until 2026-12-25, a drifting cloud's history fell behind it until the clip below let go
+    // of it all at once, every eighth frame: the sky twitched
+    // (`taa_follows_the_sky_as_the_camera_turns`).
+    var history_uv = uv;
+    let sky_was = params.sky_to_last * vec3<f32>(uv * vec2<f32>(2.0, -2.0) + vec2<f32>(-1.0, 1.0), 1.0);
+    if (sky_was.z > 0.0) {
+        history_uv = sky_was.xy / sky_was.z * vec2<f32>(0.5, -0.5) + 0.5;
+    }
     var nearest = 1e30;
     for (var vy = -1; vy <= 1; vy++) {
         for (var vx = -1; vx <= 1; vx++) {

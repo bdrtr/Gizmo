@@ -3,11 +3,19 @@
 // Only volumetric-specific helpers stay local. The NDC→world unprojection reads the
 // CPU-computed scene.inv_view_proj instead of inverting view_proj per fragment.
 #import gizmo::common::{SceneUniforms, LightData, rotate_by_quat, spot_cone, spot_cookie_uv, local_shadow_layer, local_shadow_in_air, gizmo_cluster_index}
+#ifdef CLOUD_CUBES
+#import gizmo::common::{cloud_shadow}
+#endif
 
 
 // The distance a ray to the sky reports as its surface's (`MarchOut`'s alpha): past anything, within a half float.
 const SKY_DISTANCE: f32 = 10000.0;
 @group(0) @binding(0) var<uniform> scene: SceneUniforms;
+#ifdef CLOUD_CUBES
+// The clouds (`gizmo_renderer::clouds`), and the sampler they are read with.
+@group(0) @binding(4) var s_clouds: sampler;
+@group(0) @binding(5) var t_clouds: texture_cube_array<f32>;
+#endif
 // The clustered light lists (`gizmo_renderer::clustered`), on the global group as the lit passes have them:
 // a point of the air takes the lights of its cluster, not every light of the frame.
 @group(0) @binding(1) var<storage, read> cluster_table: array<vec2<u32>>;
@@ -279,7 +287,11 @@ fn fs_main(in: VertexOutput) -> MarchOut {
         // Not at all when the sun scatters nothing: a cascade lookup a step for no light (a night whose
         // sun is there for a car's paint, not for its air).
         if (scene.sun_direction.w > 0.5 && params.sun_scatter > 0.0) {
-            total_scatter += sun_intensity * sun_phase * sun_reach(current_pos, cam_pos) * step_size;
+            var reach = sun_reach(current_pos, cam_pos);
+#ifdef CLOUD_CUBES
+            reach *= cloud_shadow(current_pos, L_sun, t_clouds, s_clouds, scene.cloud_state);
+#endif
+            total_scatter += sun_intensity * sun_phase * reach * step_size;
         }
         
         // ── 2. Local lights: what of each reaches this point of the air ──

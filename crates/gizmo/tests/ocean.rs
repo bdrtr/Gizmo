@@ -1160,45 +1160,57 @@ fn water_takes_the_sun_s_shadow() {
     );
 }
 
-/// The sharpest edge in a picture of the sky: the largest step between two neighbouring pixels,
-/// 0–255, over what the pixels either side of them step by — a soft field has slopes, and next
-/// to a slope another like it; a cut has flat sky on both sides.
-fn sharpest_edge(frame: &[[u8; 3]]) -> f32 {
+/// The longest straight cut in a picture of the sky, pixels: neighbours in one row or column with a
+/// step across them between the same two pixels, of more than 7 of 255 over what the pixels either
+/// side step by. A cloud's own edge is a step too in a picture this small, but it wanders.
+fn longest_cut(frame: &[[u8; 3]]) -> usize {
     let size = SIZE as usize;
     let light = |x: usize, y: usize| {
         let p = frame[y * size + x];
         (f32::from(p[0]) + f32::from(p[1]) + f32::from(p[2])) / 3.0
     };
-    let mut sharpest = 0.0f32;
-    for y in 2..size - 2 {
-        for x in 2..size - 2 {
-            let across = [
-                light(x - 1, y) - light(x - 2, y),
-                light(x, y) - light(x - 1, y),
-                light(x + 1, y) - light(x, y),
-            ];
-            let down = [
-                light(x, y - 1) - light(x, y - 2),
-                light(x, y) - light(x, y - 1),
-                light(x, y + 1) - light(x, y),
-            ];
-            for d in [across, down] {
-                sharpest = sharpest.max(d[1].abs() - d[0].abs().max(d[2].abs()));
+    let mut longest = 0;
+    for down in [false, true] {
+        let at = |across: usize, along: usize| {
+            if down {
+                light(along, across)
+            } else {
+                light(across, along)
+            }
+        };
+        for x in 2..size - 1 {
+            let mut run = 0;
+            for y in 0..size {
+                let step = |x: usize| (at(x, y) - at(x - 1, y)).abs();
+                run = if step(x) - step(x - 1).max(step(x + 1)) > 7.0 {
+                    run + 1
+                } else {
+                    0
+                };
+                longest = longest.max(run);
             }
         }
     }
-    sharpest
+    longest
 }
 
-/// **Clouds have no edges.** The sky all round, in eight pictures looking up from the horizon
-/// under a high sun (its disc out of them): nowhere a cut — a step from one pixel to the next with
-/// flat sky either side. There was one: a sharp-cornered patch of cloud standing in a soft sky,
-/// where the cells of the clouds' noise round one lattice point did not meet (each cell worked the
-/// point's value out by its own expression, in floats, and a driver gave the point two values).
+/// **The sky has no cuts in it.** All round, in eight pictures looking up from the horizon under a high
+/// sun (its disc out of them): nowhere a straight step from one pixel to the next, as where two faces of
+/// the clouds' cube would not meet, or two blocks of one drawn in different frames. There was one while
+/// clouds were flat: a sharp-cornered patch standing in a soft sky, where the cells of their noise round
+/// one lattice point did not meet.
 #[test]
 #[ignore = "requires a GPU adapter"]
-fn clouds_have_no_edges() {
-    let mut worst = (0.0f32, 0usize);
+fn clouds_have_no_cuts() {
+    // (A cut is found: one down a flat picture, a tenth of its height long.)
+    let size = SIZE as usize;
+    let cut = |i: usize| i % size > 100 && i / size < size / 10;
+    let picture: Vec<[u8; 3]> = (0..size * size)
+        .map(|i| [if cut(i) { 120 } else { 100 }; 3])
+        .collect();
+    assert_eq!(longest_cut(&picture), size - 101);
+
+    let mut worst = (0usize, 0usize);
     for turn in 0..8 {
         let yaw = turn as f32 * std::f32::consts::FRAC_PI_4;
         let frame = draw(move |scene| {
@@ -1225,14 +1237,16 @@ fn clouds_have_no_edges() {
             bytes.extend(frame.iter().flatten());
             let _ = std::fs::write(format!("{dir}/clouds-{turn}.ppm"), bytes);
         }
-        let edge = sharpest_edge(&frame);
+        let edge = longest_cut(&frame);
         if edge > worst.0 {
             worst = (edge, turn);
         }
     }
+    eprintln!("the longest straight step in the sky: {} pixels", worst.0);
     assert!(
-        worst.0 < 7.0,
-        "the sharpest edge in the sky is a step of {} of 255, looking {} eighths of a turn round",
+        // (12 down the round side of a small cloud; a face of the cube is most of the picture long.)
+        worst.0 < 24,
+        "a straight cut {} pixels long in the sky, looking {} eighths of a turn round",
         worst.0,
         worst.1
     );
@@ -1290,5 +1304,159 @@ fn a_steep_sea_s_crests_break() {
     assert!(
         sheltered < 1.0e-3,
         "in a lee {sheltered} of the sea is white"
+    );
+}
+
+/// **Clouds shade the ground.** A white floor four kilometres wide, seen from 900 m up under a high sun,
+/// with the clouds' shadow and without it: some of it is a good deal darker for it, some is not
+/// touched, and there is no more than that to it (no clouds, no shadow).
+#[cfg(not(gizmo_forward_only))] // The forward-only path draws them flat, with no shadow.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn clouds_shade_the_ground() {
+    let floor = |clouds: Clouds| {
+        draw(move |scene| {
+            scene.renderer.sky = Some(Sky::atmosphere(3.0, [0.02; 3]).with_clouds(clouds));
+            scene.renderer.auto_exposure = None;
+            let world = &mut *scene.world;
+            world.spawn_bundle((
+                Transform::new(Vec3::new(0.0, -1.0, 0.0)).with_scale(Vec3::new(2e3, 1.0, 2e3)),
+                GlobalTransform::default(),
+                MeshSource("standard_cube".into()),
+                MaterialDesc::new().with_pbr(Vec4::new(0.5, 0.5, 0.5, 1.0), 1.0, 0.0),
+                MeshRenderer::new(),
+            ));
+            world.spawn_bundle((
+                Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_arc(
+                    Vec3::NEG_Z,
+                    Vec3::new(0.3, -0.9, 0.2).normalize(),
+                )),
+                GlobalTransform::default(),
+                DirectionalLight::new(Vec3::ONE, 2.0, LightRole::Sun),
+            ));
+            camera(world, Vec3::new(0.0, 900.0, 0.0), 0.0, -1.0);
+        })
+    };
+    let clouds = Clouds::new(0.5);
+    let (Some(shaded), Some(open), Some(clear)) = (
+        floor(clouds.with_shadow(1.0)),
+        floor(clouds.with_shadow(0.0)),
+        floor(Clouds::new(0.0).with_shadow(1.0)),
+    ) else {
+        return;
+    };
+    let share = |a: &[[u8; 3]], b: &[[u8; 3]], which: &dyn Fn(f32) -> bool| {
+        let light = |p: &[u8; 3]| p.iter().map(|c| f32::from(*c)).sum::<f32>();
+        let hits = a.iter().zip(b).filter(|(a, b)| which(light(a) / light(b)));
+        hits.count() as f32 / a.len() as f32
+    };
+    let dark = share(&shaded, &open, &|r| r < 0.85); // (After the tone map: 0.78 in the thick of it.)
+    let untouched = share(&shaded, &open, &|r| r > 0.97);
+    eprintln!("of the ground {dark} is shaded, {untouched} is not");
+    assert!(
+        dark > 0.05 && untouched > 0.05,
+        "of the ground {dark} is shaded, {untouched} is not"
+    );
+    let spots = share(&clear, &open, &|r| r < 0.9);
+    assert!(spots < 0.01, "a clear sky shades {spots} of the ground");
+}
+
+/// **The sky stands still far from the origin.** The same sky with the sun's disc in it, seen from the
+/// origin and from far from it: the same picture. The line of sight was worked out from two points of
+/// it centimetres from the camera, and tens of kilometres out, in 32 bits, those are nowhere.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn the_sky_stands_still_far_from_the_origin() {
+    let from = |at: Vec3| {
+        draw(move |scene| {
+            scene.renderer.sky = Some(Sky::atmosphere(3.0, [0.02, 0.06, 0.09]));
+            let world = &mut *scene.world;
+            world.spawn_bundle((
+                Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_arc(
+                    Vec3::NEG_Z,
+                    Vec3::new(-0.9848, -0.1736, 0.0),
+                )),
+                GlobalTransform::default(),
+                DirectionalLight::new(Vec3::new(1.0, 0.8, 0.6), 3.0, LightRole::Sun),
+            ));
+            camera(world, at, 0.13, 0.2);
+        })
+    };
+    let (Some(near), Some(far)) = (
+        from(Vec3::new(0.0, 2.0, 0.0)),
+        from(Vec3::new(9_137.0, 2.0, -7_411.0)),
+    ) else {
+        return;
+    };
+    let worst = near
+        .iter()
+        .zip(&far)
+        .flat_map(|(a, b)| a.iter().zip(b).map(|(a, b)| a.abs_diff(*b)))
+        .max();
+    assert!(
+        worst <= Some(3),
+        "twelve kilometres from the origin the sky is another by {worst:?} of 255"
+    );
+}
+
+/// **TAA follows the sky as the camera turns.** The sun's disc after sixteen frames of turning a
+/// pixel or two a frame, against the camera standing where it ended: as round and as bright. The sky
+/// writes no velocity, and its history was read from its own pixel, where another part of it had been.
+#[cfg(not(gizmo_forward_only))] // The forward-only path has no TAA.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn taa_follows_the_sky_as_the_camera_turns() {
+    let turning = |step: f32| {
+        let mut run = GpuFrames::new(SIZE, SIZE, move |scene, _state: &mut SimpleSceneState| {
+            assert!(scene.renderer.taa.is_some());
+            scene.renderer.auto_exposure = None;
+            scene.renderer.sky =
+                Some(Sky::atmosphere(3.0, [0.02, 0.06, 0.09]).with_clouds(Clouds::new(0.6)));
+            let world = &mut *scene.world;
+            world.spawn_bundle((
+                Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_arc(
+                    Vec3::NEG_Z,
+                    Vec3::new(0.05, -0.99, 0.05).normalize(),
+                )),
+                GlobalTransform::default(),
+                DirectionalLight::new(Vec3::new(1.0, 0.9, 0.8), 3.0, LightRole::Sun),
+            ));
+            camera(world, Vec3::new(0.0, 2.0, 0.0), 0.6, 0.7);
+        })
+        .ok()?;
+        let mut ends = None;
+        for i in 0..32 {
+            let back = Quat::from_rotation_y((i as f32 - 31.0) * step);
+            let mut cameras = run.world.query_mut::<(&mut Transform, &Camera)>();
+            for (mut place, _) in cameras.iter_mut() {
+                let end = *ends.get_or_insert(place.rotation);
+                place.rotation = back * end;
+            }
+            drop(cameras);
+            run.frame(0.0, idle);
+        }
+        Some(run.capture())
+    };
+    let (Some(turned), Some(still)) = (turning(0.0067), turning(0.0)) else {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    };
+    // How far the picture is from the still one, against how much there is in that to miss.
+    let mut off = 0.0;
+    let mut detail = 0.0;
+    for (i, (a, b)) in turned.iter().zip(&still).enumerate() {
+        if i % 4 == 0 && i + 4 < still.len() {
+            off += f64::from(a.abs_diff(*b));
+            detail += f64::from(b.abs_diff(still[i + 4]));
+        }
+    }
+    eprintln!(
+        "turning, the sky is off by {:.3} of its detail",
+        off / detail
+    );
+    assert!(
+        off < 0.35 * detail,
+        "turning, the sky is off by {:.3} of its detail",
+        off / detail
     );
 }

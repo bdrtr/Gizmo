@@ -222,7 +222,12 @@ impl Storage {
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor {
             label: Some("environment cube"),
-            dimension: Some(wgpu::TextureViewDimension::Cube),
+            // (On the desktop it only stands in for the clouds' cubes, `crate::clouds`, in group 0.)
+            dimension: Some(if cfg!(gizmo_forward_only) {
+                wgpu::TextureViewDimension::Cube
+            } else {
+                wgpu::TextureViewDimension::CubeArray
+            }),
             ..Default::default()
         });
         Self {

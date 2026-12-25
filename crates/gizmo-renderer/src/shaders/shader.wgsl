@@ -21,6 +21,9 @@
 #endif
 #endif
 #import gizmo::common::{SceneUniforms, compute_direct_lighting, scene_environment, apply_fog}
+#ifdef CLOUD_CUBES
+#import gizmo::common::{clouds_over, cloud_shadow}
+#endif
 #ifdef COMPACT
 #import gizmo::compact::{CompactInstance, compact_color, compact_model}
 #endif
@@ -134,6 +137,11 @@ var s_behind: sampler;
 // The environment, mip by roughness (`env_cube`).
 @group(0) @binding(5)
 var t_environment: texture_cube<f32>;
+#endif
+#ifdef CLOUD_CUBES
+// The clouds (`gizmo_renderer::clouds`).
+@group(0) @binding(5)
+var t_clouds: texture_cube_array<f32>;
 #endif
 
 // The sun's cascades: the shadow group's on the desktop, group 0's on the forward-only path (a
@@ -473,10 +481,15 @@ fn get_procedural_environment(dir: vec3<f32>, roughness: f32) -> vec3<f32> {
 }
 #else
 fn get_procedural_environment(dir: vec3<f32>, roughness: f32) -> vec3<f32> {
-    return scene_environment(
+    let sky = scene_environment(
         dir, roughness, scene.sky_zenith, scene.sky_horizon.rgb, scene.sky_ground.rgb, scene.environment_preset,
         scene.environment_preset_b, scene.environment_blend_t, scene.sun_direction,
     );
+#ifdef CLOUD_CUBES
+    return clouds_over(sky, dir, roughness, t_clouds, s_behind, scene.cloud_moved, scene.cloud_state, scene.sky_zenith.a);
+#else
+    return sky;
+#endif
 }
 #endif
 
@@ -786,6 +799,15 @@ fn shade(in: VertexOutput) -> vec4<f32> {
         );
     }
 #endif
+#endif
+
+#ifdef CLOUD_CUBES
+    // The clouds' shadow, over the cascades' and past where they end.
+    var cloud_light = 1.0;
+    if (scene.sun_direction.w > 0.5 && in.inst_emissive.w >= 0.0) {
+        cloud_light = cloud_shadow(in.world_position, normalize(-scene.sun_direction.xyz), t_clouds, s_behind, scene.cloud_state);
+        shadow_visibility *= cloud_light;
+    }
 #endif
 
     // An unlit or sky flag only reaches this shader through the wireframe pipeline, which draws every

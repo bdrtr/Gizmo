@@ -119,6 +119,11 @@ pub(crate) fn native_render_defs() -> HashMap<String, ShaderDefValue> {
         ("KEEPS".to_string(), ShaderDefValue::Bool(true)),
         ("LOBES".to_string(), ShaderDefValue::Bool(true)),
     ]);
+    // The clouds' cubes in group 0's environment slot (`crate::clouds`): not on the forward-only path,
+    // some of whose shaders are composed under these defs, and which has one cube in that slot.
+    if !cfg!(gizmo_forward_only) {
+        defs.insert("CLOUD_CUBES".to_string(), ShaderDefValue::Bool(true));
+    }
     // (the forward-only path composes its shadow shaders with these too)
     if super::READS_COMPACT {
         defs.insert("COMPACT".to_string(), ShaderDefValue::Bool(true));

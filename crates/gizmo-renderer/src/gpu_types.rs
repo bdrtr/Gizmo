@@ -698,7 +698,14 @@ pub struct SceneUniforms {
     /// is, w = seconds since the last frame (where a swaying surface was then, for its motion
     /// vector). Zeros: still air. Read through `gizmo::surface::wind_sway`.
     pub wind: [f32; 4],
-    // Total: 3 328 + 68·MAX_LIGHTS bytes (20 736 at MAX_LIGHTS = 256). The 64 KiB uniform floor
+    /// How far the eye has come over the sky's clouds, metres along X and Z, since the cube of them
+    /// shown was drawn (xy) and since the next one was (zw).
+    /// See [`CloudDome::mark`](crate::clouds::CloudDome::mark).
+    pub cloud_moved: [f32; 4],
+    /// xy = how far the clouds have drifted, in tiles; z = how far the next cube has taken over from the
+    /// one shown; w = one more than the cube shown, 0 with none: the shaders work the clouds out.
+    pub cloud_state: [f32; 4],
+    // Total: 3 360 + 68·MAX_LIGHTS bytes (20 768 at MAX_LIGHTS = 256). The 64 KiB uniform floor
     // caps this layout at 914 lights — checked by `frame_uniforms`'s
     // `the_scene_block_fits_the_uniform_binding_floor_…`.
 }
@@ -1302,7 +1309,7 @@ mod tests {
             80,
             "LocalShadowLayerRaw = mat4 + vec4"
         );
-        // The fixed part is 3 328 bytes since `wind`, 2026-12-24 (3 312 before; 3 328 with `display_fog`, 2026-11-28 to 2026-11-30; 560 until `fog` / `fog_shape` and `shadow_bias` were
+        // The fixed part is 3 360 bytes since the clouds' cubes, 2026-12-25 (3 328 before; 3 312 before `wind`; 3 328 with `display_fog`, 2026-11-28 to 2026-11-30; 560 until `fog` / `fog_shape` and `shadow_bias` were
         // appended, 2026-11-02; 608 until the three `sky_*` rows, 2026-11-03; 656 until the local
         // shadow layers, 2026-11-11; 3 216 until `wetness`, 3 232 until the rain map, 2026-11-19); each light slot is 64 bytes of `LightData` and 4 of
         // `light_shadows`. Expressed against MAX_LIGHTS so raising the light ceiling does not
@@ -1310,7 +1317,7 @@ mod tests {
         // layout drifts).
         assert_eq!(
             std::mem::size_of::<SceneUniforms>(),
-            3328 + crate::frame_uniforms::MAX_LIGHTS * 68,
+            3360 + crate::frame_uniforms::MAX_LIGHTS * 68,
             "SceneUniforms total"
         );
     }

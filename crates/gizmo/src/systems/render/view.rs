@@ -105,6 +105,7 @@ fn draw_camera_view_with(
     simple: bool,
 ) {
     let mut laps = Laps::start();
+    let of_a_camera = camera.is_some();
     // Without a G-buffer, nothing that reads one (`Renderer::keep_gbuffer_readers`).
     renderer.keep_gbuffer_readers();
     // The view's first GPU mark: what it times is the gap since the last view, not a part of this one.
@@ -231,8 +232,22 @@ fn draw_camera_view_with(
         elapsed_time,
         simple,
     );
+    // The sky's clouds, for the first of the frame's cameras (not for a probe, which is not where
+    // the sky is seen from).
+    if of_a_camera {
+        renderer
+            .scene
+            .update_clouds(&renderer.device, &renderer.queue, encoder, &setup.frame);
+        renderer.gpu_mark(encoder, "gpu.clouds");
+    }
     upload_scene(renderer, &setup, rain_map.is_some(), cam_pos, elapsed_time);
-    upload_temporal_params(renderer, frame_jitter, cam_pos, unjittered_view_proj);
+    upload_temporal_params(
+        renderer,
+        frame_jitter,
+        cam_pos,
+        unjittered_view_proj,
+        crate::renderer::clouds::eye_over(&setup.frame),
+    );
 
     // CPU batched instancing (replaces the GPU cull): walk the world, frustum-cull, group into
     // instanced batches and upload the instance buffer. Lives in `batching.rs`.
@@ -827,7 +842,11 @@ fn upload_scene(
         );
     }
 
-    let scene_uniform_data = crate::renderer::SceneUniforms::new(&setup.frame);
+    let mut scene_uniform_data = crate::renderer::SceneUniforms::new(&setup.frame);
+    renderer
+        .scene
+        .clouds
+        .mark(&mut scene_uniform_data, &setup.frame);
     // Through the selector, not straight at `global_uniform_buffer`: with `active_view` set, the
     // passes below bind that view's group, so the camera has to land in that view's buffer.
     renderer.queue.write_buffer(
@@ -877,12 +896,18 @@ fn upload_temporal_params(
     frame_jitter: [f32; 2],
     cam_pos: Vec3,
     unjittered_view_proj: Mat4,
+    over_clouds: Option<[f64; 2]>,
 ) {
     // Upload TAA params: this frame's jitter, and whether there is history to keep. Where each
-    // pixel's history is comes from the G-buffer's velocity target.
+    // pixel's history is comes from the G-buffer's velocity target; the sky's, which writes none,
+    // from where the last frame saw it.
     if let Some(ref mut taa) = renderer.taa {
         if taa.enabled {
             let alpha = if taa.frame_index == 0 { 1.0f32 } else { 0.1f32 };
+            taa.follow_sky(crate::renderer::taa::SkyView {
+                view_proj: unjittered_view_proj,
+                over_clouds,
+            });
             taa.update_params(&renderer.queue, frame_jitter, alpha);
         }
     }

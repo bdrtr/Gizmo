@@ -4,6 +4,9 @@
 // pipeline: the waves were frozen at t = 1.0 in a shader nobody was drawing.
 // No shadow group; skeleton/instance from #{SKELETON_GROUP}/#{INSTANCE_GROUP} (3/4 native, 2/3 web).
 #import gizmo::common::{SceneUniforms, apply_fog, scene_environment, D_GGX, V_SmithJointGGX}
+#ifdef CLOUD_CUBES
+#import gizmo::common::{clouds_over, cloud_shadow}
+#endif
 #ifdef SUN_SHADOWS
 #ifndef SUN_SHADOW_PER_VERTEX
 #import gizmo::common::{sun_shadow_visibility, receiver_axes, shadow_distance_fade}
@@ -61,6 +64,12 @@ var t_behind: texture_2d<f32>;
 var s_behind: sampler;
 @group(0) @binding(14)
 var t_behind_depth: texture_depth_2d;
+#ifdef CLOUD_CUBES
+// The clouds (`gizmo_renderer::clouds`): the desktop's. The forward-only path has the environment's
+// cube in this slot, which nothing here reads.
+@group(0) @binding(5)
+var t_clouds: texture_cube_array<f32>;
+#endif
 
 // The sun's cascades (the desktop's shadow group, which the water's layout has always held).
 #ifdef SUN_SHADOWS
@@ -709,6 +718,9 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
     }
 #endif
 #endif
+#ifdef CLOUD_CUBES
+    lit_by_sun *= cloud_shadow(in.world_position, L, t_clouds, s_behind, scene.cloud_state);
+#endif
     let sun = scene.sun_color.xyz * scene.sun_color.w * has_sun * lit_by_sun;
     let sky_up = in.sky_light;
 
@@ -780,7 +792,12 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
     let reflected = mix(clear_sky(R, rough), captured, standing);
     let f = in.reflectance + (1.0 - in.reflectance) * fresnel;
 #else
-    let reflected = sky(R, rough);
+    var reflected = sky(R, rough);
+#ifdef CLOUD_CUBES
+    reflected = clouds_over(
+        reflected, R, rough, t_clouds, s_behind, scene.cloud_moved, scene.cloud_state, scene.sky_zenith.a,
+    );
+#endif
     let f = fresnel;
 #endif
 

@@ -50,6 +50,17 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Clouds with height to them, that shade the world** (`gizmo_renderer::clouds`; `Clouds::with_shadow`,
+  0.75 by default). `Sky::with_clouds` drew one flat layer, worked out at every pixel of the sky and
+  again in the water. On the desktop the same call now gives heaps of cumulus, marched through with
+  light scattered in them: lit tops, dark undersides, bright rims before the sun. They are drawn into a
+  cube — a 128th of it a frame, all from one moment, then faded in over the last — which the sky, the
+  water, reflections and glossy surfaces read, and its unseen downward face holds their shadow, which
+  surfaces, the water and the lit air multiply their sun by. 0.5 ms of GPU a frame at any resolution,
+  about 100 MB while a sky has clouds; the first frame, or a sky that jumps, draws all of it at once.
+  The scene block grew by 32 bytes. The forward-only path keeps the flat layer. Tests:
+  `the_cubes_take_turns`, `a_sky_is_drawn_whole_only_when_it_jumps`; on a GPU
+  `clouds_shade_the_ground`, `clouds_have_no_cuts`.
 - **`PlanarReflection::detail` — a mirror may keep less of the scene's detail** (`with_detail`, 1 by
   default: all of it). A capture drew every leaf the frame did, and a reflection broken up by waves
   shows none of them. A mirror of less detail asks each `DrawDistance` as if everything stood
@@ -615,6 +626,15 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **The sky shook, far from the origin.** Its line of sight was worked out from two points centimetres
+  before the camera, in world coordinates and 32 bits: 900 m out it stood up to two pixels aside, by
+  another amount under each frame of TAA's jitter. Solved from the view-projection's rows without
+  their translation. Test, on a GPU: `the_sky_stands_still_far_from_the_origin`.
+- **TAA did not follow the sky.** It writes no velocity, and its history was read from its own pixel, so
+  the sky smeared as the camera turned and drifting clouds fell behind. The resolve now takes where the
+  last frame saw the sky from (`TaaState::follow_sky`), its clouds' drift included: turning a pixel or
+  two a frame, the sky was off by 1.46 of its own detail, now 0.15. Test, on a GPU:
+  `taa_follows_the_sky_as_the_camera_turns`.
 - **In a lee the surf is as little as the waves.** `Water::with_surf` whitened the water over a
   shoaling bottom to the same depth whatever the sea did there — and a `Lee` is where the sea
   does little. In Karayel (2026-12-25) the cove behind the island, whose waves are a tenth of the
