@@ -34,9 +34,16 @@ struct WaterUniforms {
     wake_bounds: vec4<f32>,
     wakes: array<vec4<f32>, 64>,
     // The sea's lees (`Sea::packed_lees`): four of `(centre.x, centre.z, radius, edge)` — a radius of
-    // 0 is none — and their four swells.
+    // 0 is none — their four swells, and four of `(downwind.x, downwind.z, weather swell, 0)`.
     lees: array<vec4<f32>, 4>,
     lee_swell: vec4<f32>,
+    lee_faces: array<vec4<f32>, 4>,
+    // x = how much of the sea's sharpest crests break (`Water::whitecaps`), y = how steep the open sea
+    // is (its slopes' spread).
+    crests: vec4<f32>,
+    // How sharp each wave pulls the crests, now and 0.9, 2.0 and 3.4 seconds ago (`crest_turns`): two
+    // rows a wave, to be laid on the sine and the cosine of its phase. Zeros for a wave too short to break.
+    crest_turns: array<vec4<f32>, 32>,
     // The waves ships make (`Renderer::set_ship_waves`): how many ships, then fourteen rows a ship
     // (`ShipWaves::rows`) — `(speed, length, strength, points)`, the circle that holds its waves
     // `(x, z, radius)` with how far astern they reach, and its track, `(x, z, metres astern)` a point.
@@ -170,8 +177,15 @@ fn sea_shelter(p: vec2<f32>) -> f32 {
     for (var i = 0u; i < 4u; i += 1u) {
         let lee = water.lees[i];
         if (lee.z > 0.0) {
-            let swell = water.lee_swell[i];
-            share *= swell + (1.0 - swell) * smoothstep(lee.z - lee.w, lee.z, distance(p, lee.xy));
+            // The side the wind comes from is left more of the sea (`Lee::factor`).
+            let face = water.lee_faces[i];
+            let from_centre = p - lee.xy;
+            let d = length(from_centre);
+            let upwind = -dot(from_centre, face.xy) / max(d, 1.0e-3);
+            let weather = smoothstep(-0.1, 0.7, upwind) * smoothstep(0.0, 0.4 * lee.z, d)
+                * step(0.5, dot(face.xy, face.xy));
+            let swell = mix(water.lee_swell[i], face.z, weather);
+            share *= swell + (1.0 - swell) * smoothstep(lee.z - lee.w, lee.z, d);
         }
     }
     return share;
@@ -206,7 +220,12 @@ struct SeaSurface {
     // The share of their height the waves have here (`sea_shelter`): 1 on the open sea, a lee's swell
     // inside it.
     shelter: f32,
+    // How much foam the breaking crests have left here, 0 … 1 (`Water::whitecaps`).
+    broken: f32,
 };
+
+// The foam a crest leaves on the water it has passed: what is left of it at `crest_turns`' ages.
+const CREST_LEFT: vec4<f32> = vec4<f32>(1.0, 0.78, 0.55, 0.36);
 
 fn sea_surface(p: vec2<f32>, t: f32, footprint: f32) -> SeaSurface {
     // The surface's tangents, ∂P/∂x = (fxx, sx, fxz) and ∂P/∂z = (fxz, sz, fzz), of the waves the
@@ -222,6 +241,9 @@ fn sea_surface(p: vec2<f32>, t: f32, footprint: f32) -> SeaSurface {
     var unresolved = 0.0;
     // In a lee the waves are their share as high: their slopes and their sway too.
     let lee = sea_shelter(p);
+    // How sharp the longer waves' crests are pulled together here, now and at the ages foam is left
+    // from, in spreads of this sea's.
+    var fold = vec4<f32>(0.0);
     let n = u32(water.shape.x);
     for (var i = 0u; i < n; i += 1u) {
         let a = water.waves[i * 2u];
@@ -244,6 +266,7 @@ fn sea_surface(p: vec2<f32>, t: f32, footprint: f32) -> SeaSurface {
         jzz -= pull * a.y * a.y;
         jxz -= pull * a.x * a.y;
         unresolved += (1.0 - seen) * slope * slope * 0.5;
+        fold += water.crest_turns[i * 2u] * s + water.crest_turns[i * 2u + 1u] * c;
     }
     // The cross product of the two tangents (`Sea::normal_at_rest`).
     var normal = vec3<f32>(sz * fxz - fzz * sx, fzz * fxx - fxz * fxz, fxz * sx - sz * fxx);
@@ -303,6 +326,20 @@ fn sea_surface(p: vec2<f32>, t: f32, footprint: f32) -> SeaSurface {
     out.unresolved = unresolved;
     out.chop = chop * clamp((gusts - 0.55) * 1.6, 0.0, 1.0) * lee;
     out.shelter = lee;
+    out.broken = 0.0;
+    if (water.crests.x > 0.0) {
+        // The crests that stand out of this sea by so many times its own spread, fewer where the
+        // breeze is slack; none on a sea too flat to break, nor in a lee (its slopes are its own).
+        let bar = 2.5 - 1.1 * water.crests.x - 0.5 * (clamp(gusts, 0.35, 1.35) - 0.85);
+        let sharp = smoothstep(vec4<f32>(bar), vec4<f32>(bar + 1.3), fold) * CREST_LEFT;
+        let most = max(max(sharp.x, sharp.y), max(sharp.z, sharp.w)) * smoothstep(0.05, 0.15, water.crests.y * lee);
+        if (most > 0.0) {
+            // Torn: a crest breaks here and not a stride along it, in tongues drawn out down the wind.
+            let along = vec2<f32>(dot(p, wind) * 0.16, dot(p, vec2<f32>(-wind.y, wind.x)) * 0.5);
+            let torn = 0.6 * value_noise(along + 23.0) + 0.4 * value_noise(along * 2.7 + 5.0);
+            out.broken = most * smoothstep(0.22, 0.72, torn);
+        }
+    }
     return out;
 }
 
@@ -373,12 +410,12 @@ fn foam_cover(cover: f32, lace: f32, streaks: f32) -> f32 {
 // pixel of `footprint` metres resolves them, their mean — and the streaks it is drawn out in (y).
 fn lace_and_streaks(rest: vec2<f32>, time: f32, footprint: f32) -> vec2<f32> {
     let resolved = clamp(1.0 - footprint * 0.35, 0.0, 1.0);
-    let pull = vec2<f32>(value_noise(rest * 0.9 + 5.3), value_noise(rest * 0.9 + 41.7)) - 0.5;
-    let lace = mix(
-        0.45,
-        max(foam_lace(rest * 1.3 + pull * 1.6, time * 0.7), foam_lace(rest * 3.9 + pull * 2.3 + 7.3, time) * 0.7),
-        resolved,
-    );
+    var lace = 0.45;
+    if (resolved > 0.0) {
+        let pull = vec2<f32>(value_noise(rest * 0.9 + 5.3), value_noise(rest * 0.9 + 41.7)) - 0.5;
+        let threads = max(foam_lace(rest * 1.3 + pull * 1.6, time * 0.7), foam_lace(rest * 3.9 + pull * 2.3 + 7.3, time) * 0.7);
+        lace = mix(0.45, threads, resolved);
+    }
     let streaks = foam_noise(rest * 2.3, time * 1.7) * 0.6 + foam_noise(rest * 0.7, time) * 0.4;
     return vec2<f32>(lace, streaks);
 }
@@ -765,7 +802,7 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
     let crest_foam = clamp((threshold - surface.jacobian) / 0.32, 0.0, 1.0) * foams;
     // Whitecaps: where the breeze is laid on, the chop's highest crests break.
     let cap_foam = clamp((surface.chop - (1.25 - 0.6 * water.shape.w)) * 4.0, 0.0, 1.0) * foams
-        * clamp(1.0 - footprint * 0.25, 0.0, 1.0);
+        * clamp(1.0 - footprint * 0.25, 0.0, 1.0) * step(water.crests.x, 0.0);
     // A hand's width of it along the eye's line through the water, thinning outward.
     let contact = clamp(1.0 - depth_here / 0.28, 0.0, 1.0) * foams;
     // (The bottom under this point, for surf: worked out here, where every pixel passes, because it
@@ -795,7 +832,7 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
     // ends under water, at a hull's outline against the deep — the points under neighbouring pixels
     // are metres apart or one of them is nothing, the face they give is no face, and the depth worked
     // out from it was a dotted white line drawn along that edge.
-    let told = 1.0 - smoothstep(0.5, 1.0, fwidth(depth_here) / (0.5 * depth_here + 0.5));
+    let told = 1.0 - smoothstep(0.15, 0.4, fwidth(depth_here) / (0.5 * depth_here + 0.5));
     let shelving = smoothstep(0.35, 0.75, face.y) * told;
     let surfs = surf_reach > 0.0 && bottom < surf_reach && shelving > 0.0 && water.shape.w > 0.001;
     var breakup = 0.5;
@@ -810,6 +847,11 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
         foam = crest_foam * (clamp(breakup * 2.6 - 0.7, 0.0, 1.0) * clamp(fine * 2.4 - 0.5, 0.0, 1.0) * clamp(1.0 - footprint * 0.35, 0.0, 1.0)
             + clamp(footprint * 0.35, 0.0, 1.0) * 0.4);
         foam = max(foam, cap_foam * clamp(fine * 2.0 - 0.3, 0.0, 1.0));
+    }
+    // The crests that broke (`Water::whitecaps`): whole on the crest, lace and threads behind it.
+    if (surface.broken > 0.0) {
+        let breaks = lace_and_streaks(in.rest, time, footprint);
+        foam = max(foam, foam_cover(surface.broken, breaks.x, breaks.y));
     }
     foam = max(foam, contact * contact * clamp(breakup * 2.2 - 0.3, 0.0, 1.0));
     foam = max(foam, bow_foam * clamp(breakup * 2.4 - 0.25, 0.0, 1.0));

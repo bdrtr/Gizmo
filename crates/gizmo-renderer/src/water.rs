@@ -57,6 +57,11 @@ pub struct Water {
     /// this depth, in bands that wash in. `0` (the default) leaves a shore the hand's width of foam
     /// anything standing in the water has. A blended surface's only, as what is under it is.
     pub surf: f32,
+    /// How much of the sea breaks: `0` (none, the default) to `1`. The sharpest crests of its
+    /// longer waves whiten, and the foam stays on the water they leave behind, thinning into lace
+    /// over some four seconds. Only a sea steep enough breaks at all, and in a [`Lee`](gizmo_math::Lee)
+    /// it does not. Replaces the flecks [`foam`](Self::foam) puts on the chop.
+    pub whitecaps: f32,
 }
 
 /// The most [`WakePoint`]s the water draws ([`Renderer::set_wake`](crate::Renderer::set_wake)).
@@ -411,6 +416,7 @@ impl Water {
             ripples: 1.0,
             refraction: 1.0,
             surf: 0.0,
+            whitecaps: 0.0,
         }
     }
 
@@ -440,6 +446,13 @@ impl Water {
     #[must_use]
     pub fn with_foam(mut self, foam: f32) -> Self {
         self.foam = foam.clamp(0.0, 1.0);
+        self
+    }
+
+    /// The same water, `amount` of its sharpest crests breaking ([`whitecaps`](Self::whitecaps)).
+    #[must_use]
+    pub fn with_whitecaps(mut self, amount: f32) -> Self {
+        self.whitecaps = amount.clamp(0.0, 1.0);
         self
     }
 
@@ -487,10 +500,56 @@ impl Water {
             wake_bounds: [0.0; 4],
             wakes: [[0.0; 4]; MAX_WAKE_POINTS],
             lees: self.sea.packed_lees(),
+            crests: [
+                self.whitecaps.clamp(0.0, 1.0),
+                slope_spread(&self.sea),
+                0.0,
+                0.0,
+            ],
+            crest_turns: crest_turns(&self.sea),
             ship_count: [0.0; 4],
             ships: [[0.0; 4]; MAX_SHIPS * SHIP_ROWS],
         }
     }
+}
+
+/// How long ago a crest stood where its foam now lies, seconds: what the shader's `CREST_LEFT` is
+/// left of it at.
+const CREST_AGES: [f32; 4] = [0.0, 0.9, 2.0, 3.4];
+
+/// The spread (standard deviation) of the open sea's slopes.
+fn slope_spread(sea: &Sea) -> f32 {
+    sea.waves()
+        .iter()
+        .map(|w| (w.k() * w.amplitude).powi(2) * 0.5)
+        .sum::<f32>()
+        .sqrt()
+}
+
+/// How sharp each wave pulls the crests together, now and [`CREST_AGES`] ago, in spreads of the
+/// whole sea's: two rows a wave, what `sin θ` and `cos θ` of its phase now are multiplied by —
+/// `sin(θ + ω·age)` taken apart, so that the shader, which has both, works out no more sines. Waves under a dozen metres count for less and
+/// under four for nothing: their crests are not the ones that break, they would be specks.
+fn crest_turns(sea: &Sea) -> [[f32; 4]; gizmo_math::sea::MAX_WAVES * 2] {
+    let packed = sea.packed();
+    let share = |i: usize| {
+        let t = ((sea.waves()[i].length - 4.0) / 8.0).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t) * packed[i * 2 + 1][2]
+    };
+    let spread = (0..sea.len())
+        .map(|i| share(i).powi(2) * 0.5)
+        .sum::<f32>()
+        .sqrt()
+        .max(1.0e-4);
+    let mut out = [[0.0; 4]; gizmo_math::sea::MAX_WAVES * 2];
+    for i in 0..sea.len() {
+        for (k, age) in CREST_AGES.into_iter().enumerate() {
+            let (s, c) = (packed[i * 2 + 1][1] * age).sin_cos();
+            out[i * 2][k] = share(i) / spread * c;
+            out[i * 2 + 1][k] = share(i) / spread * s;
+        }
+    }
+    out
 }
 
 /// [`Water`] as the shader's uniform. Rows of four floats throughout, so the layout is the same
@@ -514,8 +573,13 @@ pub(crate) struct WaterUniform {
     wake_bounds: [f32; 4],
     /// The wake's patches: `x`, `z`, radius, strength.
     wakes: [[f32; 4]; MAX_WAKE_POINTS],
-    /// The sea's lees and, in the last row, their swells ([`Sea::packed_lees`]).
-    lees: [[f32; 4]; gizmo_math::sea::MAX_LEES + 1],
+    /// The sea's lees, a row of their swells, and their weather sides ([`Sea::packed_lees`]).
+    lees: [[f32; 4]; gizmo_math::sea::MAX_LEES * 2 + 1],
+    /// How much of the sea's sharpest crests break ([`Water::whitecaps`]), the sea's slopes'
+    /// spread; the rest unused.
+    crests: [f32; 4],
+    /// [`crest_turns`].
+    crest_turns: [[f32; 4]; gizmo_math::sea::MAX_WAVES * 2],
     /// How many ships make waves.
     ship_count: [f32; 4],
     /// Their waves ([`ShipWaves::rows`]).
@@ -835,7 +899,7 @@ mod tests {
         use gizmo_math::{Lee, Vec2};
         let plain = Water::new(Sea::from_wind(0.3, 8.0, 0.0));
         assert_eq!(plain.uniform().absorb[3], 0.0);
-        assert_eq!(plain.uniform().lees, [[0.0; 4]; 5]);
+        assert_eq!(plain.uniform().lees, [[0.0; 4]; 9]);
         let lee = Lee::new(Vec2::new(5.0, -7.0), 90.0)
             .with_edge(30.0)
             .with_swell(0.25);
@@ -990,13 +1054,38 @@ mod tests {
         assert!(doubled.height(Vec2::ZERO) > 0.0);
     }
 
+    /// **A crest's foam is where the crest was.** What the turns give on a phase's sine and cosine
+    /// is the wave's pull at each age before it, in the sea's spreads; a wave too short to break
+    /// has none.
+    #[test]
+    fn crest_turns_look_back_along_the_waves() {
+        let sea = Sea::from_wind(0.3, 12.0, 0.0);
+        let (packed, turns) = (sea.packed(), crest_turns(&sea));
+        let long = sea.waves()[0].length;
+        assert!(long > 12.0, "the longest wave is {long} m");
+        let whole = turns[0][0];
+        assert!(whole > 0.0 && turns[1][0] == 0.0);
+        for (k, age) in CREST_AGES.into_iter().enumerate() {
+            let now = 0.7f32;
+            let looked = turns[0][k] * now.sin() + turns[1][k] * now.cos();
+            let then = whole * (now + packed[1][1] * age).sin();
+            assert!(
+                (looked - then).abs() < 1.0e-5,
+                "{age} s ago: {looked} for {then}"
+            );
+        }
+        let short = Sea::still(0.0).with_wave(gizmo_math::Wave::new(0.0, 3.0, 0.1));
+        assert_eq!(crest_turns(&short)[0], [0.0; 4]);
+        assert!(slope_spread(&Sea::still(0.0)) == 0.0 && slope_spread(&sea) > 0.05);
+    }
+
     /// The uniform is rows of four floats — the size `water.wgsl` declares — and says
     /// what the water is: its waves as the sea packs them, its level, its colours.
     #[test]
     fn the_water_uniform_is_what_the_shader_declares() {
         assert_eq!(
             std::mem::size_of::<WaterUniform>(),
-            (32 + 5 + 1 + 64 + 5 + 1 + MAX_SHIPS * SHIP_ROWS) * 16
+            (32 + 5 + 1 + 64 + 9 + 1 + 32 + 1 + MAX_SHIPS * SHIP_ROWS) * 16
         );
         let sea = Sea::from_wind(0.3, 9.0, 1.5);
         let water = Water::new(sea).with_clarity(6.0).with_foam(0.25);

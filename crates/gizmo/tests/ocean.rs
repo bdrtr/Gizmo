@@ -1237,3 +1237,58 @@ fn clouds_have_no_edges() {
         worst.1
     );
 }
+
+/// A steep sea seen from above, `whitecaps` of its crests breaking: the share of the frame's pixels
+/// that are foam (far brighter than any water under this even sky), 0–1.
+fn broken_crests(sea: Sea, whitecaps: f32) -> Option<f32> {
+    let frame = draw(move |scene| {
+        scene.renderer.sky = Some(Sky::uniform([0.7, 0.7, 0.7]));
+        scene.renderer.set_water(
+            Water::new(sea)
+                .with_foam(0.0)
+                .with_ripples(0.0)
+                .with_whitecaps(whitecaps),
+        );
+        let world = &mut *scene.world;
+        water_surface(world, 1.0, 128, 1.0);
+        camera(world, Vec3::new(0.0, 70.0, 0.0), 0.0, -1.5607);
+    })?;
+    let white = count(&frame, |p| p.iter().all(|c| *c > 110));
+    Some(white as f32 / frame.len() as f32)
+}
+
+/// **The sharpest crests of a steep sea break, and only they.** With whitecaps a gale's sea is
+/// white in places, a small part of it; with none, on a sea too flat to break, and in a lee, it is not.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_steep_sea_s_crests_break() {
+    let gale = Sea::from_wind(0.4, 14.0, 0.0);
+    let lee = Lee::new(Vec2::ZERO, 400.0).with_edge(10.0).with_swell(0.1);
+    let (Some(none), Some(broken), Some(light), Some(sheltered)) = (
+        broken_crests(gale, 0.0),
+        broken_crests(gale, 1.0),
+        broken_crests(Sea::from_wind(0.4, 2.0, 0.0), 1.0),
+        broken_crests(gale.with_lee(lee), 1.0),
+    ) else {
+        return;
+    };
+    println!(
+        "foam: {none} with none, {broken} in a gale, {light} in a light air, {sheltered} in a lee"
+    );
+    assert!(
+        none < 1.0e-3,
+        "with no whitecaps {none} of the sea is white"
+    );
+    assert!(
+        (0.003..0.35).contains(&broken),
+        "in a gale {broken} of the sea is white"
+    );
+    assert!(
+        light < 1.0e-3,
+        "a sea too flat to break is white over {light}"
+    );
+    assert!(
+        sheltered < 1.0e-3,
+        "in a lee {sheltered} of the sea is white"
+    );
+}

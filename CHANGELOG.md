@@ -50,6 +50,21 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`Water::whitecaps` — the sea's sharpest crests break** (`with_whitecaps`, off by default). The
+  foam a sea put on itself was a fleck on the chop, cut out by a hard threshold: Karayel's open
+  sea had white spoons on it and no breaking wave. Now the crests that stand out of the sea by
+  so many times its own spread whiten, torn along their length, and the foam stays on the water
+  they leave, thinning into lace over some four seconds (the crest is looked for where it was 0.9,
+  2.0 and 3.4 s ago; `crest_turns` works the turning out once a wave, on the CPU). A sea too flat
+  to break has none, nor has a lee. Costs Karayel's open sea 0.5 ms of GPU at 1080p, and nothing
+  measurable where little sea is in view. Tests: `crest_turns_look_back_along_the_waves`; on a GPU
+  `a_steep_sea_s_crests_break`.
+- **`Lee::with_weather_side` — an island shelters the water behind it, not the water before it.**
+  A `Lee` was round: the cliffs an island turned to the wind stood in water as still as the cove
+  behind it. Given where the wind blows to and what is left of the sea upwind, the share passes
+  from one side to the other round the flanks. A lee without one is as it was. `Lee` has two new
+  public fields, and `Sea::packed_lees` four more rows. Test:
+  `a_lee_with_a_weather_side_leaves_the_sea_on_it`.
 - **`ShipWaves` — the waves a hull under way makes** (`Renderer::set_ship_waves`). The water had
   a ship's white water (`WakePoint`) and none of her waves: in Karayel the sea ran through a hull
   making six metres a second as if she were not there. Now, for up to four ships: the wave the

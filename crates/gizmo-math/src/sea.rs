@@ -105,6 +105,13 @@ pub struct Lee {
     pub edge: f32,
     /// What is left of the waves at its heart, `0` (glass) to `1` (no shelter at all).
     pub swell: f32,
+    /// Where the wind blows **to** over it, a unit vector in the XZ plane; zero for a lee that
+    /// shelters every way alike ([`with_weather_side`](Self::with_weather_side)).
+    #[serde(default)]
+    pub downwind: Vec2,
+    /// What is left of the waves on the side the wind comes from, when there is one.
+    #[serde(default)]
+    pub weather_swell: f32,
 }
 
 impl Lee {
@@ -118,6 +125,8 @@ impl Lee {
             radius,
             edge: radius * 0.4,
             swell: 0.125,
+            downwind: Vec2::ZERO,
+            weather_swell: 0.0,
         }
     }
 
@@ -135,17 +144,41 @@ impl Lee {
         self
     }
 
+    /// The same lee with a weather side: an island shelters the water behind it and not the water
+    /// before it, where the wind drives the sea on the rocks. `downwind` is where the wind blows
+    /// to; upwind of the centre `swell` of the sea's height is left, downwind still
+    /// [`swell`](Self::swell), and round the flanks the one passes into the other.
+    #[must_use]
+    pub fn with_weather_side(mut self, downwind: Vec2, swell: f32) -> Self {
+        self.downwind = downwind.normalize_or_zero();
+        self.weather_swell = swell.clamp(0.0, 1.0);
+        self
+    }
+
     /// How much of the open sea's waves stand over the point `(x, z)`: [`swell`](Self::swell) in
-    /// the heart, 1 from the radius out.
+    /// the heart (more on its weather side, if it has one), 1 from the radius out.
     #[must_use]
     pub fn factor(&self, x: f32, z: f32) -> f32 {
         if self.radius <= 0.0 {
             return 1.0;
         }
-        let d = (Vec2::new(x, z) - self.centre).length();
+        let smooth = |t: f32| {
+            let t = t.clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        };
+        let from = Vec2::new(x, z) - self.centre;
+        let d = from.length();
+        // (From the centre, which has no side, out to four tenths of the radius it comes in.)
+        let upwind = -from.dot(self.downwind) / d.max(1.0e-3);
+        let weather = smooth((upwind + 0.1) / 0.8) * smooth(d / (0.4 * self.radius));
+        let faces = if self.downwind == Vec2::ZERO {
+            0.0
+        } else {
+            weather
+        };
+        let swell = self.swell + (self.weather_swell - self.swell) * faces;
         let edge = self.edge.max(1.0e-3);
-        let t = ((d - (self.radius - edge)) / edge).clamp(0.0, 1.0);
-        self.swell + (1.0 - self.swell) * t * t * (3.0 - 2.0 * t)
+        swell + (1.0 - swell) * smooth((d - (self.radius - edge)) / edge)
     }
 }
 
@@ -203,14 +236,16 @@ impl Sea {
     }
 
     /// The lees for a shader: a row each of `(centre.x, centre.z, radius, edge)` — the unused ones
-    /// zeros, which shelter nothing — and a last row of their four swells.
+    /// zeros, which shelter nothing — then a row of their four swells, then a row each of
+    /// `(downwind.x, downwind.z, weather swell, 0)`.
     #[must_use]
-    pub fn packed_lees(&self) -> [[f32; 4]; MAX_LEES + 1] {
-        let mut out = [[0.0; 4]; MAX_LEES + 1];
+    pub fn packed_lees(&self) -> [[f32; 4]; MAX_LEES * 2 + 1] {
+        let mut out = [[0.0; 4]; MAX_LEES * 2 + 1];
         for (i, l) in self.lees.iter().enumerate() {
             if l.radius > 0.0 {
                 out[i] = [l.centre.x, l.centre.y, l.radius, l.edge.max(1.0e-3)];
                 out[MAX_LEES][i] = l.swell;
+                out[MAX_LEES + 1 + i] = [l.downwind.x, l.downwind.y, l.weather_swell, 0.0];
             }
         }
         out
@@ -506,6 +541,40 @@ mod tests {
             s.with_lee(Lee::new(Vec2::splat(i as f32 * 1000.0), 10.0))
         });
         assert_eq!(crowded.lees().count(), MAX_LEES);
+    }
+
+    /// **An island shelters the water behind it, not the water before it.** With a weather side the
+    /// share left is the lee's own downwind and the weather side's upwind, passes from one to the
+    /// other round the flank without a step, and is still the open sea past the radius.
+    #[test]
+    fn a_lee_with_a_weather_side_leaves_the_sea_on_it() {
+        let wind = Vec2::new(0.6, 0.8);
+        let round = Lee::new(Vec2::new(10.0, 20.0), 300.0)
+            .with_edge(100.0)
+            .with_swell(0.1);
+        let lee = round.with_weather_side(wind * 7.0, 0.6);
+        let at = |l: &Lee, way: Vec2, d: f32| l.factor(10.0 + way.x * d, 20.0 + way.y * d);
+        assert!((at(&lee, wind, 180.0) - 0.1).abs() < 1.0e-6);
+        assert!((at(&lee, -wind, 180.0) - 0.6).abs() < 1.0e-6);
+        assert!((at(&round, -wind, 180.0) - 0.1).abs() < 1.0e-6);
+        assert_eq!(at(&lee, -wind, 300.0), 1.0);
+        let mut last = at(&lee, wind, 180.0);
+        for step in 1..=180 {
+            let a = (step as f32).to_radians();
+            let way = Vec2::new(
+                wind.x * a.cos() - wind.y * a.sin(),
+                wind.x * a.sin() + wind.y * a.cos(),
+            );
+            let f = at(&lee, way, 180.0);
+            assert!(
+                f >= last - 1.0e-6 && f - last < 0.02,
+                "a step at {step}°: {last} to {f}"
+            );
+            last = f;
+        }
+        let packed = Sea::still(0.0).with_lee(lee).packed_lees();
+        assert!((packed[MAX_LEES + 1][0] - 0.6).abs() < 1.0e-6);
+        assert_eq!(packed[MAX_LEES + 1][2], 0.6);
     }
 
     /// **What floats reads the surface that is drawn.** The drawn surface is a flat grid moved by
