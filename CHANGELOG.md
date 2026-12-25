@@ -50,6 +50,26 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`ShipWaves` — the waves a hull under way makes** (`Renderer::set_ship_waves`). The water had
+  a ship's white water (`WakePoint`) and none of her waves: in Karayel the sea ran through a hull
+  making six metres a second as if she were not there. Now, for up to four ships: the wave the
+  bow piles up and throws off to either side, the same from the stern, and behind them the
+  pattern that stands in a wake — crests swept back along the two arms of a wedge 19.5° either
+  side of the track, crests across the track between them a ship's speed apart (`2π·v²/g`), as
+  high as the square of her speed (half a metre at 6 m/s), dying away astern. They are waves: the
+  grid's vertices rise and fall with them, the surface is lit by their slopes, and the bow's
+  wave breaks white at speed.
+  The pattern lies along a **track** — where the bow has been, which the game keeps — so the
+  wake of a ship that has turned bends as she did and does not swing round with her.
+  `ShipWaves::height` is the same reckoning on the CPU: what is put there is at the drawn
+  surface. Costs Karayel's water pass 0.25 ms of 2.85 (the slope is taken from the height under
+  neighbouring pixels: worked out by itself it was seven reckonings a pixel and 0.5 ms).
+  Tests: `a_hull_s_waves_lie_astern_inside_their_wedge`,
+  `a_hull_s_waves_follow_the_way_she_came`,
+  `ships_waves_are_packed_with_the_circles_that_hold_them`; on a GPU
+  (`crates/gizmo/tests/ocean.rs`) `a_ship_s_waves_are_drawn_where_they_are_reckoned` — sixty-four
+  markers 3 cm over and under `ShipWaves::height`, on waves from −0.2 to 0.4 m along a bent
+  track, sort as the reckoning says; on water with no ship they do not.
 - **`DrawDistance` — a whole model's level of detail.** `LodGroup` chooses between meshes of one
   entity; a model of many (a glTF island: its ground, its trees, its harbour, its lamps) had
   nothing, and Karayel chose by hand which island got the detailed model and which the plain

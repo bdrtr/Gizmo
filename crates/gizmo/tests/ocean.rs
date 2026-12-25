@@ -13,7 +13,7 @@ use gizmo::core::input::Input;
 use gizmo::math::{Lee, Sea, Wave};
 use gizmo::prelude::*;
 use gizmo::renderer::components::{LightRole, MeshData, PlanarReflection};
-use gizmo::renderer::water::{ocean_grid, WakePoint, Water};
+use gizmo::renderer::water::{ocean_grid, ShipWaves, WakePoint, Water};
 use gizmo::renderer::{Clouds, Sky};
 use gizmo::simple::{GpuFrames, SimpleSceneState};
 
@@ -139,6 +139,82 @@ fn markers_over(drawn: Sea, placed_by: Sea) -> Option<(usize, usize)> {
     let red = count(&frame, |[r, g, b]| r > 180 && g < 70 && b < 70);
     let green = count(&frame, |[r, g, b]| g > 180 && r < 70 && b < 70);
     Some((red, green))
+}
+
+/// Seen from straight above, still water with `drawn`'s waves on it: red markers whose undersides
+/// are 3 cm over where `placed_by` says the surface is, green ones whose tops are 3 cm under it.
+/// Returns how many pixels of each show.
+fn markers_by_a_ship(drawn: Option<ShipWaves>, placed_by: ShipWaves) -> Option<(usize, usize)> {
+    let frame = draw(move |scene| {
+        scene
+            .renderer
+            .set_water(Water::new(Sea::still(0.0)).with_foam(0.0));
+        scene.renderer.set_ship_waves(drawn.as_slice());
+        let world = &mut *scene.world;
+        water_surface(world, 0.125, 96, 1.0);
+        for i in 0..8 {
+            for j in 0..8 {
+                let (x, z) = (i as f32 * 2.4 - 8.4, j as f32 * 2.4 - 8.4);
+                let h = placed_by.height(Vec2::new(x, z));
+                let (centre, colour) = if (i + j) % 2 == 0 {
+                    (h + 0.03 + 0.15, Vec4::new(1.0, 0.0, 0.0, 1.0))
+                } else {
+                    (h - 0.03 - 0.15, Vec4::new(0.0, 1.0, 0.0, 1.0))
+                };
+                marker(world, Vec3::new(x, centre, z), 0.15, colour);
+            }
+        }
+        camera(world, Vec3::new(0.0, 26.0, 0.0), 0.0, -1.5607);
+    })?;
+    let red = count(&frame, |[r, g, b]| r > 180 && g < 70 && b < 70);
+    let green = count(&frame, |[r, g, b]| g > 180 && r < 70 && b < 70);
+    Some((red, green))
+}
+
+/// **A ship's waves are drawn where they are reckoned.** A hull making five metres a second, her
+/// bow at the edge of the picture and her wake across it, her waves a third again their height (0.43 m):
+/// thirty-two markers just over `ShipWaves::height` all show and thirty-two just under it are all
+/// covered, to three centimetres. On water with no ship the same markers do not sort so: those
+/// placed under a crest stand clear of the still water.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_ship_s_waves_are_drawn_where_they_are_reckoned() {
+    // The bow at x = 7 heading +X, having turned a little on her way: the track bends in the picture.
+    let track = vec![
+        Vec2::new(7.0, 0.0),
+        Vec2::new(-1.0, 0.0),
+        Vec2::new(-9.0, 1.5),
+        Vec2::new(-30.0, 8.0),
+        Vec2::new(-60.0, 20.0),
+    ];
+    let ship = ShipWaves::new(track, 5.0, 12.0).with_strength(1.3);
+    let heights: Vec<f32> = (0..64)
+        .map(|k| {
+            ship.height(Vec2::new(
+                (k / 8) as f32 * 2.4 - 8.4,
+                (k % 8) as f32 * 2.4 - 8.4,
+            ))
+        })
+        .collect();
+    let (low, high) = heights
+        .iter()
+        .fold((f32::MAX, f32::MIN), |(l, h), v| (l.min(*v), h.max(*v)));
+    assert!(
+        high > 0.15 && low < -0.15,
+        "the markers stand on waves from {low} to {high} m: not much of a test"
+    );
+    let Some((red, green)) = markers_by_a_ship(Some(ship.clone()), ship.clone()) else {
+        return;
+    };
+    assert!(red > 32 * 4, "the markers over the surface: {red} pixels");
+    assert_eq!(green, 0, "a marker under the surface shows through it");
+    let Some((_, green)) = markers_by_a_ship(None, ship) else {
+        return;
+    };
+    assert!(
+        green > 12,
+        "with no ship the markers under her crests should stand clear of the water: {green} pixels"
+    );
 }
 
 /// **What is put at the sea's height is at the surface that is drawn.** Thirty-two markers just

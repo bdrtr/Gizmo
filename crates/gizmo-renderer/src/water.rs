@@ -104,6 +104,238 @@ impl WakePoint {
     }
 }
 
+/// The most ships whose waves the water draws ([`Renderer::set_ship_waves`](crate::Renderer::set_ship_waves)).
+pub const MAX_SHIPS: usize = 4;
+
+/// The most points of a ship's track the water follows ([`ShipWaves::track`]).
+pub const MAX_TRACK_POINTS: usize = 12;
+
+/// Rows of the uniform a ship takes: what it is, the circle that holds its waves, its track.
+const SHIP_ROWS: usize = 2 + MAX_TRACK_POINTS;
+
+/// The waves a hull under way makes in the water it moves through: the wave its bow piles up and
+/// throws off to either side, the same again from its stern, and behind them the pattern that
+/// stands in a ship's wake — crests swept back along the two arms of a wedge (19.5° either side of
+/// the track, whatever the speed: Kelvin's), and crests across the track between them, a ship's
+/// speed apart (`2π·v²/g`). They are **waves**: the surface rises and falls with them and is lit
+/// by their slopes. A [`WakePoint`] is the white water; a game lays both.
+///
+/// The pattern lies along the [`track`](Self::track) — where the bow has been — so the wake of a
+/// ship that has turned bends as she did, and does not swing round with her. A game keeps the
+/// track: the bow where it is, then where it was every so many metres (a ship's length or less),
+/// back to as far as the waves should reach, and hands it to
+/// [`Renderer::set_ship_waves`](crate::Renderer::set_ship_waves) every frame.
+///
+/// [`height`](Self::height) is the surface's rise at a point, the same reckoning the shader
+/// draws: over still water, what is put there is at the surface (with a [`Sea`], add its height).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShipWaves {
+    /// Where the bow has been, in the world's XZ plane: where it is first, then back along the
+    /// way it came. Up to [`MAX_TRACK_POINTS`] are followed; fewer than two is no waves.
+    pub track: Vec<gizmo_math::Vec2>,
+    /// The ship's speed through the water, m/s: the waves' length and, by its square, their
+    /// height. Under a third of a metre a second there are none.
+    pub speed: f32,
+    /// The hull's length on the water, metres: how far behind the bow's waves the stern's start,
+    /// and the measure of how soon they die away.
+    pub length: f32,
+    /// A multiplier on the waves' height: `1` a hull's own (a bow wave of half a metre at 6 m/s).
+    pub strength: f32,
+}
+
+impl ShipWaves {
+    /// The waves of a hull `length` metres long making `speed` m/s along `track`.
+    #[must_use]
+    pub fn new(track: impl Into<Vec<gizmo_math::Vec2>>, speed: f32, length: f32) -> Self {
+        Self {
+            track: track.into(),
+            speed,
+            length,
+            strength: 1.0,
+        }
+    }
+
+    /// The same waves, `strength` times as high.
+    #[must_use]
+    pub fn with_strength(mut self, strength: f32) -> Self {
+        self.strength = strength.max(0.0);
+        self
+    }
+
+    /// The track as it is followed: its sound points, to [`MAX_TRACK_POINTS`], each with how far
+    /// astern of the bow it is along the track.
+    fn followed(&self) -> Vec<[f32; 3]> {
+        let mut out: Vec<[f32; 3]> = Vec::new();
+        for p in self.track.iter().filter(|p| p.is_finite()) {
+            let along = match out.last() {
+                Some(last) => {
+                    let step = (*p - gizmo_math::Vec2::new(last[0], last[1])).length();
+                    // (A point on top of the last gives the track no direction there.)
+                    if step < 1.0e-3 {
+                        continue;
+                    }
+                    last[2] + step
+                }
+                None => 0.0,
+            };
+            out.push([p.x, p.y, along]);
+            if out.len() == MAX_TRACK_POINTS {
+                break;
+            }
+        }
+        out
+    }
+
+    /// Whether there are waves at all: a hull under way, with a track to lay them along.
+    fn sound(&self) -> bool {
+        self.speed.is_finite()
+            && self.speed > SHIP_STILL
+            && self.length.is_finite()
+            && self.length > 0.0
+            && self.strength > 0.0
+    }
+
+    /// The rows the shader reads (`water.wgsl`'s `ship_waves_at`): `(speed, length, strength,
+    /// points)`, the circle that holds the waves `(x, z, radius)` with how far astern they reach,
+    /// and the track `(x, z, metres astern)`. All zeros when there are no waves.
+    fn rows(&self) -> [[f32; 4]; SHIP_ROWS] {
+        let mut rows = [[0.0; 4]; SHIP_ROWS];
+        let track = self.followed();
+        if !self.sound() || track.len() < 2 {
+            return rows;
+        }
+        let reach = track[track.len() - 1][2];
+        rows[0] = [self.speed, self.length, self.strength, track.len() as f32];
+        // The middle of the track's box, and from it the farthest point of the track with the
+        // widest the wedge gets beside it.
+        let (mut low, mut high) = ([f32::MAX; 2], [f32::MIN; 2]);
+        for p in &track {
+            for axis in 0..2 {
+                low[axis] = low[axis].min(p[axis]);
+                high[axis] = high[axis].max(p[axis]);
+            }
+        }
+        let centre = [(low[0] + high[0]) * 0.5, (low[1] + high[1]) * 0.5];
+        let farthest = track
+            .iter()
+            .map(|p| ((p[0] - centre[0]).powi(2) + (p[1] - centre[1]).powi(2)).sqrt())
+            .fold(0.0, f32::max);
+        let beside = ship_wedge(reach, self.length);
+        rows[1] = [centre[0], centre[1], farthest + beside, reach];
+        for (row, p) in rows[2..].iter_mut().zip(&track) {
+            *row = [p[0], p[1], p[2], 0.0];
+        }
+        rows
+    }
+
+    /// How far the surface stands above still water at the world point `p` (XZ), metres: the
+    /// reckoning `water.wgsl` draws.
+    #[must_use]
+    pub fn height(&self, p: gizmo_math::Vec2) -> f32 {
+        let track = self.followed();
+        if !self.sound() || track.len() < 2 {
+            return 0.0;
+        }
+        let reach = track[track.len() - 1][2];
+        // The nearest stretch of the track, and where `p` is by it: metres astern, metres abeam.
+        let (mut best, mut astern, mut abeam) = (f32::MAX, 0.0, 0.0);
+        for (i, pair) in track.windows(2).enumerate() {
+            let a = gizmo_math::Vec2::new(pair[0][0], pair[0][1]);
+            let b = gizmo_math::Vec2::new(pair[1][0], pair[1][1]);
+            let len = pair[1][2] - pair[0][2];
+            let dir = (b - a) / len;
+            let rel = p - a;
+            let t = rel.dot(dir);
+            let held = t.clamp(0.0, len);
+            let d = (rel - dir * held).length();
+            if d < best {
+                best = d;
+                // Off either end of the track its line is carried on.
+                let free = (i == 0 && t < 0.0) || (i + 2 == track.len() && t > len);
+                let lateral = dir.x * rel.y - dir.y * rel.x;
+                astern = pair[0][2] + if free { t } else { held };
+                abeam = if free { lateral.abs() } else { d };
+            }
+        }
+        ship_amplitude(self.speed, self.strength)
+            * ship_pattern(astern, abeam, self.speed, self.length, reach)
+    }
+}
+
+/// Under this speed, m/s, a hull makes no waves.
+const SHIP_STILL: f32 = 0.3;
+
+/// Hermite's step, as WGSL's `smoothstep`.
+fn step_between(low: f32, high: f32, x: f32) -> f32 {
+    let t = ((x - low) / (high - low)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// How high a hull's waves stand, metres: as the square of its speed, as waves' heights go, to a
+/// limit; coming in over the first metre a second.
+fn ship_amplitude(speed: f32, strength: f32) -> f32 {
+    strength * (0.13 * speed * speed / 9.81).min(0.9) * step_between(SHIP_STILL, 1.2, speed)
+}
+
+/// How far abeam a hull's waves reach `astern` metres behind its bow: the wedge's arm and the
+/// width of the crests along it.
+fn ship_wedge(astern: f32, length: f32) -> f32 {
+    let astern = astern.max(0.0);
+    0.3536 * astern + 3.0 * (0.08 * length + 0.10 * astern)
+}
+
+/// The waves of one end of a hull, of height 1, at `astern` metres behind that end and `abeam`
+/// metres off the track (unsigned).
+fn ship_end(astern: f32, abeam: f32, k0: f32, length: f32, reach: f32) -> f32 {
+    let behind = astern.max(0.0);
+    let start = 0.08 * length;
+    // (Rounded off at the track itself, where `abeam` turns: no crease along the centreline.)
+    let off = (abeam * abeam + 0.25).sqrt() - 0.5;
+    let ahead = step_between(-start, 0.0, astern);
+    let decay = 1.0 / (1.0 + behind / (0.5 * length)).sqrt();
+    let far = 1.0 - step_between(0.6 * reach, reach, astern);
+    // The arms: crests swept back, standing along the wedge's edge — and at the end itself, where
+    // the edge is the track, the wave the hull piles up.
+    let width = start + 0.10 * behind;
+    let from_edge = (off - 0.3536 * behind) / width;
+    let arms = (1.5 * k0 * (0.8165 * astern - 0.5774 * off)).cos() * (-from_edge * from_edge).exp();
+    // Between them: crests across the track, a ship's speed apart, coming in behind the end.
+    let across = 0.45
+        * (k0 * astern + 1.0).cos()
+        * (1.0 - step_between(0.5, 1.0, off / (0.3536 * behind + start)))
+        * step_between(0.0, 0.5 * length, astern);
+    ahead * decay * far * (arms + across)
+}
+
+/// A hull's waves of height 1: its bow's, and its stern's a length behind, lower.
+fn ship_pattern(astern: f32, abeam: f32, speed: f32, length: f32, reach: f32) -> f32 {
+    if astern < -0.08 * length || astern > reach || abeam > ship_wedge(astern, length) {
+        return 0.0;
+    }
+    let k0 = 9.81 / (speed * speed);
+    ship_end(astern, abeam, k0, length, reach)
+        + 0.6 * ship_end(astern - length, abeam, k0, length, reach)
+}
+
+/// The ships' waves as the shader reads them: [`ShipWaves::rows`] for each of the first
+/// [`MAX_SHIPS`] that makes any, and how many those are.
+fn ship_rows(ships: &[ShipWaves]) -> ([[f32; 4]; MAX_SHIPS * SHIP_ROWS], [f32; 4]) {
+    let mut rows = [[0.0; 4]; MAX_SHIPS * SHIP_ROWS];
+    let mut count = 0;
+    for ship in ships {
+        let own = ship.rows();
+        if own[0][3] < 2.0 {
+            continue;
+        }
+        rows[count * SHIP_ROWS..(count + 1) * SHIP_ROWS].copy_from_slice(&own);
+        count += 1;
+        if count == MAX_SHIPS {
+            break;
+        }
+    }
+    (rows, [count as f32, 0.0, 0.0, 0.0])
+}
+
 /// The wake as the shader reads it: a row a patch (`x`, `z`, radius, strength), and the circle
 /// that holds them all with their count — outside it a pixel does not look at any.
 fn wake_rows(points: &[WakePoint]) -> ([[f32; 4]; MAX_WAKE_POINTS], [f32; 4]) {
@@ -255,6 +487,8 @@ impl Water {
             wake_bounds: [0.0; 4],
             wakes: [[0.0; 4]; MAX_WAKE_POINTS],
             lees: self.sea.packed_lees(),
+            ship_count: [0.0; 4],
+            ships: [[0.0; 4]; MAX_SHIPS * SHIP_ROWS],
         }
     }
 }
@@ -282,6 +516,10 @@ pub(crate) struct WaterUniform {
     wakes: [[f32; 4]; MAX_WAKE_POINTS],
     /// The sea's lees and, in the last row, their swells ([`Sea::packed_lees`]).
     lees: [[f32; 4]; gizmo_math::sea::MAX_LEES + 1],
+    /// How many ships make waves.
+    ship_count: [f32; 4],
+    /// Their waves ([`ShipWaves::rows`]).
+    ships: [[f32; 4]; MAX_SHIPS * SHIP_ROWS],
 }
 
 /// The water's uniform buffer on group 0 (binding 18), and what is in it.
@@ -290,6 +528,8 @@ pub(crate) struct WaterState {
     pub(crate) water: Water,
     /// The wake as last written (`wake_rows`).
     wake: ([[f32; 4]; MAX_WAKE_POINTS], [f32; 4]),
+    /// The ships' waves as last written (`ship_rows`).
+    ships: ([[f32; 4]; MAX_SHIPS * SHIP_ROWS], [f32; 4]),
 }
 
 impl WaterState {
@@ -307,12 +547,14 @@ impl WaterState {
             buffer,
             water,
             wake: ([[0.0; 4]; MAX_WAKE_POINTS], [0.0; 4]),
+            ships: ([[0.0; 4]; MAX_SHIPS * SHIP_ROWS], [0.0; 4]),
         }
     }
 
     fn write(&self, queue: &wgpu::Queue) {
         let mut uniform = self.water.uniform();
         (uniform.wakes, uniform.wake_bounds) = self.wake;
+        (uniform.ships, uniform.ship_count) = self.ships;
         queue.write_buffer(&self.buffer, 0, bytemuck::bytes_of(&uniform));
     }
 
@@ -327,6 +569,14 @@ impl WaterState {
         let wake = wake_rows(points);
         if wake != self.wake {
             self.wake = wake;
+            self.write(queue);
+        }
+    }
+
+    pub(crate) fn set_ship_waves(&mut self, queue: &wgpu::Queue, ships: &[ShipWaves]) {
+        let ships = ship_rows(ships);
+        if ships != self.ships {
+            self.ships = ships;
             self.write(queue);
         }
     }
@@ -601,13 +851,152 @@ mod tests {
         assert_eq!(old, plain.sea);
     }
 
+    /// A ship's track run straight back from a bow at the origin heading +X, a point every 20 m.
+    fn straight(points: usize) -> Vec<gizmo_math::Vec2> {
+        (0..points)
+            .map(|i| gizmo_math::Vec2::new(-(i as f32) * 20.0, 0.0))
+            .collect()
+    }
+
+    /// **A hull's waves lie astern of her, inside their wedge, and are hers by her speed.** None
+    /// ahead of the bow, none far abeam, none from a hull at rest; the bow piles the water up; the
+    /// two sides are one another's mirror; along the wedge's arm the surface rises and falls; and
+    /// twice the speed is four times the height.
+    #[test]
+    fn a_hull_s_waves_lie_astern_inside_their_wedge() {
+        use gizmo_math::Vec2;
+        let ship = ShipWaves::new(straight(10), 6.0, 30.0);
+        let high = ship_amplitude(6.0, 1.0);
+        assert!((high - 0.13 * 36.0 / 9.81).abs() < 1.0e-5, "{high}");
+        assert_eq!(ship.height(Vec2::new(8.0, 0.0)), 0.0, "ahead of the bow");
+        assert_eq!(ship.height(Vec2::new(-60.0, 70.0)), 0.0, "far abeam");
+        assert_eq!(
+            ShipWaves::new(straight(10), 0.0, 30.0).height(Vec2::new(-20.0, 5.0)),
+            0.0
+        );
+        assert_eq!(
+            ShipWaves::new(straight(1), 6.0, 30.0).height(Vec2::new(-20.0, 5.0)),
+            0.0
+        );
+        let bow = ship.height(Vec2::ZERO);
+        assert!(bow > 0.8 * high, "the bow's wave is {bow} of {high}");
+        for (x, z) in [(-30.0, 9.0), (-75.0, 26.0), (-12.0, 2.0)] {
+            let (port, starboard) = (ship.height(Vec2::new(x, z)), ship.height(Vec2::new(x, -z)));
+            assert!(
+                (port - starboard).abs() < 1.0e-5,
+                "{port} and {starboard} at {x}, ±{z}"
+            );
+        }
+        // Along the arm (19.5° off the track), from 20 m to 120 m astern: crests and troughs.
+        let along: Vec<f32> = (0..200)
+            .map(|i| {
+                let astern = 20.0 + i as f32 * 0.5;
+                ship.height(Vec2::new(-astern, 0.3536 * astern))
+            })
+            .collect();
+        let (lowest, highest) = along
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(l, h), v| (l.min(*v), h.max(*v)));
+        assert!(
+            highest > 0.3 * high && lowest < -0.3 * high,
+            "along the arm the surface runs from {lowest} to {highest} (a wave of {high})"
+        );
+        let turns = along.windows(2).filter(|w| w[0] * w[1] < 0.0).count();
+        assert!(turns >= 8, "it crosses still water {turns} times in 100 m");
+        // The same point of the pattern at twice the speed: a wave four times as high. (The
+        // pattern is a ship's speed squared long, so the point is four times as far.)
+        let slow = ShipWaves::new(straight(10), 3.0, 30.0);
+        assert!((ship_amplitude(6.0, 1.0) / ship_amplitude(3.0, 1.0) - 4.0).abs() < 1.0e-4);
+        assert!(slow.height(Vec2::ZERO) > 0.0 && slow.height(Vec2::ZERO) < 0.3 * bow);
+        // And twice as strong is twice as high.
+        let doubled = ship
+            .clone()
+            .with_strength(2.0)
+            .height(Vec2::new(-30.0, 9.0));
+        assert!((doubled - 2.0 * ship.height(Vec2::new(-30.0, 9.0))).abs() < 1.0e-5);
+    }
+
+    /// **The waves lie along the way the ship came.** A ship that ran east and turned north leaves
+    /// her older waves beside the eastward leg, where a ship that had run straight north would
+    /// have none; and beside a straight stretch of a bent track the surface is what it is beside
+    /// a straight track, as far astern and as far abeam.
+    #[test]
+    fn a_hull_s_waves_follow_the_way_she_came() {
+        use gizmo_math::Vec2;
+        // North (+Z) for 60 m to the bow at the origin, having come east (+X) before that.
+        let mut bent: Vec<Vec2> = (0..4).map(|i| Vec2::new(0.0, -(i as f32) * 20.0)).collect();
+        bent.extend((1..6).map(|i| Vec2::new(-(i as f32) * 20.0, -60.0)));
+        let turned = ShipWaves::new(bent, 6.0, 30.0);
+        let north: Vec<Vec2> = (0..9).map(|i| Vec2::new(0.0, -(i as f32) * 20.0)).collect();
+        let never_turned = ShipWaves::new(north, 6.0, 30.0);
+        // Beside the eastward leg, 50 m back along it from the turn: 110 m astern by the track.
+        let old = Vec2::new(-50.0, -60.0 + 0.3536 * 110.0);
+        let by_track = turned.height(old);
+        let straight_one = ShipWaves::new(straight(9), 6.0, 30.0);
+        let same_place = straight_one.height(Vec2::new(-110.0, 0.3536 * 110.0));
+        assert!(
+            (by_track - same_place).abs() < 1.0e-4 && by_track.abs() > 1.0e-3,
+            "110 m astern on the arm: {by_track} by the bent track, {same_place} by a straight one"
+        );
+        assert_eq!(
+            never_turned.height(old),
+            0.0,
+            "a ship that never came that way"
+        );
+    }
+
+    /// The ships' waves are packed a ship to fourteen rows — what she is, the circle that holds
+    /// her waves, her track with how far astern each point is — and a ship that makes none takes
+    /// no rows.
+    #[test]
+    fn ships_waves_are_packed_with_the_circles_that_hold_them() {
+        use gizmo_math::Vec2;
+        let ship = ShipWaves::new(straight(20), 6.0, 30.0);
+        let (rows, count) = ship_rows(&[
+            ShipWaves::new(straight(5), 0.1, 30.0),
+            ship.clone(),
+            ShipWaves::new(vec![Vec2::ZERO], 6.0, 30.0),
+        ]);
+        assert_eq!(count[0], 1.0);
+        assert_eq!(rows[0], [6.0, 30.0, 1.0, MAX_TRACK_POINTS as f32]);
+        let reach = (MAX_TRACK_POINTS - 1) as f32 * 20.0;
+        assert_eq!(rows[2], [0.0, 0.0, 0.0, 0.0]);
+        assert_eq!(rows[3], [-20.0, 0.0, 20.0, 0.0]);
+        assert_eq!(rows[SHIP_ROWS - 1], [-reach, 0.0, reach, 0.0]);
+        // Every point the waves reach is inside the circle.
+        let [x, z, radius, astern] = rows[1];
+        assert_eq!(astern, reach);
+        for i in 0..400 {
+            let p = Vec2::new(
+                40.0 - (i % 20) as f32 * 15.0,
+                (i / 20) as f32 * 10.0 - 100.0,
+            );
+            if ship.height(p) != 0.0 {
+                let d = (p - Vec2::new(x, z)).length();
+                assert!(
+                    d <= radius,
+                    "{p:?} has waves, {d} m from the middle of a circle of {radius}"
+                );
+            }
+        }
+        assert!(rows[SHIP_ROWS..].iter().all(|r| *r == [0.0; 4]));
+        // A point laid twice gives the track no direction, and is followed once.
+        let doubled = ShipWaves::new(
+            vec![Vec2::ZERO, Vec2::ZERO, Vec2::new(-20.0, 0.0)],
+            6.0,
+            30.0,
+        );
+        assert_eq!(doubled.rows()[0][3], 2.0);
+        assert!(doubled.height(Vec2::ZERO) > 0.0);
+    }
+
     /// The uniform is rows of four floats — the size `water.wgsl` declares — and says
     /// what the water is: its waves as the sea packs them, its level, its colours.
     #[test]
     fn the_water_uniform_is_what_the_shader_declares() {
         assert_eq!(
             std::mem::size_of::<WaterUniform>(),
-            (32 + 5 + 1 + 64 + 5) * 16
+            (32 + 5 + 1 + 64 + 5 + 1 + MAX_SHIPS * SHIP_ROWS) * 16
         );
         let sea = Sea::from_wind(0.3, 9.0, 1.5);
         let water = Water::new(sea).with_clarity(6.0).with_foam(0.25);

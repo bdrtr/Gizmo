@@ -1212,6 +1212,13 @@ impl Renderer {
         self.scene.water.set_wake(&self.queue, points);
     }
 
+    /// The waves ships under way make in the water: drawn from now on, for up to
+    /// [`MAX_SHIPS`](crate::water::MAX_SHIPS) of them (an empty slice clears them). See
+    /// [`ShipWaves`](crate::water::ShipWaves).
+    pub fn set_ship_waves(&mut self, ships: &[crate::water::ShipWaves]) {
+        self.scene.water.set_ship_waves(&self.queue, ships);
+    }
+
     /// The frame's water, as last set (the default until then).
     #[must_use]
     pub fn water(&self) -> crate::water::Water {

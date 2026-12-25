@@ -37,6 +37,11 @@ struct WaterUniforms {
     // 0 is none — and their four swells.
     lees: array<vec4<f32>, 4>,
     lee_swell: vec4<f32>,
+    // The waves ships make (`Renderer::set_ship_waves`): how many ships, then fourteen rows a ship
+    // (`ShipWaves::rows`) — `(speed, length, strength, points)`, the circle that holds its waves
+    // `(x, z, radius)` with how far astern they reach, and its track, `(x, z, metres astern)` a point.
+    ship_count: vec4<f32>,
+    ships: array<vec4<f32>, 56>,
 };
 @group(0) @binding(18)
 var<uniform> water: WaterUniforms;
@@ -391,6 +396,81 @@ fn water_depth(pixel: vec2<i32>, world_position: vec3<f32>, view_dir: vec3<f32>)
     return dot(world_position - h.xyz / h.w, view_dir);
 }
 
+// The waves of one end of a hull, of height 1, `astern` metres behind that end and `abeam` metres off
+// the track (unsigned): `water.rs`'s `ship_end`, which says what each part is.
+fn ship_end(astern: f32, abeam: f32, k0: f32, len: f32, reach: f32) -> f32 {
+    let behind = max(astern, 0.0);
+    let start = 0.08 * len;
+    let off = sqrt(abeam * abeam + 0.25) - 0.5;
+    let ahead = smoothstep(-start, 0.0, astern);
+    let decay = inverseSqrt(1.0 + behind / (0.5 * len));
+    let far = 1.0 - smoothstep(0.6 * reach, reach, astern);
+    let width = start + 0.10 * behind;
+    let from_edge = (off - 0.3536 * behind) / width;
+    let arms = cos(1.5 * k0 * (0.8165 * astern - 0.5774 * off)) * exp(-from_edge * from_edge);
+    let across = 0.45 * cos(k0 * astern + 1.0)
+        * (1.0 - smoothstep(0.5, 1.0, off / (0.3536 * behind + start)))
+        * smoothstep(0.0, 0.5 * len, astern);
+    return ahead * decay * far * (arms + across);
+}
+
+// The ships' waves at the world point `p` (`Renderer::set_ship_waves`, `ShipWaves::height`): how far
+// the surface stands above the sea's own (x), and how much of the bow's wave is breaking (y, 0 … 1).
+// A point outside every ship's circle looks at none; `cell` (a vertex's: its ring's cell size, 0 for
+// a pixel) leaves out the waves too short for cells that size to carry.
+fn ship_waves_at(p: vec2<f32>, cell: f32) -> vec2<f32> {
+    var out = vec2<f32>(0.0);
+    let ships = u32(water.ship_count.x);
+    for (var k = 0u; k < ships; k += 1u) {
+        let base = k * 14u;
+        let what = water.ships[base];
+        let bounds = water.ships[base + 1u];
+        if (distance(p, bounds.xy) > bounds.z) {
+            continue;
+        }
+        let speed = what.x;
+        let len = what.y;
+        let reach = bounds.w;
+        let points = u32(what.w);
+        // The nearest stretch of the track, and where `p` is by it: metres astern, metres abeam.
+        var best = 3.0e38;
+        var astern = 0.0;
+        var abeam = 0.0;
+        for (var i = 0u; i + 1u < points; i += 1u) {
+            let a = water.ships[base + 2u + i];
+            let b = water.ships[base + 3u + i];
+            let stretch = b.z - a.z;
+            let dir = (b.xy - a.xy) / stretch;
+            let rel = p - a.xy;
+            let t = dot(rel, dir);
+            let held = clamp(t, 0.0, stretch);
+            let d = distance(rel, dir * held);
+            if (d < best) {
+                best = d;
+                // Off either end of the track its line is carried on.
+                let free = (i == 0u && t < 0.0) || (i + 2u == points && t > stretch);
+                let lateral = dir.x * rel.y - dir.y * rel.x;
+                astern = a.z + select(held, t, free);
+                abeam = select(d, abs(lateral), free);
+            }
+        }
+        let behind = max(astern, 0.0);
+        if (astern < -0.08 * len || astern > reach || abeam > 0.3536 * behind + 3.0 * (0.08 * len + 0.10 * behind)) {
+            continue;
+        }
+        let k0 = 9.81 / (speed * speed);
+        // (A ring whose cells cannot carry the arms' crests, two thirds of the ship's speed apart, is
+        // not moved by them.)
+        let carried = select(1.0, smoothstep(2.0, 8.0, 4.189 / (k0 * max(cell, 1.0e-4))), cell > 0.0);
+        let amplitude = what.z * min(0.13 * speed * speed / 9.81, 0.9) * smoothstep(0.3, 1.2, speed) * carried;
+        let bow = ship_end(astern, abeam, k0, len, reach);
+        out.x += amplitude * (bow + 0.6 * ship_end(astern - len, abeam, k0, len, reach));
+        // The bow's own wave, where it stands highest and nearest the bow, breaks at speed.
+        out.y = max(out.y, clamp((bow - 0.5) * 2.5, 0.0, 1.0) * exp(-behind / (0.6 * len)) * smoothstep(2.0, 4.5, speed));
+    }
+    return out;
+}
+
 // How white the wake is at the world point `p` (`Renderer::set_wake`): the sum of its patches, each
 // falling off to nothing at its radius. A pixel outside the circle that holds the wake looks at none.
 fn wake_at(p: vec2<f32>) -> vec2<f32> {
@@ -498,7 +578,9 @@ fn vs_main(@builtin(instance_index) instance_idx: u32, input: VertexInput) -> Ve
     // `ocean_grid` writes its ring's cell size in the vertex colour's red, green and blue zero; any
     // other mesh is taken to carry every wave.
     let cell = select(0.0, input.color.r, input.color.g == 0.0 && input.color.b == 0.0);
-    let world_pos = rest.xyz + sea_displacement(rest.xz, time, cell);
+    var world_pos = rest.xyz + sea_displacement(rest.xz, time, cell);
+    // And the waves ships make stand on the sea's own.
+    world_pos.y += ship_waves_at(rest.xz, max(cell, 1.0e-4)).x;
 
     out.rest = rest.xz;
     out.world_position = world_pos;
@@ -534,7 +616,24 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
     let view_dir = to_camera / max(dist, 1.0e-4);
     // A pixel's width on the surface, metres: what decides which waves it can show.
     let footprint = max(length(fwidth(in.rest)), 1.0e-4);
-    let surface = sea_surface(in.rest, time, footprint);
+    var surface = sea_surface(in.rest, time, footprint);
+    // The waves ships make: their slope leans the surface, for as long as a pixel resolves them.
+    // Their slope from their height under the neighbouring pixels (the height is one reckoning; its
+    // slope by itself would be seven).
+    let ship = ship_waves_at(in.rest, 0.0);
+    let across = dpdx(in.rest);
+    let down = dpdy(in.rest);
+    let rise = vec2<f32>(dpdx(ship.x), dpdy(ship.x));
+    if (ship.x != 0.0) {
+        // (rise = the slope laid along the two steps of the pixel grid: solved back for the slope.)
+        let det = across.x * down.y - across.y * down.x;
+        let slope = vec2<f32>(rise.x * down.y - rise.y * across.y, rise.y * across.x - rise.x * down.x)
+            / select(det, 1.0e-9, abs(det) < 1.0e-9);
+        let seen = smoothstep(1.5, 7.0, 4.0 / footprint);
+        let flat = surface.normal / max(surface.normal.y, 0.05);
+        let lean = clamp(slope, vec2<f32>(-1.0), vec2<f32>(1.0)) * seen;
+        surface.normal = normalize(vec3<f32>(flat.x - lean.x, 1.0, flat.z - lean.y));
+    }
     // Seen from below, the surface faces down.
     let N = select(-surface.normal, surface.normal, front);
     let NoV = max(dot(N, view_dir), 1.0e-3);
@@ -691,7 +790,9 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
     let shelving = smoothstep(0.35, 0.75, face.y) * told;
     let surfs = surf_reach > 0.0 && bottom < surf_reach && shelving > 0.0 && water.shape.w > 0.001;
     var breakup = 0.5;
-    if (crest_foam > 0.0 || contact > 0.0 || surfs) {
+    // (The bow's wave of a ship at speed breaks white: `ship_waves_at`.)
+    let bow_foam = ship.y * foams;
+    if (crest_foam > 0.0 || contact > 0.0 || surfs || bow_foam > 0.0) {
         breakup = foam_noise(in.rest, time);
     }
     var foam = 0.0;
@@ -702,6 +803,7 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
         foam = max(foam, cap_foam * clamp(fine * 2.0 - 0.3, 0.0, 1.0));
     }
     foam = max(foam, contact * contact * clamp(breakup * 2.2 - 0.3, 0.0, 1.0));
+    foam = max(foam, bow_foam * clamp(breakup * 2.4 - 0.25, 0.0, 1.0));
     // Surf (`Water::surf`): over a bottom that comes up under the surface the water whitens — whole at
     // its edge, where a wave runs out over the sand, thinning into lace out to the depth given — in
     // bands that wash in (their phase runs with the depth, so they lie along the shore). Worked out
