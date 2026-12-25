@@ -216,7 +216,23 @@ pub(super) fn wire_color_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout 
     })
 }
 
+/// The water pipelines' group 5: the sea's short waves (`crate::chop`) and their sampler. A group of the
+/// water's own, as group 0 is every pipeline's, and what it holds the lit shaders have no room for.
+#[cfg(not(gizmo_forward_only))]
+pub(crate) fn chop_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("sea chop"),
+        entries: &[
+            fragment_texture(0, Dim::D2Array, FILTERED),
+            fragment_sampler(1, Sampler::Filtering),
+        ],
+    })
+}
+
 pub(super) struct LayoutRefs<'a> {
+    /// The water pipelines' group 5 ([`chop_layout`]).
+    #[cfg(not(gizmo_forward_only))]
+    pub(super) chop: &'a wgpu::BindGroupLayout,
     pub(super) global: &'a wgpu::BindGroupLayout,
     // WASM pipeline layout'u shadow grubunu kullanmaz (4-grup şeması).
     #[cfg_attr(gizmo_forward_only, allow(dead_code))]

@@ -486,7 +486,7 @@ pub(super) fn build_core_pipelines(
         water_mirror,
         mirror,
         grid,
-    } = scene_pipelines(device, &layouts.plain);
+    } = scene_pipelines(device, &layouts.plain, &layouts.water);
     CorePipelines {
         render,
         render_double_sided,
@@ -579,6 +579,8 @@ struct ForwardLayouts {
     /// The wireframe's: on the desktop `plain` and its line colour at 5; `plain` on the
     /// forward-only path, whose wireframe is the lit shader's fill.
     wire: wgpu::PipelineLayout,
+    /// The water's: on the desktop `plain` and its short waves at 5 (`crate::chop`).
+    water: wgpu::PipelineLayout,
 }
 
 impl ForwardLayouts {
@@ -608,6 +610,7 @@ impl ForwardLayouts {
             plain: with("Render Pipeline Layout", None),
             lit: lit_pipeline_layout(device, layouts),
             wire: with("Wireframe Pipeline Layout", Some(layouts.wire_color)),
+            water: with("Water Pipeline Layout", Some(layouts.chop)),
         }
     }
 
@@ -626,6 +629,7 @@ impl ForwardLayouts {
         Self {
             lit: plain.clone(),
             wire: plain.clone(),
+            water: plain.clone(),
             plain,
         }
     }
@@ -1150,7 +1154,11 @@ struct ScenePipelines {
 
 /// The sky, the scene's painted backdrop, water, planar mirrors and the editor's grid, on
 /// `layout` (no probe group).
-fn scene_pipelines(device: &wgpu::Device, layout: &wgpu::PipelineLayout) -> ScenePipelines {
+fn scene_pipelines(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    water_layout: &wgpu::PipelineLayout,
+) -> ScenePipelines {
     const WATER_WGSL: &str = include_str!("../shaders/water.wgsl");
     let water = path_shader(device, "water.wgsl", WATER_WGSL, "Water Shader", &[]);
     let water_mirror = path_shader(
@@ -1212,7 +1220,7 @@ fn scene_pipelines(device: &wgpu::Device, layout: &wgpu::PipelineLayout) -> Scen
         // order the batcher happened to drain them in.
         water: filled(
             device,
-            layout,
+            water_layout,
             &water,
             "Water Pipeline",
             true,
@@ -1224,7 +1232,7 @@ fn scene_pipelines(device: &wgpu::Device, layout: &wgpu::PipelineLayout) -> Scen
         // faces, so a swimmer looking up at the surface sees nothing without this variant.
         water_double_sided: filled(
             device,
-            layout,
+            water_layout,
             &water,
             "Water Double-Sided Pipeline",
             true,
@@ -1235,7 +1243,7 @@ fn scene_pipelines(device: &wgpu::Device, layout: &wgpu::PipelineLayout) -> Scen
         // far side is hidden by its near one in the depth test.
         water_mirror: filled(
             device,
-            layout,
+            water_layout,
             &water_mirror,
             "Water Mirror Pipeline",
             true,

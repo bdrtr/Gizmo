@@ -740,7 +740,16 @@ fn draw_forward_items(
                 plan.set_fog_weight(item.fog_of_war);
                 plan.set_bind_group(1, mirror.unwrap_or(&*item.bind_group));
                 plan.set_bind_group(BG_SKELETON, skel_bg.as_ref());
+                // Group 5 is the sea's short waves for the water, and the probes for whatever comes next.
+                #[cfg(not(gizmo_forward_only))]
+                if item.is_water {
+                    plan.set_bind_group(5, renderer.scene.chop_group());
+                }
                 item.plan_draw(&mut plan, instances.clone());
+                #[cfg(not(gizmo_forward_only))]
+                if item.is_water {
+                    plan.set_bind_group(5, renderer.irradiance_group());
+                }
             }
         }
 

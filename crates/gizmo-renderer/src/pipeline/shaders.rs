@@ -123,6 +123,8 @@ pub(crate) fn native_render_defs() -> HashMap<String, ShaderDefValue> {
     // some of whose shaders are composed under these defs, and which has one cube in that slot.
     if !cfg!(gizmo_forward_only) {
         defs.insert("CLOUD_CUBES".to_string(), ShaderDefValue::Bool(true));
+        // The sea's short waves in their tiles (`crate::chop`), likewise.
+        defs.insert("CHOP_TILES".to_string(), ShaderDefValue::Bool(true));
     }
     // (the forward-only path composes its shadow shaders with these too)
     if super::READS_COMPACT {

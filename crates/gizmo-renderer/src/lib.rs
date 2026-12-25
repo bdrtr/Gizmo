@@ -209,8 +209,11 @@ pub mod view_targets;
 pub mod asset_loading;
 /// Colour look-up tables: a grade, or a view transform defined by a table.
 pub mod color_lut;
-/// The environment drawn into a cube for the forward-only path.
+/// The sea's short waves, by a Fourier transform.
+#[cfg(not(gizmo_forward_only))]
+pub(crate) mod chop;
 pub mod clouds;
+/// The environment drawn into a cube for the forward-only path.
 pub(crate) mod env_cube;
 /// An image as the sky: [`EnvironmentMap`](environment::EnvironmentMap).
 pub mod environment;

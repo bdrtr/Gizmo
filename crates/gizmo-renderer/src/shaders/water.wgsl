@@ -42,14 +42,14 @@ struct WaterUniforms {
     lee_swell: vec4<f32>,
     lee_faces: array<vec4<f32>, 4>,
     // x = how much of the sea's sharpest crests break (`Water::whitecaps`), y = how steep the open sea
-    // is (its slopes' spread).
+    // is (its slopes' spread), zw = the wind's heading.
     crests: vec4<f32>,
     // How sharp each wave pulls the crests, now and 0.9, 2.0 and 3.4 seconds ago (`crest_turns`): two
     // rows a wave, to be laid on the sine and the cosine of its phase. Zeros for a wave too short to break.
     crest_turns: array<vec4<f32>, 32>,
     // The waves ships make (`Renderer::set_ship_waves`): how many ships, then fourteen rows a ship
     // (`ShipWaves::rows`) — `(speed, length, strength, points)`, the circle that holds its waves
-    // `(x, z, radius)` with how far astern they reach, and its track, `(x, z, metres astern)` a point.
+    // `(x, z, radius)` with how far astern they reach, and its track, `(x, z, metres astern)` a point. y = 1 while the short waves are in their tiles (`chop_tiles`).
     ship_count: vec4<f32>,
     ships: array<vec4<f32>, 56>,
 };
@@ -69,6 +69,15 @@ var t_behind_depth: texture_depth_2d;
 // cube in this slot, which nothing here reads.
 @group(0) @binding(5)
 var t_clouds: texture_cube_array<f32>;
+#endif
+
+#ifdef CHOP_TILES
+// The sea's short waves (`gizmo_renderer::chop`), in three tiles: slope, the slope's square, how sharp
+// the crests are.
+@group(5) @binding(0)
+var t_chop: texture_2d_array<f32>;
+@group(5) @binding(1)
+var s_chop: sampler;
 #endif
 
 // The sun's cascades (the desktop's shadow group, which the water's layout has always held).
@@ -236,7 +245,86 @@ struct SeaSurface {
 // The foam a crest leaves on the water it has passed: what is left of it at `crest_turns`' ages.
 const CREST_LEFT: vec4<f32> = vec4<f32>(1.0, 0.78, 0.55, 0.36);
 
-fn sea_surface(p: vec2<f32>, t: f32, footprint: f32) -> SeaSurface {
+// The short waves at a point: how the surface leans under them, the variance of the slopes the pixel
+// cannot show, and how high the longest of them stand (`SeaSurface::chop`).
+struct Chop {
+    lean: vec2<f32>,
+    unresolved: f32,
+    crests: f32,
+};
+
+#ifdef CHOP_TILES
+// Out of the tiles, `strength` of the open sea's. `across` and `down`: `p`'s steps to the next pixels.
+fn chop_tiles(p: vec2<f32>, across: vec2<f32>, down: vec2<f32>, strength: f32) -> Chop {
+    var out: Chop;
+    out.lean = vec2<f32>(0.0);
+    out.unresolved = 0.0;
+    // The tiles' edges, metres (`TILES` in `chop.rs`).
+    var edges = array<f32, 3>(61.0, 17.3, 4.9);
+    for (var i = 0; i < 3; i += 1) {
+        let per = 1.0 / edges[i];
+        let tile = textureSampleGrad(t_chop, s_chop, p * per, i, across * per, down * per);
+        out.lean += tile.xy;
+        out.unresolved += max(tile.z - dot(tile.xy, tile.xy), 0.0);
+        if (i == 0) {
+            // A crest is steeper than a trough. (0.1: the spread of these.)
+            out.lean *= 1.0 + clamp(tile.w * 2.5, -0.4, 0.8);
+            out.crests = 5.0 * tile.w;
+        }
+    }
+    out.lean *= strength;
+    out.unresolved *= strength * strength;
+    return out;
+}
+#endif
+
+// Eight trains of sines: what draws them where there are no tiles. `gusts`: how the breeze lies here.
+fn chop_trains(p: vec2<f32>, t: f32, footprint: f32, wind: vec2<f32>, gusts: f32, lee: f32) -> Chop {
+    var short: Chop;
+    // (What bends the crests is wanted only where a train is worked out: see the loop.)
+    var warp = vec2<f32>(0.0);
+    if (footprint < 4.0) {
+        warp = vec2<f32>(value_noise(p * 0.083 + 3.1), value_noise(p * 0.083 + 17.7)) - 0.5;
+    }
+    var length_m = 5.6;
+    for (var j = 0u; j < 8u; j += 1u) {
+        // A train too short for the pixel to show is not worked out: all it gives is its share of the
+        // roughness, which needs none of its shape. (Its crests' whitecaps, the two longest trains',
+        // are gone by a footprint of four metres.) Most of a sea seen from a deck is such pixels, and
+        // the trains — a noise and three sines each, eight a pixel — were a quarter of the water's cost.
+        let shown = smoothstep(1.5, 7.0, length_m / footprint);
+        if (shown <= 0.0 && (j >= 2u || footprint > 4.0)) {
+            let unseen = 0.075 * water.shape.z * gusts * (0.5 + 0.5 * lee);
+            short.unresolved += unseen * unseen * 0.5;
+            length_m *= 0.66;
+            continue;
+        }
+        let ang = (fract(f32(j) * 0.61803 + 0.21) - 0.5) * 2.0 * min(0.8 + 0.11 * f32(j), 1.5);
+        let ca = cos(ang);
+        let sa = sin(ang);
+        let dir = vec2<f32>(wind.x * ca - wind.y * sa, wind.x * sa + wind.y * ca);
+        let k = 6.2832 / length_m;
+        let pace = sqrt(1.5613 * length_m);
+        // Groups some four waves long, running with the train at half its pace, as groups do.
+        let group = clamp(2.4 * value_noise((p - dir * (0.5 * pace * t)) / (4.0 * length_m) + f32(j) * 13.7) - 0.35, 0.0, 1.7);
+        let theta = k * (dot(dir, p) + dot(warp, vec2<f32>(dir.y, dir.x)) * length_m * 1.8) - k * pace * t + f32(j) * 1.7;
+        let st = sin(theta);
+        // (The breeze is half kept out of a lee too.)
+        let slope = 0.075 * water.shape.z * gusts * (0.5 + 0.5 * lee);
+        let lean = slope * group * cos(theta) * (1.0 + 0.8 * st);
+        let seen = smoothstep(1.5, 7.0, length_m / footprint);
+        short.lean += seen * lean * dir;
+        short.unresolved += (1.0 - seen) * slope * slope * 0.5;
+        // The two longest trains' crests are the ones that break.
+        if (j < 2u) {
+            short.crests += 0.5 * group * pow(max(st, 0.0), 3.0);
+        }
+        length_m *= 0.66;
+    }
+    return short;
+}
+
+fn sea_surface(p: vec2<f32>, t: f32, footprint: f32, across: vec2<f32>, down: vec2<f32>) -> SeaSurface {
     // The surface's tangents, ∂P/∂x = (fxx, sx, fxz) and ∂P/∂z = (fxz, sz, fzz), of the waves the
     // pixel resolves; and the sway's Jacobian of all of them.
     var sx = 0.0;
@@ -285,55 +373,27 @@ fn sea_surface(p: vec2<f32>, t: f32, footprint: f32) -> SeaSurface {
     // trains, fanned about the wind, the shorter the wider. Plain sines laid side by side read as
     // corduroy, so each comes in groups — its strength by a slow noise of its own, which runs with it
     // — and its crests bend, its phase pulled about by another; and a crest is steeper than a trough.
-    let wind = normalize(water.waves[0].xy + vec2<f32>(1.0e-5, 0.0));
+    let wind = water.crests.zw;
     // In patches, as a breeze lays them: stronger here, nearly glass there.
     let gusts = 0.35 + 1.3 * value_noise(p * 0.045 + wind * t * 0.4) * value_noise(p * 0.013 - wind * t * 0.1);
-    // (What bends the crests is wanted only where a train is worked out: see the loop.)
-    var warp = vec2<f32>(0.0);
-    if (footprint < 4.0) {
-        warp = vec2<f32>(value_noise(p * 0.083 + 3.1), value_noise(p * 0.083 + 17.7)) - 0.5;
-    }
-    var chop = 0.0;
-    var length_m = 5.6;
-    for (var j = 0u; j < 8u; j += 1u) {
-        // A train too short for the pixel to show is not worked out: all it gives is its share of the
-        // roughness, which needs none of its shape. (Its crests' whitecaps, the two longest trains',
-        // are gone by a footprint of four metres.) Most of a sea seen from a deck is such pixels, and
-        // the trains — a noise and three sines each, eight a pixel — were a quarter of the water's cost.
-        let shown = smoothstep(1.5, 7.0, length_m / footprint);
-        if (shown <= 0.0 && (j >= 2u || footprint > 4.0)) {
-            let unseen = 0.075 * water.shape.z * gusts * (0.5 + 0.5 * lee);
-            unresolved += unseen * unseen * 0.5;
-            length_m *= 0.66;
-            continue;
-        }
-        let ang = (fract(f32(j) * 0.61803 + 0.21) - 0.5) * 2.0 * min(0.8 + 0.11 * f32(j), 1.5);
-        let ca = cos(ang);
-        let sa = sin(ang);
-        let dir = vec2<f32>(wind.x * ca - wind.y * sa, wind.x * sa + wind.y * ca);
-        let k = 6.2832 / length_m;
-        let pace = sqrt(1.5613 * length_m);
-        // Groups some four waves long, running with the train at half its pace, as groups do.
-        let group = clamp(2.4 * value_noise((p - dir * (0.5 * pace * t)) / (4.0 * length_m) + f32(j) * 13.7) - 0.35, 0.0, 1.7);
-        let theta = k * (dot(dir, p) + dot(warp, vec2<f32>(dir.y, dir.x)) * length_m * 1.8) - k * pace * t + f32(j) * 1.7;
-        let st = sin(theta);
+    var short: Chop;
+#ifdef CHOP_TILES
+    if (water.ship_count.y > 0.5) {
         // (The breeze is half kept out of a lee too.)
-        let slope = 0.075 * water.shape.z * gusts * (0.5 + 0.5 * lee);
-        let lean = slope * group * cos(theta) * (1.0 + 0.8 * st);
-        let seen = smoothstep(1.5, 7.0, length_m / footprint);
-        normal += seen * vec3<f32>(-dir.x * lean, 0.0, -dir.y * lean);
-        unresolved += (1.0 - seen) * slope * slope * 0.5;
-        // The two longest trains' crests are the ones that break.
-        if (j < 2u) {
-            chop += 0.5 * group * pow(max(st, 0.0), 3.0);
-        }
-        length_m *= 0.66;
+        short = chop_tiles(p, across, down, water.shape.z * gusts * (0.5 + 0.5 * lee));
+    } else {
+        short = chop_trains(p, t, footprint, wind, gusts, lee);
     }
+#else
+    short = chop_trains(p, t, footprint, wind, gusts, lee);
+#endif
+    normal -= vec3<f32>(short.lean.x, 0.0, short.lean.y);
+    unresolved += short.unresolved;
     var out: SeaSurface;
     out.normal = normalize(normal);
     out.jacobian = jxx * jzz - jxz * jxz;
     out.unresolved = unresolved;
-    out.chop = chop * clamp((gusts - 0.55) * 1.6, 0.0, 1.0) * lee;
+    out.chop = short.crests * clamp((gusts - 0.55) * 1.6, 0.0, 1.0) * lee;
     out.shelter = lee;
     out.broken = 0.0;
     if (water.crests.x > 0.0) {
@@ -666,7 +726,7 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
     let view_dir = to_camera / max(dist, 1.0e-4);
     // A pixel's width on the surface, metres: what decides which waves it can show.
     let footprint = max(length(fwidth(in.rest)), 1.0e-4);
-    var surface = sea_surface(in.rest, time, footprint);
+    var surface = sea_surface(in.rest, time, footprint, dpdx(in.rest), dpdy(in.rest));
     // The waves ships make: their slope leans the surface, for as long as a pixel resolves them.
     // Their slope from their height under the neighbouring pixels (the height is one reckoning; its
     // slope by itself would be seven).

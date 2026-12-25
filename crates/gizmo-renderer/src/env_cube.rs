@@ -919,6 +919,10 @@ mod tests {
     /// towards +X and blue towards −X, at twice its brightness: the sharpest mip's +X face reads red 2,
     /// a background is there to draw it, and the cube took the map's 64 texels. Without it the cube is the
     /// sky's size again and draws the sky, red straight up.
+    ///
+    /// The forward-only path's, as the map's place in this cube is: the desktop's group 0 has the clouds
+    /// where this path has the cube, and the background's pipeline is not made there.
+    #[cfg(gizmo_forward_only)]
     #[test]
     #[ignore = "requires a GPU adapter"]
     fn a_map_takes_the_sky_s_place_and_gives_it_back() {

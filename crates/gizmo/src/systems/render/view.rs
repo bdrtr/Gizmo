@@ -229,6 +229,7 @@ fn draw_camera_view_with(
         aspect,
         cam_fov,
         clear_color,
+        capture.and_then(|fixed| fixed.floor),
         elapsed_time,
         simple,
     );
@@ -239,6 +240,11 @@ fn draw_camera_view_with(
             .scene
             .update_clouds(&renderer.device, &renderer.queue, encoder, &setup.frame);
         renderer.gpu_mark(encoder, "gpu.clouds");
+        #[cfg(not(gizmo_forward_only))]
+        {
+            (renderer.scene).update_chop(&renderer.device, &renderer.queue, encoder, elapsed_time);
+            renderer.gpu_mark(encoder, "gpu.chop");
+        }
     }
     upload_scene(renderer, &setup, rain_map.is_some(), cam_pos, elapsed_time);
     upload_temporal_params(
@@ -708,6 +714,7 @@ fn scene_setup(
     aspect: f32,
     cam_fov: f32,
     clear_color: Option<[f32; 3]>,
+    fog_floor: Option<f32>,
     elapsed_time: f32,
     simple: bool,
 ) -> (SceneSetup, Option<(Mat4, u32)>) {
@@ -745,6 +752,7 @@ fn scene_setup(
                     .get_resource::<WireframeConfig>()
                     .and_then(|w| w.color),
                 fog: renderer.fog,
+                fog_floor,
                 sky: renderer.sky,
                 wetness: renderer.wetness,
                 rainfall: renderer.rainfall,

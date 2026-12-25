@@ -503,8 +503,8 @@ impl Water {
             crests: [
                 self.whitecaps.clamp(0.0, 1.0),
                 slope_spread(&self.sea),
-                0.0,
-                0.0,
+                wind_of(&self.sea).x,
+                wind_of(&self.sea).y,
             ],
             crest_turns: crest_turns(&self.sea),
             ship_count: [0.0; 4],
@@ -516,6 +516,16 @@ impl Water {
 /// How long ago a crest stood where its foam now lies, seconds: what the shader's `CREST_LEFT` is
 /// left of it at.
 const CREST_AGES: [f32; 4] = [0.0, 0.9, 2.0, 3.4];
+
+/// The way the wind that raised `sea` blows: its waves' headings, the steeper counting for more (a
+/// swell from elsewhere is long and low).
+pub(crate) fn wind_of(sea: &Sea) -> gizmo_math::Vec2 {
+    sea.waves()
+        .iter()
+        .map(|w| w.direction * (w.k() * w.amplitude).powi(2))
+        .sum::<gizmo_math::Vec2>()
+        .normalize_or(gizmo_math::Vec2::X)
+}
 
 /// The spread (standard deviation) of the open sea's slopes.
 fn slope_spread(sea: &Sea) -> f32 {
@@ -576,11 +586,11 @@ pub(crate) struct WaterUniform {
     /// The sea's lees, a row of their swells, and their weather sides ([`Sea::packed_lees`]).
     lees: [[f32; 4]; gizmo_math::sea::MAX_LEES * 2 + 1],
     /// How much of the sea's sharpest crests break ([`Water::whitecaps`]), the sea's slopes'
-    /// spread; the rest unused.
+    /// spread, the wind's heading ([`wind_of`]).
     crests: [f32; 4],
     /// [`crest_turns`].
     crest_turns: [[f32; 4]; gizmo_math::sea::MAX_WAVES * 2],
-    /// How many ships make waves.
+    /// How many ships make waves; 1 while the short waves are in their tiles (`crate::chop`).
     ship_count: [f32; 4],
     /// Their waves ([`ShipWaves::rows`]).
     ships: [[f32; 4]; MAX_SHIPS * SHIP_ROWS],
@@ -594,6 +604,11 @@ pub(crate) struct WaterState {
     wake: ([[f32; 4]; MAX_WAKE_POINTS], [f32; 4]),
     /// The ships' waves as last written (`ship_rows`).
     ships: ([[f32; 4]; MAX_SHIPS * SHIP_ROWS], [f32; 4]),
+    /// The short waves (`crate::chop`).
+    #[cfg(not(gizmo_forward_only))]
+    pub(crate) chop: crate::chop::Chop,
+    /// Whether a game has set its water, which is what draws them.
+    pub(crate) set: bool,
 }
 
 impl WaterState {
@@ -612,6 +627,9 @@ impl WaterState {
             water,
             wake: ([[0.0; 4]; MAX_WAKE_POINTS], [0.0; 4]),
             ships: ([[0.0; 4]; MAX_SHIPS * SHIP_ROWS], [0.0; 4]),
+            #[cfg(not(gizmo_forward_only))]
+            chop: crate::chop::Chop::new(device),
+            set: false,
         }
     }
 
@@ -619,11 +637,13 @@ impl WaterState {
         let mut uniform = self.water.uniform();
         (uniform.wakes, uniform.wake_bounds) = self.wake;
         (uniform.ships, uniform.ship_count) = self.ships;
+        uniform.ship_count[1] = f32::from(u8::from(self.set && !cfg!(gizmo_forward_only)));
         queue.write_buffer(&self.buffer, 0, bytemuck::bytes_of(&uniform));
     }
 
     pub(crate) fn set(&mut self, queue: &wgpu::Queue, water: Water) {
-        if water != self.water {
+        if water != self.water || !self.set {
+            self.set = true;
             self.water = water;
             self.write(queue);
         }
@@ -1103,5 +1123,17 @@ mod tests {
         assert_eq!(old.sea.len(), 4);
         assert!((old.sea.waves()[0].length - 12.0).abs() < 1e-6);
         assert!((old.sea.max_height() - 0.78).abs() < 1e-6);
+    }
+
+    /// The short waves follow the wind that raised the steep waves, not a long swell from elsewhere.
+    #[test]
+    fn a_swell_does_not_turn_the_wind() {
+        let sea = Sea::still(0.0)
+            .with_wave(Wave::new(1.6, 120.0, 0.4))
+            .with_wave(Wave::new(0.2, 30.0, 0.5))
+            .with_wave(Wave::new(-0.2, 12.0, 0.2));
+        let wind = wind_of(&sea);
+        assert!(wind.x > 0.98 && wind.y.abs() < 0.2, "{wind}");
+        assert_eq!(wind_of(&Sea::still(0.0)), gizmo_math::Vec2::X);
     }
 }

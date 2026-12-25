@@ -1027,6 +1027,7 @@ pub fn capture_reflection_probes(world: &World, renderer: &mut Renderer) {
                 projection: None,
                 aspect: 1.0,
                 bounce: false,
+                floor: None,
             };
             // The HDR target stands in for the output view: a capture stops before the post
             // chain, so nothing is ever written through it.
@@ -1196,6 +1197,7 @@ pub fn capture_irradiance_volume(world: &World, renderer: &mut Renderer) {
                 projection: None,
                 aspect: 1.0,
                 bounce: true,
+                floor: None,
             };
             // The HDR target stands in for the output view: a capture stops before the post chain.
             let hdr = renderer.post.hdr_texture_view.clone();
@@ -1377,6 +1379,7 @@ fn capture_planar_reflections(
             projection: Some((oblique, cam.fov)),
             aspect,
             bounce: false,
+            floor: (normal.y > 0.99).then(|| -plane.w / normal.y),
         };
         let mut encoder = renderer
             .device
@@ -1967,6 +1970,8 @@ struct FixedView {
     /// An irradiance volume's capture: the light bounced off the scene alone, the sky left out —
     /// the background black, no environment map, skybox or backdrop (`Renderer::skip_sky`).
     bounce: bool,
+    /// A level mirror's height, for its capture: the fog starts there (`EnvironmentFrame::fog_floor`).
+    floor: Option<f32>,
 }
 
 /// The size, in whole pixels, of a view's rectangle `[x, y, w, h]` — what it is drawn at.

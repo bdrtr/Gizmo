@@ -50,6 +50,17 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A sea's short waves are a wind sea's, by a Fourier transform** (`gizmo_renderer::chop`). Under a
+  `Sea`'s own waves the water drew eight trains of sines, which seen low over the water crossed in a
+  weave. On the desktop, once a game has called `Renderer::set_water`, the waves from about nine metres
+  down to six centimetres are now thousands, summed every frame into three tiles of 256 × 256 whose
+  sizes share no simple ratio. They lean the surface and do not move it, so what floats is unchanged;
+  their mips keep the slopes' variance, which roughens what a pixel cannot show. They run down the wind
+  the sea's steepest waves run down. 0.13 ms of GPU a frame, and the water itself 0.5 ms cheaper at
+  1080p in Karayel. They are the water pipelines' own group 5: group 0 is every pipeline's, and the lit
+  shaders have no texture to spare. The forward-only path keeps the eight trains. Tests:
+  `a_swell_does_not_turn_the_wind`; on a GPU
+  `the_short_waves_are_as_steep_as_a_wind_sea_s_and_run_down_the_wind`.
 - **Clouds with height to them, that shade the world** (`gizmo_renderer::clouds`; `Clouds::with_shadow`,
   0.75 by default). `Sky::with_clouds` drew one flat layer, worked out at every pixel of the sky and
   again in the water. On the desktop the same call now gives heaps of cumulus, marched through with
@@ -626,6 +637,12 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A level mirror's picture was whited out by fog that is not there.** It is drawn from the eye's
+  image under the mirror, where a fog that thins with height is thickest, and the fog between the two
+  was counted: from sixty metres up Karayel's island stood in the sea as a white cut-out. The capture's
+  fog now starts at the mirror (`EnvironmentFrame::fog_floor`); the shader does no more work than
+  before. A tilted mirror is as it was. Tests: `a_mirror_s_picture_has_no_fog_under_the_mirror`; on a
+  GPU `a_mirror_seen_from_high_up_is_not_whited_out_by_the_fog_under_it`.
 - **The sky shook, far from the origin.** Its line of sight was worked out from two points centimetres
   before the camera, in world coordinates and 32 bits: 900 m out it stood up to two pixels aside, by
   another amount under each frame of TAA's jitter. Solved from the view-projection's rows without

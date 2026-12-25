@@ -91,6 +91,8 @@ struct Layouts {
     skeleton: wgpu::BindGroupLayout,
     instance: wgpu::BindGroupLayout,
     wire_color: wgpu::BindGroupLayout,
+    #[cfg(not(gizmo_forward_only))]
+    chop: wgpu::BindGroupLayout,
 }
 
 impl Layouts {
@@ -103,6 +105,8 @@ impl Layouts {
             skeleton: scene.skeleton_bind_group_layout.clone(),
             instance: scene.instance_bind_group_layout.clone(),
             wire_color: scene.wire_color_layout.clone(),
+            #[cfg(not(gizmo_forward_only))]
+            chop: scene.water.chop.layout.clone(),
         }
     }
 
@@ -118,6 +122,8 @@ impl Layouts {
             instance: &self.instance,
             indirect: &indirect,
             wire_color: &self.wire_color,
+            #[cfg(not(gizmo_forward_only))]
+            chop: &self.chop,
         };
         build_core_pipelines(
             device,

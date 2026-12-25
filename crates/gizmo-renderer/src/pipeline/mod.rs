@@ -663,6 +663,29 @@ impl SceneState {
         }
     }
 
+    /// Draws the sea's short waves (`crate::chop`) as they are at `elapsed` seconds, once a game has set
+    /// its water. The desktop's: the forward-only path keeps the shader's own.
+    #[cfg(not(gizmo_forward_only))]
+    pub fn update_chop(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        elapsed: f32,
+    ) {
+        if self.water.set {
+            let wind = crate::water::wind_of(&self.water.water.sea);
+            (self.water.chop).update(device, queue, encoder, wind, elapsed);
+        }
+    }
+
+    /// The water pipelines' group 5.
+    #[cfg(not(gizmo_forward_only))]
+    #[must_use]
+    pub fn chop_group(&self) -> &wgpu::BindGroup {
+        &self.water.chop.group
+    }
+
     /// Lights the scene from `map`, reflects it and draws it behind the scene, on the forward-only path,
     /// or gives the sky back with `None`. A map at another size than the cube's makes a new cube, and every
     /// view's group 0 is built again to see it. The desktop path takes a map through its reflection probes.
@@ -1552,6 +1575,8 @@ pub fn build_scene_pipelines(device: &wgpu::Device, queue: &wgpu::Queue) -> Scen
         instance: &layouts.instance,
         indirect: &indirect,
         wire_color: &wire_color_layout,
+        #[cfg(not(gizmo_forward_only))]
+        chop: &water.chop.layout,
     };
     let core_pipelines = build_core_pipelines(
         device,
@@ -1840,6 +1865,8 @@ fn layout_refs<'a>(scene: &'a SceneState, indirect: &'a wgpu::BindGroupLayout) -
         instance: &scene.instance_bind_group_layout,
         indirect,
         wire_color: &scene.wire_color_layout,
+        #[cfg(not(gizmo_forward_only))]
+        chop: &scene.water.chop.layout,
     }
 }
 

@@ -197,6 +197,10 @@ pub struct EnvironmentFrame {
     pub wireframe_color: Option<[f32; 3]>,
     /// The scene's fog (`Renderer::fog`); `None` keeps the environment preset's.
     pub fog: Option<Fog>,
+    /// The height the fog starts at, for the picture in a level mirror: it is drawn from the eye's image
+    /// under the mirror, and between the two there is no air — the mirror's own fog is what lies between
+    /// it and the eye. `None`: fog all the way from the camera.
+    pub fog_floor: Option<f32>,
     /// The sky that lights the scene (`Renderer::sky`); `None` keeps the environment preset's.
     pub sky: Option<Sky>,
     /// Rain on the scene (`Renderer::wetness`); `None` is dry.
@@ -302,7 +306,8 @@ fn preset_fog(preset: u32) -> ([f32; 3], f32, f32) {
 }
 
 /// The fog a frame stands in, as `height_fog` in `common.wgsl` reads it: rgb + density, then height
-/// falloff, base height, mode (0 exponential, 1 squared, 2 linear) and where a linear ramp starts. A
+/// falloff, base height, mode (0 exponential, 1 squared, 2 linear) and where a linear ramp starts — in
+/// the other modes, how much of the fog's thinning is before the camera ([`above_floor`]), 1. A
 /// hand-set [`Fog`] replaces the preset's outright.
 ///
 /// Settled here, once a frame, because the answer is the same for every fragment and a phone pays for a
@@ -310,8 +315,8 @@ fn preset_fog(preset: u32) -> ([f32; 3], f32, f32) {
 fn frame_fog(preset: u32, preset_2: u32, blend_t: f32, fog: Option<Fog>) -> ([f32; 4], [f32; 4]) {
     if let Some(f) = fog {
         let (mode, start) = match f.mode {
-            FogMode::Exponential => (0.0, 0.0),
-            FogMode::ExponentialSquared => (1.0, 0.0),
+            FogMode::Exponential => (0.0, 1.0),
+            FogMode::ExponentialSquared => (1.0, 1.0),
             FogMode::Linear { start } => (2.0, start),
         };
         let [r, g, b] = f.color;
@@ -334,8 +339,34 @@ fn frame_fog(preset: u32, preset_2: u32, blend_t: f32, fog: Option<Fog>) -> ([f3
     }
     (
         [color[0], color[1], color[2], density],
-        [falloff, -5.0, 0.0, 0.0],
+        [falloff, -5.0, 0.0, 1.0],
     )
+}
+
+/// The fog of a view from `eye`, `floor` metres up and more of it only: what `height_fog` starts its
+/// integral along a ray at. The part of the ray under the floor climbs to it whatever its slope, so what
+/// the fog has thinned by there is one number for the frame, and the shader does nothing more.
+///
+/// The eye's image under a sea is as deep as the eye is high, where a fog that thins with height is
+/// thickest: from sixty metres up Karayel's island stood in the water as a white paper cut-out
+/// (2026-12-25), and the higher the camera the whiter.
+fn above_floor(
+    (mut fog, mut shape): ([f32; 4], [f32; 4]),
+    eye: f32,
+    floor: Option<f32>,
+) -> ([f32; 4], [f32; 4]) {
+    let thins = shape[0] * (floor.unwrap_or(eye) - eye).max(0.0);
+    if shape[2] > 1.5 || thins <= 0.0 {
+        return (fog, shape);
+    }
+    if thins > 60.0 {
+        // Past what a float holds, and past seeing anything in the mirror from up there.
+        fog[3] = 0.0;
+        shape[0] = 0.0;
+    } else {
+        shape[3] = (-thins).exp();
+    }
+    (fog, shape)
 }
 
 /// What fills the frame where nothing is drawn when the camera asks for nothing else
@@ -740,11 +771,15 @@ impl SceneUniforms {
         // none, an exponential fog of no density.
         let (fog, fog_shape) = match environment.fog {
             Some(f) if f.display => ([f.color[0], f.color[1], f.color[2], 0.0], [0.0; 4]),
-            fog => frame_fog(
-                environment.preset,
-                environment.preset_2,
-                environment.blend_t,
-                fog,
+            fog => above_floor(
+                frame_fog(
+                    environment.preset,
+                    environment.preset_2,
+                    environment.blend_t,
+                    fog,
+                ),
+                camera.position.y,
+                environment.fog_floor,
             ),
         };
         Self {
@@ -1005,7 +1040,7 @@ mod tests {
     /// is left with arithmetic.
     #[test]
     fn the_fog_is_settled_before_the_shader_sees_it() {
-        let sunset = ([0.85, 0.38, 0.15, 0.025], [0.08, -5.0, 0.0, 0.0]);
+        let sunset = ([0.85, 0.38, 0.15, 0.025], [0.08, -5.0, 0.0, 1.0]);
         assert_eq!(frame_fog(0, 3, 0.0, None), sunset);
         assert_eq!(
             frame_fog(0, 3, 0.0005, None),
@@ -1030,7 +1065,7 @@ mod tests {
         let set = Fog::new([0.1, 0.2, 0.3], 0.5).with_height(0.25, 2.0);
         assert_eq!(
             frame_fog(0, 1, 0.5, Some(set)),
-            ([0.1, 0.2, 0.3, 0.5], [0.25, 2.0, 0.0, 0.0]),
+            ([0.1, 0.2, 0.3, 0.5], [0.25, 2.0, 0.0, 1.0]),
             "a hand-set one wins"
         );
         assert_eq!(frame_fog(0, 1, 0.5, Some(set.squared())).1[2], 1.0);
@@ -1480,5 +1515,41 @@ mod tests {
                 out.push(path);
             }
         }
+    }
+
+    /// **A level mirror's picture stands in the air over the mirror, not under it.** The shader's
+    /// integral with what `above_floor` hands it is the fog summed step by step along the part of the
+    /// ray above the floor, for a camera's image under it at any depth.
+    #[test]
+    fn a_mirror_s_picture_has_no_fog_under_the_mirror() {
+        let settings = frame_fog(0, 0, 0.0, Some(Fog::new([0.5; 3], 0.002)));
+        assert_eq!(above_floor(settings, 7.0, None), settings);
+        assert_eq!(above_floor(settings, 7.0, Some(2.0)), settings);
+        for (depth, far, high) in [
+            (3.0f32, 200.0f32, 20.0f32),
+            (60.0, 900.0, 80.0),
+            (400.0, 900.0, 5.0),
+        ] {
+            let floor = 2.0;
+            let eye = floor - depth;
+            let (fog, shape) = above_floor(settings, eye, Some(floor));
+            let (rise, length) = (depth + high, (far * far + (depth + high).powi(2)).sqrt());
+            let rate = shape[0] * rise / length;
+            let shaders =
+                fog[3] * (-shape[0] * (eye - shape[1])).exp() * (shape[3] - (-rate * length).exp())
+                    / rate;
+            let steps = 20_000;
+            let summed: f32 = (0..steps)
+                .map(|i| eye + rise * (i as f32 + 0.5) / steps as f32)
+                .filter(|y| *y > floor)
+                .map(|y| fog[3] * (-shape[0] * (y - shape[1])).exp() * length / steps as f32)
+                .sum();
+            assert!(
+                (shaders / summed - 1.0).abs() < 0.01,
+                "{depth} m under: the shader's {shaders}, the air's {summed}"
+            );
+        }
+        let (fog, shape) = above_floor(settings, -5000.0, Some(0.0));
+        assert_eq!((fog[3], shape[0]), (0.0, 0.0));
     }
 }

@@ -1827,6 +1827,7 @@ fn a_view_is_fitted_to_its_own_shape() {
         projection: None,
         aspect: 3.5,
         bounce: false,
+        floor: None,
     };
     assert_eq!(
         super::view_aspect(Some(&mirror), Some([0.0, 0.0, 128.0, 64.0]), (128, 128)),

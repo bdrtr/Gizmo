@@ -311,3 +311,85 @@ fn a_mirror_of_less_detail_reflects_the_stand_in() {
         "the glass of less detail has {plain_glass:?}, the whole one {glass:?}"
     );
 }
+
+/// A looking-glass sea in a thin haze that thins with height, a red block standing out of it, seen from
+/// sixty metres up: how red the block's side is where it is seen directly, and in the glass, 0–1.
+fn block_from_high_up() -> Option<(f32, f32)> {
+    let built = GpuFrames::new(SIZE, SIZE, |scene, _state| {
+        scene.renderer.fog = Some(Fog::new([0.8, 0.8, 0.8], 0.002));
+        let world = &mut *scene.world;
+        world.spawn_bundle((
+            Transform::new(Vec3::new(0.0, -0.05, 0.0)).with_scale(Vec3::new(400.0, 0.05, 400.0)),
+            GlobalTransform::default(),
+            MeshSource("standard_cube".into()),
+            MaterialDesc::new().with_unlit(Vec4::new(0.0, 0.0, 0.0, 1.0)),
+            MeshRenderer::new(),
+            PlanarReflection::new().plain().facing(Vec3::Y, 1.0),
+        ));
+        world.spawn_bundle((
+            Transform::new(Vec3::new(40.0, 14.0, 0.0)).with_scale(Vec3::splat(14.0)),
+            GlobalTransform::default(),
+            MeshSource("standard_cube".into()),
+            // (A lit surface: an unlit one stands in no fog.)
+            MaterialDesc::new().with_pbr(Vec4::new(0.9, 0.0, 0.0, 1.0), 0.9, 0.0),
+            MeshRenderer::new(),
+        ));
+        world.spawn_bundle((
+            Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_arc(
+                Vec3::NEG_Z,
+                Vec3::new(1.0, -0.4, 0.2).normalize(),
+            )),
+            GlobalTransform::default(),
+            DirectionalLight::new(Vec3::ONE, 4.0, LightRole::Sun),
+        ));
+        world.spawn_bundle(CameraBundle {
+            position: Vec3::new(-120.0, 60.0, 0.0),
+            yaw: 0.0,
+            pitch: -0.39,
+            primary: true,
+            ..Default::default()
+        });
+    });
+    let mut run = match built {
+        Ok(run) => run,
+        Err(e) => {
+            eprintln!("skipping: no usable GPU adapter ({e})");
+            return None;
+        }
+    };
+    for _ in 0..4 {
+        run.frame(0.0, idle);
+    }
+    let frame = run.capture();
+    let pixels = frame.as_chunks::<4>().0;
+    if let Ok(dir) = std::env::var("PLANAR_DUMP") {
+        let mut bytes = format!("P6 {SIZE} {SIZE} 255\n").into_bytes();
+        bytes.extend(pixels.iter().flat_map(|p| [p[0], p[1], p[2]]));
+        let _ = std::fs::write(format!("{dir}/high.ppm"), bytes);
+    }
+    // The block's side meets the glass at the angle `atan(60 / 146)`, just under the frame's middle.
+    let red = |rows: std::ops::Range<usize>| {
+        let n = (rows.len() * 10) as f32;
+        rows.flat_map(|y| (91..101).map(move |x| y * SIZE as usize + x))
+            .map(|at| (f32::from(pixels[at][0]) - f32::from(pixels[at][1])) / 255.0)
+            .sum::<f32>()
+            / n
+    };
+    Some((red(82..92), red(104..114)))
+}
+
+/// **What stands in a level mirror stands in the air over it.** The capture is drawn from the eye's
+/// image, sixty metres under the glass, where a fog that thins with height is twenty times as thick: the
+/// reflected block was the fog's own colour, a white cut-out on the water.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_mirror_seen_from_high_up_is_not_whited_out_by_the_fog_under_it() {
+    let Some((direct, mirrored)) = block_from_high_up() else {
+        return;
+    };
+    // (0.62 and 0.52: the haze between the eye and the glass takes the rest. It was 0.05.)
+    assert!(
+        direct > 0.5 && mirrored > direct * 0.7,
+        "the block is {direct} red seen directly and {mirrored} in the glass"
+    );
+}

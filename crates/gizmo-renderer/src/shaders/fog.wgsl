@@ -22,11 +22,12 @@ fn height_fog(world_pos: vec3<f32>, camera_pos: vec3<f32>, fog: vec4<f32>, fog_s
     let falloff = fog_shape.x;
 
     // Volumetric analytical scattering (height-decay fog integration): `(1 - e^(-rate·dist)) / rate`
+    // (`fog_shape.w` is that 1, and less in a level mirror's capture: `frame_uniforms::above_floor`)
     // along the ray. Its limit is `dist` whenever the rate is ~0: a level ray, or fog that does not thin
     // with height at all (`Fog::height_falloff == 0`), which the division would turn to NaN.
     let rate = falloff * view_dir.y;
     let level = abs(rate) < 0.000001;
-    let along_ray = select((1.0 - exp(-rate * dist)) / select(rate, 1.0, level), dist, level);
+    let along_ray = select((fog_shape.w - exp(-rate * dist)) / select(rate, 1.0, level), dist, level);
     // Past 64 the exponential below is 1 in an f32 anyway, and an infinity would turn to NaN in the `mix`.
     let thickness = min(density * exp(-falloff * (camera_pos.y - fog_shape.y)) * along_ray, 64.0);
 
