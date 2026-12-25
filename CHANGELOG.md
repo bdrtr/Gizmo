@@ -50,6 +50,15 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`PlanarReflection::detail` — a mirror may keep less of the scene's detail** (`with_detail`, 1 by
+  default: all of it). A capture drew every leaf the frame did, and a reflection broken up by waves
+  shows none of them. A mirror of less detail asks each `DrawDistance` as if everything stood
+  `1 / detail` times as far off, so the plain stand-ins come in and the undergrowth goes that much
+  sooner in it than in the frame; the lights stay the frame's. `DrawDistance` is now in the copy of
+  the world the draw reads. Karayel's cliffs at 0.4: the capture's geometry 2.2 → 1.3 ms of GPU.
+  Tests: `a_view_of_less_detail_has_the_stand_in_sooner`,
+  `a_mirror_keeps_the_scene_s_detail_until_it_is_asked_for_less`; on a GPU
+  `a_mirror_of_less_detail_reflects_the_stand_in`.
 - **`Water::whitecaps` — the sea's sharpest crests break** (`with_whitecaps`, off by default). The
   foam a sea put on itself was a fleck on the chop, cut out by a hard threshold: Karayel's open
   sea had white spoons on it and no breaking wave. Now the crests that stand out of the sea by

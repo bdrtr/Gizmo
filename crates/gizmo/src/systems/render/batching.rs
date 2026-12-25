@@ -985,7 +985,12 @@ pub(super) fn collect_draw_items(
     // entity, so hiding a vehicle hides its wheels. Before it, a hidden parent left 1 886 of a
     // pair's 2 946 pixels on screen. The set is built from the same two borrows both paths hold,
     // and it costs nothing on a frame with nothing hidden.
-    let hidden = super::collect_hidden(world, &world.query::<&crate::core::component::Children>());
+    // (A mirror's capture that keeps less of the scene's detail decides the draw distances itself.)
+    let hidden = super::hidden::collect_hidden_seen(
+        world,
+        &world.query::<&crate::core::component::Children>(),
+        renderer.capture_detail.map(|detail| (cam_pos, detail)),
+    );
     // **Editor furniture only in an editor's view** (`Renderer::draws_editor_furniture`, which
     // `draw_camera_into` sets for the editor's Scene panel). A game has none, so for a game this is a
     // no-op. Every other view leaves it out: since 2026-11-01 the studio captures reflection probes

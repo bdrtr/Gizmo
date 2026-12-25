@@ -411,6 +411,11 @@ pub struct Renderer {
     pub planar: crate::planar::PlanarReflections,
     /// This view is itself a capture: mirrors are left out of it.
     pub skip_mirrors: bool,
+    /// Set while a mirror's capture is drawn that keeps less than the scene's whole detail
+    /// ([`PlanarReflection::detail`](crate::components::PlanarReflection::detail)): what the view
+    /// draws is then decided by its own distances rather than by the frame's marks. `None` for every
+    /// other view.
+    pub capture_detail: Option<f32>,
     /// This view captures the light bounced into an irradiance volume: what stands for the sky —
     /// the background, an environment map, a skybox or backdrop — is left out of it, as the lighting
     /// pass adds the sky to every surface itself.

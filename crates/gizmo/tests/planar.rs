@@ -8,7 +8,7 @@
 
 use gizmo::core::input::Input;
 use gizmo::prelude::*;
-use gizmo::renderer::components::{LightRole, PlanarReflection};
+use gizmo::renderer::components::{DrawDistance, LightRole, PlanarReflection};
 use gizmo::renderer::Fog;
 use gizmo::simple::{GpuFrames, SimpleSceneState};
 
@@ -221,5 +221,93 @@ fn a_shadowless_capture_reflects_a_shaded_wall_as_lit() {
         "the wall in the glass is {} with its shadow and {} in the shadowless capture",
         whole.1,
         shadowless.1
+    );
+}
+
+/// A looking-glass floor and over it, in one place eight metres off, a red block drawn within twelve
+/// metres and a green one drawn beyond them: how many pixels are (red, green) in the upper part of
+/// the frame, where the block itself is, and in the lower, where the glass has it.
+fn two_details(mirror: PlanarReflection) -> Option<[(usize, usize); 2]> {
+    let built = GpuFrames::new(SIZE, SIZE, move |scene, _state| {
+        let world = &mut *scene.world;
+        world.spawn_bundle((
+            Transform::new(Vec3::new(4.0, -0.05, 0.0)).with_scale(Vec3::new(12.0, 0.05, 12.0)),
+            GlobalTransform::default(),
+            MeshSource("standard_cube".into()),
+            MaterialDesc::new().with_unlit(Vec4::new(0.0, 0.0, 0.0, 1.0)),
+            MeshRenderer::new(),
+            mirror.facing(Vec3::Y, 1.0),
+        ));
+        for (colour, range) in [
+            (Vec4::new(1.0, 0.0, 0.0, 1.0), DrawDistance::within(12.0)),
+            (Vec4::new(0.0, 1.0, 0.0, 1.0), DrawDistance::beyond(12.0)),
+        ] {
+            let block = world.spawn_bundle((
+                Transform::new(Vec3::new(5.0, 1.6, 0.0)).with_scale(Vec3::splat(0.6)),
+                GlobalTransform::default(),
+                MeshSource("standard_cube".into()),
+                MaterialDesc::new().with_unlit(colour),
+                MeshRenderer::new(),
+            ));
+            world.add_component(block, range);
+        }
+        let camera = world.spawn_bundle(CameraBundle {
+            position: Vec3::new(-3.0, 2.2, 0.0),
+            yaw: 0.0,
+            pitch: -0.3,
+            primary: true,
+            ..Default::default()
+        });
+        if let Some(mut c) = world.query_mut::<&mut Camera>().get_mut(camera) {
+            c.clear_color = Some(Vec3::ZERO);
+        }
+    });
+    let mut run = match built {
+        Ok(run) => run,
+        Err(e) => {
+            eprintln!("skipping: no usable GPU adapter ({e})");
+            return None;
+        }
+    };
+    for _ in 0..4 {
+        run.frame(0.0, idle);
+    }
+    let frame = run.capture();
+    let pixels = frame.as_chunks::<4>().0;
+    let (upper, lower) = pixels.split_at(pixels.len() * 9 / 20);
+    let count = |part: &[[u8; 4]]| {
+        let more = |a: u8, b: u8| i32::from(a) - i32::from(b) > 60;
+        (
+            part.iter().filter(|p| more(p[0], p[1])).count(),
+            part.iter().filter(|p| more(p[1], p[0])).count(),
+        )
+    };
+    Some([count(upper), count(lower)])
+}
+
+/// **A mirror of less detail reflects the plain stand-in while the frame has the model.** Whole, the
+/// glass has the red block the frame has; at two fifths of the detail the frame still has the red
+/// one and the glass the green — from the same place, so as large.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_mirror_of_less_detail_reflects_the_stand_in() {
+    let (Some([frame, glass]), Some([plain_frame, plain_glass])) = (
+        two_details(PlanarReflection::new()),
+        two_details(PlanarReflection::new().with_detail(0.4)),
+    ) else {
+        return;
+    };
+    assert!(frame.0 > 40 && frame.1 == 0, "the frame has {frame:?}");
+    assert!(
+        glass.0 > 40 && glass.1 == 0,
+        "the whole glass has {glass:?}"
+    );
+    assert!(
+        plain_frame.0 > 40 && plain_frame.1 == 0,
+        "with less detail in the glass the frame has {plain_frame:?}"
+    );
+    assert!(
+        plain_glass.0 == 0 && plain_glass.1 * 10 > glass.0 * 8,
+        "the glass of less detail has {plain_glass:?}, the whole one {glass:?}"
     );
 }

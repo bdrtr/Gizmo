@@ -42,6 +42,19 @@ pub struct PlanarReflection {
     /// `false` (the default) draws them; [`without_shadows`](Self::without_shadows) asks for this.
     #[serde(default)]
     pub shadowless: bool,
+    /// How much of the scene's detail the capture keeps, `0.01..=1`: it asks a
+    /// [`DrawDistance`](crate::components::DrawDistance) as if everything stood `1 / detail` times as
+    /// far off, so the plain stand-ins come in, and what is only drawn near goes, that much sooner in
+    /// the reflection than in the frame. At 0.4 a wood whose leaves are drawn within 300 m has them
+    /// within 120 m of its reflection. The lights stay the frame's. 1 (the default) reflects what the
+    /// frame draws; [`with_detail`](Self::with_detail) sets it.
+    #[serde(default = "whole")]
+    pub detail: f32,
+}
+
+/// What a mirror saved before it had a `detail` keeps: all of it.
+fn whole() -> f32 {
+    1.0
 }
 
 impl Default for PlanarReflection {
@@ -52,6 +65,7 @@ impl Default for PlanarReflection {
             reflectance: 1.0,
             plain: false,
             shadowless: false,
+            detail: whole(),
         }
     }
 }
@@ -94,6 +108,14 @@ impl PlanarReflection {
     #[must_use]
     pub fn without_shadows(mut self) -> Self {
         self.shadowless = true;
+        self
+    }
+
+    /// The same mirror with a capture that keeps [`detail`](Self::detail) of the scene's detail,
+    /// clamped to `0.01..=1`.
+    #[must_use]
+    pub fn with_detail(mut self, detail: f32) -> Self {
+        self.detail = detail.clamp(0.01, 1.0);
         self
     }
 

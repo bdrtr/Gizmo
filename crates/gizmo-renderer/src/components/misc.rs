@@ -458,7 +458,8 @@ mod lod_tests {
 /// door: out of its range the entity and its subtree are not drawn, cast no shadow, and their
 /// lights light nothing — so each of the two models can carry its own lamps. The frame's
 /// preparation keeps it ([`OutOfDrawDistance`]), by the distance from the frame's camera to the
-/// entity's origin; every view of the frame — a mirror's, a probe's — draws what the camera's does.
+/// entity's origin; every view of the frame — a mirror's, a probe's — draws what the camera's does,
+/// but a mirror asked for less ([`PlanarReflection::detail`](crate::components::PlanarReflection::detail)).
 ///
 /// The switch is a hard one, with a band about each edge (three hundredths of it either way) in
 /// which the entity stays as it was: a camera idling on the edge does not flick it, and a pair

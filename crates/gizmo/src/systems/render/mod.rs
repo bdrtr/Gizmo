@@ -1283,7 +1283,7 @@ fn capture_planar_reflections(
     let frustum = crate::math::Frustum::from_matrix(&(projection * Camera::view(eye, turn)));
 
     // Which mirrors, decided before anything is drawn.
-    let visible: Vec<(Entity, gizmo_math::Vec4, bool, bool)> = {
+    let visible: Vec<(Entity, gizmo_math::Vec4, PlanarReflection)> = {
         let transforms = world.query::<&gizmo_physics_core::components::GlobalTransform>();
         let meshes = world.query::<&crate::renderer::components::Mesh>();
         let renderers = world.query::<&MeshRenderer>();
@@ -1304,8 +1304,7 @@ fn capture_planar_reflections(
                 (in_view && plane.truncate().dot(eye) + plane.w > 0.0).then_some((
                     *id,
                     plane,
-                    reflection.plain,
-                    reflection.shadowless,
+                    *reflection,
                 ))
             })
             .collect()
@@ -1318,7 +1317,7 @@ fn capture_planar_reflections(
     let taa = renderer.taa.take();
     let ssgi = renderer.ssgi.take();
     let history = renderer.previous_view_proj.take();
-    for (owner, plane, plain, shadowless) in visible {
+    for (owner, plane, reflection) in visible {
         if !renderer.planar.prepare(owner.id(), size) {
             let texture = renderer.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("planar_reflection"),
@@ -1387,8 +1386,11 @@ fn capture_planar_reflections(
         let hdr = renderer.post.hdr_texture_view.clone();
         // A plain capture (`PlanarReflection::plain`) is drawn without ambient occlusion and without
         // the volumetric light: put aside for this view, as the frame's history is for every mirror.
-        let spared = plain.then(|| (renderer.ssao.take(), renderer.volumetric.take()));
-        if shadowless {
+        let spared = reflection
+            .plain
+            .then(|| (renderer.ssao.take(), renderer.volumetric.take()));
+        renderer.capture_detail = (reflection.detail < 1.0).then(|| reflection.detail.max(0.01));
+        if reflection.shadowless {
             // (and, for `PlanarReflection::without_shadows`, with no shadow pass of its own)
             view::draw_shadowless_capture(world, &mut encoder, &hdr, renderer, camera, fixed);
         } else {
@@ -1404,6 +1406,7 @@ fn capture_planar_reflections(
                 Some(fixed),
             );
         }
+        renderer.capture_detail = None;
         if let Some((ssao, volumetric)) = spared {
             renderer.ssao = ssao;
             renderer.volumetric = volumetric;

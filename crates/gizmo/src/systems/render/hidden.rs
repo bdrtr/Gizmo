@@ -48,24 +48,11 @@ use gizmo_renderer::components::{DrawDistance, OutOfDrawDistance};
 /// by the frame's preparation, after the transforms are settled; [`collect_hidden`] then hides the
 /// marked ones with all below them.
 pub fn keep_draw_distances(world: &mut World, camera: gizmo_math::Vec3) {
-    let changes: Vec<(Entity, bool)> = {
-        let placed = world.query::<&gizmo_physics_core::components::GlobalTransform>();
-        let local = world.query::<&gizmo_physics_core::components::Transform>();
-        let out = world.query::<&OutOfDrawDistance>();
-        world
-            .query::<(gizmo_core::Entity, &DrawDistance)>()
-            .iter()
-            .filter_map(|(entity, range)| {
-                let at = placed
-                    .get(entity)
-                    .map(|g| g.matrix.w_axis.truncate())
-                    .or_else(|| local.get(entity).map(|t| t.position))?;
-                let shown = out.get(entity).is_none();
-                let shows = range.shows((at - camera).length(), shown);
-                (shows != shown).then_some((entity, shows))
-            })
-            .collect()
-    };
+    let changes: Vec<(Entity, bool)> = judge_draw_distances(world, camera, 1.0)
+        .into_iter()
+        .filter(|(_, shown, shows)| shown != shows)
+        .map(|(entity, _, shows)| (entity, shows))
+        .collect();
     for (entity, shows) in changes {
         if shows {
             world.remove_component::<OutOfDrawDistance>(entity);
@@ -73,6 +60,34 @@ pub fn keep_draw_distances(world: &mut World, camera: gizmo_math::Vec3) {
             world.add_component(entity, OutOfDrawDistance);
         }
     }
+}
+
+/// Every entity with a [`DrawDistance`]: whether the frame's marks have it shown, and whether it shows
+/// from `eye` with everything `times` as far off as it is.
+fn judge_draw_distances(
+    world: &World,
+    eye: gizmo_math::Vec3,
+    times: f32,
+) -> Vec<(Entity, bool, bool)> {
+    let placed = world.query::<&gizmo_physics_core::components::GlobalTransform>();
+    let local = world.query::<&gizmo_physics_core::components::Transform>();
+    let out = world.query::<&OutOfDrawDistance>();
+    world
+        .query::<(gizmo_core::Entity, &DrawDistance)>()
+        .iter()
+        .filter_map(|(entity, range)| {
+            let at = placed
+                .get(entity)
+                .map(|g| g.matrix.w_axis.truncate())
+                .or_else(|| local.get(entity).map(|t| t.position))?;
+            let shown = out.get(entity).is_none();
+            Some((
+                entity,
+                shown,
+                range.shows((at - eye).length() * times, shown),
+            ))
+        })
+        .collect()
 }
 
 /// Every entity that must not be drawn: those carrying `IsHidden`, those the frame's camera is out
@@ -87,18 +102,39 @@ pub fn keep_draw_distances(world: &mut World, camera: gizmo_math::Vec3) {
 /// stranger is not under the hidden entity.
 #[must_use]
 pub fn collect_hidden(world: &World, children: &Query<'_, &Children>) -> HashSet<Entity> {
+    collect_hidden_seen(world, children, None)
+}
+
+/// [`collect_hidden`] for a view that keeps its own draw distances: with `seen`, an eye and a share of
+/// the detail, a `DrawDistance` is asked about everything as if it stood `1 / detail` times as far from
+/// that eye (`PlanarReflection::detail`), instead of the frame's marks being read. In an edge's band an
+/// entity is as the frame has it, so a model and its stand-in still never show together.
+pub(super) fn collect_hidden_seen(
+    world: &World,
+    children: &Query<'_, &Children>,
+    seen: Option<(gizmo_math::Vec3, f32)>,
+) -> HashSet<Entity> {
     let mut out: HashSet<Entity> = HashSet::new();
     let mut stack: Vec<Entity> = world
         .query::<(gizmo_core::Entity, &IsHidden)>()
         .iter()
         .map(|(entity, _)| entity)
         .collect();
-    stack.extend(
-        world
-            .query::<(gizmo_core::Entity, &OutOfDrawDistance)>()
-            .iter()
-            .map(|(entity, _)| entity),
-    );
+    if let Some((eye, detail)) = seen {
+        stack.extend(
+            judge_draw_distances(world, eye, 1.0 / detail)
+                .into_iter()
+                .filter(|(_, _, shows)| !shows)
+                .map(|(entity, ..)| entity),
+        );
+    } else {
+        stack.extend(
+            world
+                .query::<(gizmo_core::Entity, &OutOfDrawDistance)>()
+                .iter()
+                .map(|(entity, _)| entity),
+        );
+    }
     // The set doubles as the visited set. A `Parent`/`Children` cycle should be impossible, but
     // "should be" is what makes an infinite loop in a render pass; descending only into ids the
     // set did not already have makes the walk terminate whatever the hierarchy looks like.
@@ -161,6 +197,40 @@ mod draw_distance_tests {
         assert!(ring.shows(30.0, false) && !ring.shows(5.0, true) && !ring.shows(80.0, true));
         assert!(DrawDistance::beyond(10.0).shows(1.0e9, false));
         assert!(DrawDistance::within(10.0).shows(0.0, false));
+    }
+
+    /// **A view that keeps less of the detail has the stand-in sooner, and never both.** The camera
+    /// near enough for the model, a view of two fifths of the detail shows the stand-in from the same
+    /// place; at every distance exactly one of the two is hidden, in either's band too; and the
+    /// frame's own marks are left as they were.
+    #[test]
+    fn a_view_of_less_detail_has_the_stand_in_sooner() {
+        let mut world = World::new();
+        let near = world.spawn_bundle((Transform::new(Vec3::ZERO), DrawDistance::within(100.0)));
+        let far = world.spawn_bundle((Transform::new(Vec3::ZERO), DrawDistance::beyond(100.0)));
+        for step in 0..150 {
+            let eye = Vec3::new(step as f32, 0.0, 0.0);
+            keep_draw_distances(&mut world, eye);
+            let children = world.query::<&Children>();
+            let frame = collect_hidden(&world, &children);
+            let mirror = collect_hidden_seen(&world, &children, Some((eye, 0.4)));
+            assert_eq!(
+                mirror.contains(&near) as u8 + mirror.contains(&far) as u8,
+                1,
+                "one of the two at {step} m"
+            );
+            assert!(
+                !(frame.contains(&near) && mirror.contains(&far)),
+                "the mirror has more detail than the frame at {step} m"
+            );
+            if step == 60 {
+                assert!(frame.contains(&far) && mirror.contains(&near));
+            }
+            if step == 30 {
+                assert!(frame.contains(&far) && mirror.contains(&far));
+            }
+            assert_eq!(frame, collect_hidden(&world, &children));
+        }
     }
 }
 

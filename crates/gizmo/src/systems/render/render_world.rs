@@ -283,6 +283,7 @@ pub fn render_extractor() -> Extractor {
         .component::<Parent>()
         .component::<IsHidden>()
         .component::<crate::renderer::components::OutOfDrawDistance>()
+        .component::<crate::renderer::components::DrawDistance>()
         .component::<EditorOnly>()
         .component::<crate::core::pool::Pooled>()
         // Cameras and what they see through.
@@ -391,7 +392,6 @@ mod render_world_tests {
     /// of them in another form — each with that form.
     const PREPARED: &[(&str, &str)] = &[
         ("Gizmos", "taken into the `GizmoFrame` resource by `end_debug_line_frame`"),
-        ("DrawDistance", "read by `keep_draw_distances`, which marks what the camera is out of range of `OutOfDrawDistance`; the draw reads the mark"),
         ("FrameProfiler", "written by the preparation's laps, on the game world; the draw writes its laps to `Renderer::draw_laps` and the next preparation moves them in"),
         ("ParticleEmitter", "stepped by `step_particle_emitters`; the draw reads `ParticleSpawns`"),
         ("PhysicsWorld", "its fluid zones handed over as `WaterVolumes`"),

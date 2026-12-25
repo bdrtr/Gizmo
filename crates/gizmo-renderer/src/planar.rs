@@ -181,6 +181,22 @@ mod tests {
         assert_eq!(old, PlanarReflection::water().plain());
     }
 
+    /// A mirror keeps the scene's whole detail until it is asked for less, never none of it, and one
+    /// saved before it could be asked loads keeping it.
+    #[test]
+    fn a_mirror_keeps_the_scene_s_detail_until_it_is_asked_for_less() {
+        use crate::components::PlanarReflection;
+        assert_eq!(PlanarReflection::water().detail, 1.0);
+        assert_eq!(PlanarReflection::new().with_detail(0.4).detail, 0.4);
+        assert_eq!(PlanarReflection::new().with_detail(7.0).detail, 1.0);
+        assert!(PlanarReflection::new().with_detail(0.0).detail > 0.0);
+        let mut saved = serde_json::to_value(PlanarReflection::water().with_detail(0.4))
+            .expect("a mirror serialises");
+        saved.as_object_mut().expect("as a map").remove("detail");
+        let old: PlanarReflection = serde_json::from_value(saved).expect("an old mirror loads");
+        assert_eq!(old, PlanarReflection::water());
+    }
+
     #[test]
     fn a_reflection_mirrors_across_the_plane_and_fixes_points_on_it() {
         assert_eq!(
