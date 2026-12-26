@@ -121,6 +121,42 @@ impl super::AssetManager {
         width: u32,
         height: u32,
     ) -> Result<bool, AssetError> {
+        self.write_live_texture(device, queue, layout, key, rgba, (width, height), false)
+    }
+
+    /// Writes a **picture** the game draws while it runs — an instrument's screen, a television, a page of
+    /// text on a wall: [`write_data_texture`](Self::write_data_texture) with the pixels read as sRGB colours
+    /// and every level of the mip chain made again at each write, so it neither shimmers from across the room
+    /// nor smears at a grazing angle.
+    ///
+    /// # Errors
+    /// As [`write_data_texture`](Self::write_data_texture).
+    #[allow(clippy::too_many_arguments)]
+    pub fn write_picture_texture(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        layout: &wgpu::BindGroupLayout,
+        key: &str,
+        rgba: &[u8],
+        width: u32,
+        height: u32,
+    ) -> Result<bool, AssetError> {
+        self.write_live_texture(device, queue, layout, key, rgba, (width, height), true)
+    }
+
+    /// Both of the above: `picture` is sRGB with mipmaps, data is linear with one level.
+    #[allow(clippy::too_many_arguments)]
+    fn write_live_texture(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        layout: &wgpu::BindGroupLayout,
+        key: &str,
+        rgba: &[u8],
+        (width, height): (u32, u32),
+        picture: bool,
+    ) -> Result<bool, AssetError> {
         if width == 0 || height == 0 {
             return Err(AssetError::ZeroDimensionTexture {
                 cache_key: key.to_string(),
@@ -150,23 +186,47 @@ impl super::AssetManager {
             bytes_per_row: Some(4 * width),
             rows_per_image: Some(height),
         };
+        let (format, levels, usage) = if picture {
+            (
+                wgpu::TextureFormat::Rgba8UnormSrgb,
+                crate::texture_quality::mip_level_count(width, height),
+                crate::texture_quality::MIPPED_TEXTURE_USAGE,
+            )
+        } else {
+            (
+                wgpu::TextureFormat::Rgba8Unorm,
+                1,
+                wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            )
+        };
+        let mips = picture.then(|| {
+            &*self
+                .picture_mips
+                .get_or_insert_with(|| crate::texture_quality::MipmapBlitter::new(device, format))
+        });
+        let write = |texture: &wgpu::Texture| {
+            queue.write_texture(texture.as_image_copy(), rgba, rows, extent);
+            if let Some(mips) = mips {
+                mips.generate(device, queue, texture, levels);
+            }
+        };
         if let Some((texture, w, h)) = self.data_textures.get(key) {
-            if (*w, *h) == (width, height) {
-                queue.write_texture(texture.as_image_copy(), rgba, rows, extent);
+            if (*w, *h) == (width, height) && texture.format() == format {
+                write(texture);
                 return Ok(false);
             }
         }
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some(key),
             size: extent,
-            mip_level_count: 1,
+            mip_level_count: levels,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            format,
+            usage,
             view_formats: &[],
         });
-        queue.write_texture(texture.as_image_copy(), rgba, rows, extent);
+        write(&texture);
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let sampler = crate::texture_quality::material_sampler(
             device,
@@ -175,7 +235,7 @@ impl super::AssetManager {
             wgpu::AddressMode::ClampToEdge,
             wgpu::FilterMode::Linear,
             wgpu::FilterMode::Linear,
-            false,
+            levels > 1,
         );
         let bg =
             self.assemble_single_texture_bind_group(device, queue, layout, &view, &sampler, key);

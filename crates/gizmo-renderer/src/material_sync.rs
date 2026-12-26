@@ -570,7 +570,8 @@ mod decide_tests {
 #[derive(Debug, Default, Clone)]
 pub struct TextureWrites(pub Vec<TextureWrite>);
 
-/// One write of [`TextureWrites`]: a texture's name, size and RGBA8 pixels (data, read as they are).
+/// One write of [`TextureWrites`]: a texture's name, size and RGBA8 pixels — data, read as they are
+/// ([`new`](Self::new)), or a picture to look at ([`picture`](Self::picture)).
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct TextureWrite {
@@ -582,6 +583,8 @@ pub struct TextureWrite {
     pub height: u32,
     /// `width × height × 4` bytes, rows top first.
     pub rgba: Vec<u8>,
+    /// Whether the pixels are sRGB colours, mipmapped at every write, rather than data.
+    pub picture: bool,
 }
 
 impl TextureWrite {
@@ -593,11 +596,23 @@ impl TextureWrite {
             width,
             height,
             rgba,
+            picture: false,
+        }
+    }
+
+    /// `rgba` as a picture: sRGB colours, with mipmaps made again at each write — a screen the game draws
+    /// ([`AssetManager::write_picture_texture`](crate::asset::AssetManager::write_picture_texture)).
+    #[must_use]
+    pub fn picture(key: impl Into<String>, width: u32, height: u32, rgba: Vec<u8>) -> Self {
+        Self {
+            picture: true,
+            ..Self::new(key, width, height, rgba)
         }
     }
 }
 
-/// Applies and clears [`TextureWrites`] through [`Renderer::write_data_texture`](crate::Renderer::write_data_texture).
+/// Applies and clears [`TextureWrites`] through [`Renderer::write_data_texture`](crate::Renderer::write_data_texture)
+/// and [`Renderer::write_picture_texture`](crate::Renderer::write_picture_texture).
 /// A texture made (again) — its first write, or a new size — has the materials naming it built again over it;
 /// a write the renderer refuses is logged and dropped, and the rest still land.
 pub fn apply_texture_writes(world: &mut World, renderer: &crate::Renderer) {
@@ -607,7 +622,12 @@ pub fn apply_texture_writes(world: &mut World, renderer: &crate::Renderer) {
     let list = std::mem::take(&mut writes.0);
     drop(writes);
     for w in list {
-        match renderer.write_data_texture(&w.key, &w.rgba, w.width, w.height) {
+        let written = if w.picture {
+            renderer.write_picture_texture(&w.key, &w.rgba, w.width, w.height)
+        } else {
+            renderer.write_data_texture(&w.key, &w.rgba, w.width, w.height)
+        };
+        match written {
             Ok(false) => {}
             Ok(true) => {
                 let names = |m: &Material| {

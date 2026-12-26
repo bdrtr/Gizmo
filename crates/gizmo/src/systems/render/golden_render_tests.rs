@@ -14497,6 +14497,97 @@ fn a_data_texture_the_game_writes_is_drawn_and_rewritten() {
     });
 }
 
+/// **A picture the game draws (`TextureWrite::picture`) is an sRGB colour with mipmaps**: a fine black and
+/// white check, seen from far enough that hundreds of its squares share a pixel, is an even grey — at its first
+/// write and when it is written again; the same check as data has no level to fall back on, and breaks up.
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn a_picture_the_game_draws_does_not_shimmer_from_afar() {
+    use gizmo_renderer::material_sync::{TextureWrite, TextureWrites};
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    pollster::block_on(async {
+        const SIDE: u32 = 1024;
+        let check = |a: u8, b: u8| -> Vec<u8> {
+            (0..SIDE * SIDE)
+                .flat_map(|i| {
+                    // (Three texels wide: no whole number of them fits a pixel.)
+                    let v = if (i % SIDE / 3 + i / SIDE / 3).is_multiple_of(2) {
+                        a
+                    } else {
+                        b
+                    };
+                    [v, v, v, 255]
+                })
+                .collect()
+        };
+        let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+        renderer.taa = None;
+        let format = renderer.config.format;
+        let mut world = World::new();
+        let wall = world.spawn();
+        world.add_component(
+            wall,
+            Transform::new(Vec3::new(0.0, 0.0, -2.0)).with_scale(Vec3::new(4.0, 4.0, 0.1)),
+        );
+        world.add_component(wall, GlobalTransform::default());
+        world.add_component(wall, AssetManager::create_cube(&renderer.device));
+        world.add_component(
+            wall,
+            gizmo_renderer::components::MaterialDesc::new()
+                .with_unlit(Vec4::ONE)
+                .with_texture_source("test:picture".into()),
+        );
+        world.add_component(wall, MeshRenderer::new());
+        world.spawn_bundle(CameraBundle {
+            position: Vec3::new(0.0, 0.0, 9.0),
+            yaw: -std::f32::consts::FRAC_PI_2,
+            primary: true,
+            ..Default::default()
+        });
+        // How far apart the brightest and the darkest pixel in the middle of the frame are, and their mean.
+        let spread = |f: &[u8]| {
+            let px = |x: usize, y: usize| f32::from(f[(y * 128 + x) * 4 + 1]);
+            let all: Vec<f32> = (58..70)
+                .flat_map(|y| (58..70).map(move |x| px(x, y)))
+                .collect();
+            let (lo, hi) = all
+                .iter()
+                .fold((255.0f32, 0.0f32), |(l, h), v| (l.min(*v), h.max(*v)));
+            (hi - lo, centre_mean(f, format, 1))
+        };
+        let write = |world: &mut World, w: TextureWrite| {
+            world.insert_resource(TextureWrites(vec![w]));
+        };
+        write(
+            &mut world,
+            TextureWrite::new("test:picture", SIDE, SIDE, check(255, 0)),
+        );
+        let data = spread(&render_world(&mut renderer, &mut world).await);
+        write(
+            &mut world,
+            TextureWrite::picture("test:picture", SIDE, SIDE, check(255, 0)),
+        );
+        let picture = spread(&render_world(&mut renderer, &mut world).await);
+        write(
+            &mut world,
+            TextureWrite::picture("test:picture", SIDE, SIDE, check(90, 0)),
+        );
+        let again = spread(&render_world(&mut renderer, &mut world).await);
+        assert!(data.0 > 40.0, "data has one level: {data:?}");
+        assert!(picture.0 < 8.0, "a picture is even from afar: {picture:?}");
+        assert!(
+            again.0 < 8.0 && again.1 < picture.1 * 0.6,
+            "its levels are made again at a rewrite: {again:?} after {picture:?}"
+        );
+    });
+}
+
 /// The centre of a frame: a dark green lit cube 5 m away (its face), under `fog` (none: `None`).
 async fn fog_display_centre(
     renderer: &mut Renderer,

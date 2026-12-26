@@ -428,6 +428,9 @@ pub struct AssetManager {
     /// The textures a game writes while it runs ([`write_data_texture`](Self::write_data_texture)), by name,
     /// with their size.
     data_textures: std::collections::HashMap<String, (wgpu::Texture, u32, u32)>,
+    /// What makes the mip chain of the pictures among them
+    /// ([`write_picture_texture`](Self::write_picture_texture)), built at the first one.
+    picture_mips: Option<crate::texture_quality::MipmapBlitter>,
     /// Texture views by cache key and whether they were read as sRGB: what a material's maps are.
     view_cache: std::collections::HashMap<(String, bool), Arc<wgpu::TextureView>>,
     /// The base colour view of every material bind group in [`texture_cache`](Self::texture_cache)
@@ -488,6 +491,7 @@ impl AssetManager {
             data_meshes: std::collections::HashMap::new(),
             texture_cache: std::collections::HashMap::new(),
             data_textures: std::collections::HashMap::new(),
+            picture_mips: None,
             view_cache: std::collections::HashMap::new(),
             base_colour_views: std::collections::HashMap::new(),
             material_cache: std::collections::HashMap::new(),

@@ -50,6 +50,10 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A texture the game draws while it runs, to be looked at.** `TextureWrite::picture` (and
+  `Renderer::write_picture_texture`) is `TextureWrite::new` with the pixels read as sRGB colours and the mip
+  chain made again at every write: an instrument's screen or a television neither shimmers from across the
+  room nor smears at a grazing angle.
 - **Rooms the sky does not light** (`Renderer::set_interiors`, `gizmo_renderer::interior::Interior`): the
   lighting pass gave every surface the sky's light, whatever stood in between, so a cabin with its
   door shut was as bright as the deck outside. Inside an interior, a box with a pose (it turns with a

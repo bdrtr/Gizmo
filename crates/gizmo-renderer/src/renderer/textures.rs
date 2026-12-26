@@ -97,6 +97,33 @@ impl Renderer {
             )
     }
 
+    /// Writes a picture the game draws while it runs: sRGB, mipmapped at every write — see
+    /// [`AssetManager::write_picture_texture`](crate::asset::AssetManager::write_picture_texture). `true` as
+    /// [`write_data_texture`](Self::write_data_texture)'s.
+    ///
+    /// # Errors
+    /// A zero side, or pixels that are not `width × height × 4` bytes.
+    pub fn write_picture_texture(
+        &self,
+        key: &str,
+        rgba: &[u8],
+        width: u32,
+        height: u32,
+    ) -> Result<bool, crate::asset::AssetError> {
+        self.asset_manager
+            .write()
+            .unwrap_or_else(|p| p.into_inner())
+            .write_picture_texture(
+                &self.device,
+                &self.queue,
+                &self.scene.texture_bind_group_layout,
+                key,
+                rgba,
+                width,
+                height,
+            )
+    }
+
     /// Loads a texture from disk (including the BC7 pipeline).
     /// Cached: the same path is not loaded twice.
     pub fn load_texture(
