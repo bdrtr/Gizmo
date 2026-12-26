@@ -6,7 +6,7 @@
 // already in clip space (screen text, positioned on the CPU where the window size is known), and
 // non-negative means the rect is a local offset in world units around `origin.xyz`, turned to face
 // the camera here.
-#import gizmo::common::{SceneUniforms}
+#import gizmo::common::{project, SceneUniforms}
 
 @group(0) @binding(0)
 var<uniform> scene: SceneUniforms;
@@ -141,7 +141,7 @@ fn vs_main(@builtin(vertex_index) vi: u32, inst: GlyphInstance) -> VertexOutput 
         right = normalize(right);
         let up = normalize(cross(right, fwd));
         let world = inst.origin.xyz + right * p.x + up * p.y;
-        out.clip = scene.view_proj * vec4<f32>(world, 1.0);
+        out.clip = project(scene.view_proj, scene.camera_pos.xyz, world);
     }
     return out;
 }

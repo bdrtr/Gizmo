@@ -1,6 +1,6 @@
 // Uses the same `SceneUniforms` / global buffer layout as the main scene (binding 0 only).
 // SceneUniforms shared from gizmo::common (composed by load_shader_composed).
-#import gizmo::common::{SceneUniforms, apply_fog}
+#import gizmo::common::{project, SceneUniforms, apply_fog}
 #import gizmo::fog::height_fog
 
 @group(0) @binding(0) var<uniform> scene: SceneUniforms;
@@ -48,7 +48,7 @@ fn vs_main(
     let rotated_pos = rotate_vector_by_quat(scaled_pos, instance.rotation);
     let world_pos = rotated_pos + instance.pos_mass.xyz;
     out.world_position = world_pos;
-    out.clip_position = scene.view_proj * vec4<f32>(world_pos, 1.0);
+    out.clip_position = project(scene.view_proj, scene.camera_pos.xyz, world_pos);
     
     let state = bitcast<u32>(instance.vel_state.w);
     

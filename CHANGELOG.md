@@ -658,6 +658,11 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Close surfaces flickered through each other far from the origin.** A vertex was projected from its
+  world position by one matrix, whose terms cancel to centimetres of depth a kilometre out: a door's
+  frame three millimetres before a wall showed it. Every pass that draws or tests the scene's depth
+  goes through `gizmo::common::project` now, which takes the vertex from the camera first. On a GPU:
+  `a_wall_does_not_show_through_a_plate_far_from_the_origin` (110 621 pixels at 1 km before, none now).
 - **A level mirror's picture was whited out by fog that is not there.** It is drawn from the eye's
   image under the mirror, where a fog that thins with height is thickest, and the fog between the two
   was counted: from sixty metres up Karayel's island stood in the sea as a white cut-out. The capture's

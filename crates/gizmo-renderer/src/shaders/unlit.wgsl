@@ -1,7 +1,7 @@
 // SceneUniforms from gizmo::common. No shadow group (unlit doesn't sample shadows);
 // skeleton/instance group indices come from #{SKELETON_GROUP}/#{INSTANCE_GROUP} (3/4 native,
 // 2/3 web) so the 4-bind-group WebGPU schema works without text surgery.
-#import gizmo::common::{SceneUniforms}
+#import gizmo::common::{project, SceneUniforms}
 #ifdef COMPACT
 #import gizmo::compact::{CompactInstance, compact_color, compact_model}
 #endif
@@ -163,7 +163,7 @@ fn vs_main(@builtin(instance_index) instance_idx: u32, input: VertexInput) -> Ve
     
     out.inst_albedo = inst.albedo_color;
     out.base_layer = u32(inst.texture.x);
-    out.clip_position = scene.view_proj * world_pos;
+    out.clip_position = project(scene.view_proj, scene.camera_pos.xyz, world_pos.xyz);
 #ifdef KEEPS
     out.inst_keep = inst.ambient.w;
     out.world_y = world_pos.y;

@@ -4,7 +4,7 @@
 // The capture is the camera reflected in the plane, drawn with an ordinary rotation so nothing
 // has to reverse its winding. Reflection would have turned the picture inside out, so a rotation's
 // picture is the true one mirrored left to right: hence `1.0 - u`.
-#import gizmo::common::{SceneUniforms, apply_fog}
+#import gizmo::common::{project, SceneUniforms, apply_fog}
 #import gizmo::fog::height_fog
 
 @group(0) @binding(0)
@@ -58,7 +58,7 @@ fn vs_main(@builtin(instance_index) instance_idx: u32, input: VertexInput) -> Ve
     let model = mat4x4<f32>(inst.model_matrix_0, inst.model_matrix_1, inst.model_matrix_2, inst.model_matrix_3);
     let world = model * vec4<f32>(input.position, 1.0);
     var out: VertexOutput;
-    out.position = scene.view_proj * world;
+    out.position = project(scene.view_proj, scene.camera_pos.xyz, world.xyz);
     out.clip = out.position;
     out.world_position = world.xyz;
     // Scale is removed by the normalize below; a mirror is flat, so shear does not arise.

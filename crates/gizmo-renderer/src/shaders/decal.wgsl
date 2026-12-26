@@ -1,6 +1,6 @@
 // Deferred Decal Shader
 // SceneUniforms shared from gizmo::common (composed by load_shader_composed).
-#import gizmo::common::{SceneUniforms}
+#import gizmo::common::{project, SceneUniforms}
 
 @group(0) @binding(0) var<uniform> scene: SceneUniforms;
 
@@ -25,7 +25,7 @@ struct VertexOutput {
 fn vs_main(@location(0) pos: vec3<f32>) -> VertexOutput {
     var out: VertexOutput;
     let world_pos = decal.model * vec4<f32>(pos, 1.0);
-    out.position = scene.view_proj * world_pos;
+    out.position = project(scene.view_proj, scene.camera_pos.xyz, world_pos.xyz);
     out.screen_pos = out.position;
     return out;
 }

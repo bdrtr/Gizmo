@@ -20,7 +20,7 @@
 #import gizmo::common::{rain_exposure}
 #endif
 #endif
-#import gizmo::common::{SceneUniforms, compute_direct_lighting, scene_environment, apply_fog}
+#import gizmo::common::{project, SceneUniforms, compute_direct_lighting, scene_environment, apply_fog}
 #ifdef CLOUD_CUBES
 #import gizmo::common::{clouds_over, cloud_shadow}
 #endif
@@ -456,7 +456,7 @@ fn vs_main(@builtin(instance_index) instance_idx: u32, input: VertexInput) -> Ve
 #endif
 
     // Kameraya yansıt
-    out.clip_position = scene.view_proj * world_pos;
+    out.clip_position = project(scene.view_proj, scene.camera_pos.xyz, world_pos.xyz);
     
     return out;
 }

@@ -3,7 +3,7 @@
 // and `gpu_types.rs` documents as unused. Nothing caught it because no pass had ever bound this
 // pipeline: the waves were frozen at t = 1.0 in a shader nobody was drawing.
 // No shadow group; skeleton/instance from #{SKELETON_GROUP}/#{INSTANCE_GROUP} (3/4 native, 2/3 web).
-#import gizmo::common::{SceneUniforms, apply_fog, scene_environment, D_GGX, V_SmithJointGGX}
+#import gizmo::common::{project, SceneUniforms, apply_fog, scene_environment, D_GGX, V_SmithJointGGX}
 #ifdef CLOUD_CUBES
 #import gizmo::common::{clouds_over, cloud_shadow}
 #endif
@@ -698,7 +698,7 @@ fn vs_main(@builtin(instance_index) instance_idx: u32, input: VertexInput) -> Ve
     out.inst_albedo = inst.albedo_color;
     out.base_layer = u32(inst.texture.x);
 
-    out.clip_position = scene.view_proj * vec4<f32>(world_pos, 1.0);
+    out.clip_position = project(scene.view_proj, scene.camera_pos.xyz, world_pos);
 #ifdef PLANAR
     out.clip = out.clip_position;
     out.reflectance = inst.ambient.x;

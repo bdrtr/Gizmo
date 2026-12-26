@@ -34,6 +34,15 @@ struct LocalShadowLayer {
     params:    vec4<f32>,
 };
 
+// `view_proj * world`, by way of `eye` (the camera): the matrix takes the world's origin to the camera,
+// and a kilometre out the terms it cancels round to centimetres of depth, a different error at each
+// vertex, through which a surface shows millimetres behind another. Taken from the eye, what differs
+// between vertices is small numbers; the eye's own error is the same for them all. Every pass that
+// draws or tests a scene's depth goes through here, so that they agree.
+fn project(view_proj: mat4x4<f32>, eye: vec3<f32>, world: vec3<f32>) -> vec4<f32> {
+    return view_proj * vec4<f32>(world - eye, 0.0) + view_proj * vec4<f32>(eye, 1.0);
+}
+
 // Global per-frame scene uniform. MUST stay byte-compatible with
 // gpu_types::SceneUniforms on the CPU side.
 struct SceneUniforms {

@@ -1,5 +1,5 @@
 // SceneUniforms shared from gizmo::common (composed by load_shader_composed).
-#import gizmo::common::{SceneUniforms, LightData, apply_fog, light_falloff, rotate_by_quat, spot_cone, spot_cookie_uv, gizmo_cluster_index, scene_environment}
+#import gizmo::common::{project, SceneUniforms, LightData, apply_fog, light_falloff, rotate_by_quat, spot_cone, spot_cookie_uv, gizmo_cluster_index, scene_environment}
 #import gizmo::fog::height_fog
 
 @group(0) @binding(0)
@@ -133,7 +133,7 @@ fn vs_main(
                     + right * quad_pos.x * current_size * stretch
                     + up * quad_pos.y * current_size;
 
-    out.clip_position = scene.view_proj * vec4<f32>(world_pos, 1.0);
+    out.clip_position = project(scene.view_proj, scene.camera_pos.xyz, world_pos);
 
     // The tint goes from the one at spawn to the one at death (`GpuParticle::color_end`)…
     let tint = mix(instance.color, instance.color_end, progress);

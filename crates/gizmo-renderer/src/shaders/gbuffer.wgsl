@@ -8,7 +8,7 @@
 
 // The scene block is the one `common.wgsl` declares, all of it: a partial copy here stopped at
 // `num_lights`, and the scene's rain (`wetness`) lies past it.
-#import gizmo::common::{SceneUniforms, instance_keeps, dielectric_f0, BAKED_SURFACE, fog_exempt}
+#import gizmo::common::{project, SceneUniforms, instance_keeps, dielectric_f0, BAKED_SURFACE, fog_exempt}
 #ifdef COMPACT
 #import gizmo::compact::{CompactInstance, compact_color, compact_model}
 #endif
@@ -250,7 +250,7 @@ fn vs_main(@builtin(instance_index) instance_idx: u32, input: VertexInput) -> Ve
     out.inst_tint = vec3<f32>(1.0) - inst.optics.xyz;
     out.base_layer = vec3<u32>(u32(inst.texture.x), bitcast<u32>(clip_height(inst.texture)), u32(fog_exempt(inst.texture)));
     out.route_extra = select(vec4<f32>(input.position, 0.0), vec4<f32>(inst.ambient.rgb, input.color.a), inst.pbr.z > 0.5);
-    out.clip_position = scene.view_proj * world_pos;
+    out.clip_position = project(scene.view_proj, scene.camera_pos.xyz, world_pos.xyz);
     out.motion_now    = motion.view_proj * world_pos;
     // `select` takes no matrices.
     var before_model = model;
@@ -704,7 +704,7 @@ fn impostor_vertex(instance_idx: u32, corner_idx: u32, cylinder: bool) -> Impost
     let place = impostor_corner(a, b, reach, corner);
 
     var out: ImpostorOutput;
-    var clip = scene.view_proj * vec4<f32>(place.xyz, 1.0);
+    var clip = project(scene.view_proj, scene.camera_pos.xyz, place.xyz);
     clip.z = clip.w * nearest_depth(a, b, reach);
     // Not drawn: every corner the same point, past the far plane.
     out.clip_position = select(vec4<f32>(0.0, 0.0, 2.0, 1.0), clip, place.w > 0.5);

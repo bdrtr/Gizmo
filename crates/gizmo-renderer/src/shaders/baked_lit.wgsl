@@ -10,7 +10,7 @@
 // It samples the shadow group the forward pass already binds at slot 2, so it needs no plumbing of
 // its own. On the web schema that group does not exist (the 4-bind-group limit), and there the
 // shadow term is 1.0 — the same reduction the rest of the web pipeline already makes.
-#import gizmo::common::{SceneUniforms, apply_fog, instance_keeps, BAKED_SUN_SHARE, fog_exempt}
+#import gizmo::common::{project, SceneUniforms, apply_fog, instance_keeps, BAKED_SUN_SHARE, fog_exempt}
 #ifdef COMPACT
 #import gizmo::compact::{CompactInstance, compact_color, compact_model}
 #endif
@@ -238,7 +238,7 @@ fn vs_main(input: VertexInput, @builtin(instance_index) i: u32) -> VertexOutput 
     var out: VertexOutput;
     let world = model * vec4<f32>(input.position, 1.0);
     out.world_pos = world.xyz;
-    out.clip_position = scene.view_proj * world;
+    out.clip_position = project(scene.view_proj, scene.camera_pos.xyz, world.xyz);
 #ifdef REFLECTION_INPUTS
     // As the G-buffer's vertex stage takes them.
     out.motion_now = motion.view_proj * world;
