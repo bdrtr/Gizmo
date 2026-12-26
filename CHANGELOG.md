@@ -50,6 +50,16 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Water is seen from inside.** `Water::with_inside(Underwater::new(colour, visibility))`: a camera under
+  the surface looks through water. Light goes with distance, the red first, into the water's own colour,
+  which darkens with depth; the surface from below is Snell's window with the sky in it and a mirror round
+  that; the waves throw a net of light on what faces up, and the sun comes down in shafts that what floats
+  cuts (`with_sunlight` sets both). The waterline is found pixel by pixel, so a camera half under shows
+  both. A water with no inside draws as it did, and one with an inside costs nothing from over it but its
+  surface's back faces. Desktop path only; what blends — particles — is drawn after it and not dimmed, and
+  a lamp's light on the bottom is dimmed by depth as the sun's is. 5.0 ms
+  of GPU at 1080p with twelve steps along the shafts (`karayel`'s reef); it takes eight.
+  Found writing `karayel`. On a GPU: `cargo test -p gizmo-engine --test ocean -- --ignored inside`.
 - **Surf can keep to the land.** `Water::with_surf_in_lees` looks for a shore only about the sea's lees:
   what tells one is a face turned up under the water, and a ship's bilge or a whale's back wore a white
   stripe for it.

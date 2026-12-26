@@ -353,6 +353,11 @@ fn draw_camera_view_with(
             &crate::renderer::SceneUniforms::new(&setup.frame),
         );
     }
+    // (A probe's or a mirror's view stands where no eye does: a sea's mirror looks up from under it.)
+    let in_water = capture.is_none() && renderer.eye_in_water(cam_pos, elapsed_time);
+    if in_water {
+        renderer.ensure_behind_surface();
+    }
     passes::record_forward_and_fluid(
         encoder,
         renderer,
@@ -365,12 +370,15 @@ fn draw_camera_view_with(
         velocity_read,
         baked,
         (cam_pos, elapsed_time),
+        in_water,
     );
     // The opaque forward draws (`gpu.forward`) and the screen-space reflections and GI over them
     // (`gpu.surface_effects`, the seen mask with them) are marked inside; this is the rest — glass, what
     // blends, the forward surfaces' motion, the particles and the fluid.
     renderer.gpu_mark(encoder, "gpu.blended");
-    passes::record_screen_space_effects(encoder, renderer);
+    if !in_water {
+        passes::record_screen_space_effects(encoder, renderer);
+    }
     // Advance SSGI temporal ping-pong / frame counter after its passes have run.
     if let Some(ref mut ssgi) = renderer.ssgi {
         ssgi.advance_frame();

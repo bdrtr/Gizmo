@@ -41,6 +41,8 @@ pub fn record_forward_and_fluid(
     baked: BakedRoute,
     // The view's camera and the frame's clock (the scene block's): what the rain's streaks are measured by.
     (camera, clock): (gizmo_math::Vec3, f32),
+    // Whether some of the view is seen from inside the water (`Renderer::eye_in_water`).
+    in_water: bool,
 ) {
     // ── Forward pass (unlit / skybox / GPU subsystems; PBR skipped if deferred) ──
     {
@@ -83,6 +85,7 @@ pub fn record_forward_and_fluid(
         let outlined = simulations && renderer.draws_outlines();
         let world_end = if has_water
             || has_glass
+            || in_water
             || volumetric
             || outlined
             || super::screen_space::surface_effects_on(renderer)
@@ -167,7 +170,7 @@ pub fn record_forward_and_fluid(
         }
         // Water first, over the frame it shows the bottom of; the frame again, with the water in it, for
         // the glass a sea is seen through.
-        let water_end = if has_water && has_glass {
+        let water_end = if has_water && (has_glass || in_water) {
             draw_items.partition_point(|item| item.layer < DrawLayer::Transmissive)
         } else {
             world_end
@@ -184,7 +187,17 @@ pub fn record_forward_and_fluid(
                 baked,
             );
         }
-        if has_water || has_glass {
+        // The water before a camera inside it: over the frame with the surface in it, ahead of what blends —
+        // bubbles, what drifts — which stands too near for the water to take, and has no depth to tell it by.
+        #[cfg(not(gizmo_forward_only))]
+        if in_water {
+            // (The air's light first: it stands over the water, and the water takes it with the rest.)
+            super::screen_space::record_screen_space_effects(encoder, renderer);
+            capture_behind(encoder, renderer, None);
+            renderer.record_inside_water(encoder);
+            renderer.gpu_mark(encoder, "gpu.underwater");
+        }
+        if has_glass || (has_water && !in_water) {
             let air = has_glass && simulations && renderer.air_behind_glass;
             capture_behind(encoder, renderer, air.then_some((camera, clock)));
         }
@@ -678,7 +691,8 @@ fn draw_forward_items(
                 // Unlike the transparent pipeline, this one culls back faces, so the
                 // double-sided flag is load-bearing here rather than redundant: a swimmer
                 // looking up at the surface is the ordinary case.
-                if item.is_double_sided {
+                // (`Water::inside` asks for it too: the camera may go under.)
+                if item.is_double_sided || renderer.water().inside.is_some() {
                     &renderer.scene.core.water_double_sided
                 } else {
                     &renderer.scene.core.water

@@ -67,6 +67,58 @@ pub struct Water {
     /// over some four seconds. Only a sea steep enough breaks at all, and in a [`Lee`](gizmo_math::Lee)
     /// it does not. Replaces the flecks [`foam`](Self::foam) puts on the chop.
     pub whitecaps: f32,
+    /// What it is like **inside**, for a camera that goes under; `None` (the default) draws the scene
+    /// under the surface as if there were air there.
+    pub inside: Option<Underwater>,
+}
+
+/// Water seen from inside it: what [`Water::inside`] draws once the camera is under the surface.
+///
+/// Every pixel whose ray starts under the waves is seen through water — a camera at the surface has
+/// the waterline across its picture. What stands in the water fades into the water's own light with
+/// distance (red first), and is lit less the deeper it stands; the sun comes down through the surface
+/// in moving shafts, shaded by what floats over it, and draws its net of light on what is turned up.
+/// The surface from below is a window: straight overhead the sky and the ships stand in it, bent, and
+/// past the critical angle it is a mirror of the deep.
+///
+/// The desktop's. On the forward-only path (a browser's, a phone's) it draws nothing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct Underwater {
+    /// The light the water scatters toward the eye, linear, under a white sky.
+    pub colour: Vec3,
+    /// How far one sees, metres: what is this far off is all but the water's colour.
+    pub visibility: f32,
+    /// How strong the net of light on the bottom is, `0..=1`.
+    pub caustics: f32,
+    /// How strong the shafts of sunlight are, `0..=1`.
+    pub shafts: f32,
+}
+
+impl Underwater {
+    /// Water of this colour, seen through for `visibility` metres.
+    #[must_use]
+    pub fn new(colour: Vec3, visibility: f32) -> Self {
+        Self {
+            colour,
+            visibility: visibility.max(0.5),
+            caustics: 1.0,
+            shafts: 1.0,
+        }
+    }
+
+    /// The same water, its net of light and its shafts this strong (`0..=1` each).
+    #[must_use]
+    pub fn with_sunlight(mut self, caustics: f32, shafts: f32) -> Self {
+        self.caustics = caustics.clamp(0.0, 1.0);
+        self.shafts = shafts.clamp(0.0, 1.0);
+        self
+    }
+
+    /// How much of what is seen a metre of this water takes, by channel.
+    fn extinction(&self) -> Vec3 {
+        Vec3::new(2.4, 1.08, 0.95) * (3.0 / self.visibility.max(0.5))
+    }
 }
 
 /// The most [`WakePoint`]s the water draws ([`Renderer::set_wake`](crate::Renderer::set_wake)).
@@ -423,6 +475,7 @@ impl Water {
             surf: 0.0,
             surf_in_lees: false,
             whitecaps: 0.0,
+            inside: None,
         }
     }
 
@@ -476,6 +529,20 @@ impl Water {
         self
     }
 
+    /// The same water, seen from [inside](Self::inside) as `inside` says.
+    #[must_use]
+    pub fn with_inside(mut self, inside: Underwater) -> Self {
+        self.inside = Some(inside);
+        self
+    }
+
+    /// Whether some of what an eye here sees is seen from inside the water: it stands under the
+    /// waves, or so little over them that they may cross its picture.
+    #[must_use]
+    pub fn may_be_inside(&self, eye: Vec3, time: f32) -> bool {
+        self.inside.is_some() && eye.y < self.sea.height(eye.x, eye.z, time) + INSIDE_MARGIN
+    }
+
     /// The same water with ripples `strength` strong.
     #[must_use]
     pub fn with_ripples(mut self, strength: f32) -> Self {
@@ -490,6 +557,10 @@ impl Water {
         let absorb = Vec3::new(1.0, 0.42, 0.30) * (3.0 / self.clarity.max(0.05));
         let mut lees = self.sea.packed_lees();
         lees[gizmo_math::sea::MAX_LEES + 1][3] = f32::from(u8::from(self.surf_in_lees));
+        let inside = self
+            .inside
+            .unwrap_or_else(|| Underwater::new(Vec3::ZERO, 1.0));
+        let extinction = inside.extinction();
         WaterUniform {
             waves: self.sea.packed(),
             shape: [
@@ -524,9 +595,20 @@ impl Water {
             crest_turns: crest_turns(&self.sea),
             ship_count: [0.0; 4],
             ships: [[0.0; 4]; MAX_SHIPS * SHIP_ROWS],
+            inside: [
+                inside.colour.x,
+                inside.colour.y,
+                inside.colour.z,
+                inside.caustics,
+            ],
+            extinction: [extinction.x, extinction.y, extinction.z, inside.shafts],
         }
     }
 }
+
+/// How far over the waves an eye may stand and still have some of them across its picture, metres:
+/// the reach of a near plane, and what the ships' own waves may add to the sea's.
+const INSIDE_MARGIN: f32 = 0.8;
 
 /// How long ago a crest stood where its foam now lies, seconds: what the shader's `CREST_LEFT` is
 /// left of it at.
@@ -609,6 +691,10 @@ pub(crate) struct WaterUniform {
     ship_count: [f32; 4],
     /// Their waves ([`ShipWaves::rows`]).
     ships: [[f32; 4]; MAX_SHIPS * SHIP_ROWS],
+    /// [`Underwater::colour`]; the strength of its net of light.
+    inside: [f32; 4],
+    /// [`Underwater::extinction`]; the strength of its shafts.
+    extinction: [f32; 4],
 }
 
 /// The water's uniform buffer on group 0 (binding 18), and what is in it.
@@ -624,6 +710,9 @@ pub(crate) struct WaterState {
     pub(crate) chop: crate::chop::Chop,
     /// Whether a game has set its water, which is what draws them.
     pub(crate) set: bool,
+    /// The pass that puts the water before a camera inside it ([`Underwater`]), once a water has one.
+    #[cfg(not(gizmo_forward_only))]
+    pub(crate) inside: Option<wgpu::RenderPipeline>,
 }
 
 impl WaterState {
@@ -645,6 +734,8 @@ impl WaterState {
             #[cfg(not(gizmo_forward_only))]
             chop: crate::chop::Chop::new(device),
             set: false,
+            #[cfg(not(gizmo_forward_only))]
+            inside: None,
         }
     }
 
@@ -679,6 +770,53 @@ impl WaterState {
             self.write(queue);
         }
     }
+}
+
+/// The full-screen pass that puts the water before a camera inside it: `water.wgsl`'s `fs_inside`, over
+/// the frame as group 0 holds it (`Renderer::behind`), with the sun's shadow in the shadow group.
+#[cfg(not(gizmo_forward_only))]
+pub(crate) fn inside_pipeline(
+    device: &wgpu::Device,
+    global: &wgpu::BindGroupLayout,
+    shadow: &wgpu::BindGroupLayout,
+) -> wgpu::RenderPipeline {
+    let shader = crate::pipeline::load_shader_composed(
+        device,
+        "demo/assets/shaders/water.wgsl",
+        include_str!("shaders/water.wgsl"),
+        "Underwater Shader",
+    );
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("underwater layout"),
+        bind_group_layouts: &[Some(global), None, Some(shadow)],
+        immediate_size: 0,
+    });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("underwater"),
+        layout: Some(&layout),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_inside"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs_inside"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: wgpu::TextureFormat::Rgba16Float,
+                blend: None,
+                // The HDR target's alpha is the fog of war's weight, which this keeps.
+                write_mask: wgpu::ColorWrites::COLOR,
+            })],
+        }),
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        multiview_mask: None,
+        cache: None,
+    })
 }
 
 /// A flat grid for a sea that reaches the horizon: fine round its centre and coarser ring by ring,
@@ -1122,7 +1260,7 @@ mod tests {
     fn the_water_uniform_is_what_the_shader_declares() {
         assert_eq!(
             std::mem::size_of::<WaterUniform>(),
-            (32 + 5 + 1 + 64 + 9 + 1 + 32 + 1 + MAX_SHIPS * SHIP_ROWS) * 16
+            (32 + 5 + 1 + 64 + 9 + 1 + 32 + 1 + MAX_SHIPS * SHIP_ROWS + 2) * 16
         );
         let sea = Sea::from_wind(0.3, 9.0, 1.5);
         let water = Water::new(sea).with_clarity(6.0).with_foam(0.25);
@@ -1135,6 +1273,12 @@ mod tests {
             "red is gone in about clarity / 3"
         );
         assert!(u.absorb[0] > u.absorb[1] && u.absorb[1] > u.absorb[2]);
+        // Its inside: the red goes first, two thirds of the light in a third of the visibility.
+        let inside = Underwater::new(Vec3::new(0.02, 0.17, 0.24), 30.0).with_sunlight(0.6, 0.4);
+        let u = water.with_inside(inside).uniform();
+        assert_eq!(u.inside, [0.02, 0.17, 0.24, 0.6]);
+        assert_eq!(u.extinction[3], 0.4);
+        assert!(u.extinction[0] > u.extinction[1] && u.extinction[1] > u.extinction[2]);
         // The default is the four waves the shader used to carry.
         let old = Water::default();
         assert_eq!(old.sea.len(), 4);

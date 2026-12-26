@@ -13,7 +13,7 @@ use gizmo::core::input::Input;
 use gizmo::math::{Lee, Sea, Wave};
 use gizmo::prelude::*;
 use gizmo::renderer::components::{LightRole, MeshData, PlanarReflection};
-use gizmo::renderer::water::{ocean_grid, ShipWaves, WakePoint, Water};
+use gizmo::renderer::water::{ocean_grid, ShipWaves, Underwater, WakePoint, Water};
 use gizmo::renderer::{Clouds, Sky};
 use gizmo::simple::{GpuFrames, SimpleSceneState};
 
@@ -1605,4 +1605,81 @@ fn rain_behind_glass_shows_when_asked() {
         shown > hidden + 0.01,
         "rain behind the pane adds nothing: {dry} dry, {hidden} not asked, {shown} asked"
     );
+}
+
+/// An eye at `height` over (or under) still water that has an inside, or none, looking along −Z at a
+/// white board `away` metres off.
+fn board_seen_from(height: f32, away: f32, inside: Option<Underwater>) -> Option<Vec<[u8; 3]>> {
+    draw(move |scene| {
+        let mut water = Water::new(Sea::still(0.0)).with_foam(0.0);
+        if let Some(inside) = inside {
+            water = water.with_inside(inside);
+        }
+        scene.renderer.set_water(water);
+        let world = &mut *scene.world;
+        water_surface(world, 0.5, 96, 1.0);
+        let board = Vec3::new(0.0, height, -away);
+        marker(world, board, away * 0.12, Vec4::new(1.0, 1.0, 1.0, 1.0));
+        camera(
+            world,
+            Vec3::new(0.0, height, 0.0),
+            -std::f32::consts::FRAC_PI_2,
+            0.0,
+        );
+    })
+}
+
+/// Under the surface the water stands between the eye and what it looks at: it takes the red first,
+/// and what is past its visibility is gone into its own colour.
+/// (The desktop path's: the forward-only one draws no inside.)
+#[cfg(not(gizmo_forward_only))]
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn water_is_seen_from_inside() {
+    let water = Underwater::new(Vec3::new(0.02, 0.17, 0.24), 30.0);
+    let board = |away: f32, inside| {
+        board_seen_from(-6.0, away, inside).map(|f| mean(&f, (0.47, 0.53), (0.47, 0.53)))
+    };
+    let (Some(near), Some(mid), Some(gone), Some(open)) = (
+        board(1.5, Some(water)),
+        board(8.0, Some(water)),
+        board(90.0, Some(water)),
+        board_seen_from(-6.0, 90.0, Some(water)).map(|f| mean(&f, (0.1, 0.2), (0.47, 0.53))),
+    ) else {
+        return;
+    };
+    assert!(
+        near[0] > mid[0] + 0.08 && mid[0] > gone[0],
+        "red goes with distance: {near:?}, {mid:?}, {gone:?}"
+    );
+    assert!(
+        near[0] - mid[0] > 1.5 * (near[2] - mid[2]),
+        "the red goes before the blue: {near:?}, {mid:?}"
+    );
+    let apart = (0..3)
+        .map(|i| (gone[i] - open[i]).abs())
+        .fold(0.0, f32::max);
+    assert!(
+        apart < 0.05,
+        "a board 90 m off is the water's own colour: {gone:?}, and beside it {open:?}"
+    );
+}
+
+/// From over the water, its inside changes nothing.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn an_inside_is_not_seen_from_over_the_water() {
+    let water = Underwater::new(Vec3::new(0.02, 0.17, 0.24), 30.0);
+    let (Some(with), Some(without)) = (
+        board_seen_from(6.0, 12.0, Some(water)),
+        board_seen_from(6.0, 12.0, None),
+    ) else {
+        return;
+    };
+    let worst = with
+        .iter()
+        .zip(&without)
+        .flat_map(|(a, b)| (0..3).map(move |i| a[i].abs_diff(b[i])))
+        .max();
+    assert!(worst <= Some(3), "a pixel is {worst:?} levels off");
 }

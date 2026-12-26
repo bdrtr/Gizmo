@@ -53,6 +53,10 @@ struct WaterUniforms {
     // `(x, z, radius)` with how far astern they reach, and its track, `(x, z, metres astern)` a point. y = 1 while the short waves are in their tiles (`chop_tiles`).
     ship_count: vec4<f32>,
     ships: array<vec4<f32>, 56>,
+    // The water from inside (`Water::inside`): the light it scatters, a = the net of light's strength;
+    // what a metre of it takes, a = the shafts' strength.
+    inside: vec4<f32>,
+    extinction: vec4<f32>,
 };
 @group(0) @binding(18)
 var<uniform> water: WaterUniforms;
@@ -929,6 +933,11 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
     // out from it was a dotted white line drawn along that edge.
     let told = 1.0 - smoothstep(0.15, 0.4, fwidth(depth_here) / (0.5 * depth_here + 0.5));
     let shelving = smoothstep(0.35, 0.75, face.y) * told;
+    // From below the surface is a window and a mirror, and none of what follows. (Here, past the last
+    // of what is read from neighbouring pixels.)
+    if (!front) {
+        return vec4<f32>(surface_from_below(in, surface.normal, view_dir, rough, sun, L), 1.0);
+    }
     let surfs = surf_reach > 0.0 && bottom < surf_reach && shelving > 0.0 && water.shape.w > 0.001;
     var breakup = 0.5;
     // (The bow's wave of a ship at speed breaks white: `ship_waves_at`.)
@@ -989,4 +998,262 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
 
     // The surface is drawn whole: what is behind it is already in `body`.
     return vec4<f32>(apply_fog(lit, fog), 1.0);
+}
+
+// ── The water from inside (`Water::inside`) ───────────────────────────────────────────────────
+
+// How much of the light from above a metre of depth takes: less than of what is seen along it, since
+// what is scattered on the way down still arrives.
+fn down_loss() -> vec3<f32> {
+    return water.extinction.rgb * 0.22;
+}
+
+// The way up to the sun as it stands in the water: bent toward the vertical at the surface, so that
+// even a setting sun's light comes down at half a right angle.
+fn sun_in_water() -> vec3<f32> {
+    let level = -scene.sun_direction.xz / 1.333;
+    return vec3<f32>(level.x, sqrt(max(1.0 - dot(level, level), 0.0)), level.y);
+}
+
+// The water's own light toward the eye along `dir` where it stands `depth` metres under the surface, in
+// two parts, what the sky lights and what the sun does: more from above than from below, and the sun's
+// far more from its own side (Henyey–Greenstein, g = 0.7, evened out by what is scattered twice).
+fn water_glow(dir: vec3<f32>, sky_up: vec3<f32>) -> vec3<f32> {
+    return water.inside.rgb * sky_up * mix(0.35, 1.6, smoothstep(-1.0, 1.0, dir.y));
+}
+
+fn water_sunglow(dir: vec3<f32>) -> vec3<f32> {
+    if (scene.sun_direction.w < 0.5) {
+        return vec3<f32>(0.0);
+    }
+    let along = dot(dir, sun_in_water());
+    let phase = 0.51 / pow(1.49 - 1.4 * along, 1.5);
+    let height = max(-scene.sun_direction.y, 0.0);
+    return water.inside.rgb * scene.sun_color.xyz * scene.sun_color.w * (0.2 + 0.8 * height) * (0.16 + 0.2 * phase);
+}
+
+// The net of light waves throw on what is under them, about 1 on average, at the surface point `p`: how
+// much the slopes of half a dozen of them pull neighbouring rays together, which is one over the
+// determinant of where the rays land.
+fn light_net(p: vec2<f32>, t: f32) -> f32 {
+    var xx = 0.0;
+    var zz = 0.0;
+    var xz = 0.0;
+    var len = 0.8;
+    for (var i = 0; i < 6; i += 1) {
+        let turn = f32(i) * 2.4 + 0.5;
+        let d = vec2<f32>(cos(turn), sin(turn));
+        let k = 6.2832 / len;
+        let s = sin(k * dot(d, p) - sqrt(9.81 * k) * t * 0.6 + f32(i) * 1.7);
+        xx += d.x * d.x * s;
+        zz += d.y * d.y * s;
+        xz += d.x * d.y * s;
+        len *= 1.35;
+    }
+    let det = (1.0 - 0.6 * xx) * (1.0 - 0.6 * zz) - 0.36 * xz * xz;
+    return 0.51 / (abs(det) + 0.12);
+}
+
+// Whether the sun reaches the water's surface at `p`: 0 under a hull.
+fn sun_over(p: vec3<f32>) -> f32 {
+#ifdef SUN_SHADOWS
+#ifndef SUN_SHADOW_PER_VERTEX
+    let view_depth = dot(p - scene.camera_pos.xyz, scene.camera_forward.xyz);
+    if (view_depth > scene.cascade_splits.w) {
+        return 1.0;
+    }
+    for (var c = 0; c < 4; c += 1) {
+        let h = scene.light_view_proj[c] * vec4<f32>(p, 1.0);
+        let uv = vec2<f32>(h.x * 0.5 + 0.5, 0.5 - h.y * 0.5);
+        if (all(uv > vec2<f32>(0.01)) && all(uv < vec2<f32>(0.99)) && h.z > 0.0 && h.z < 1.0) {
+            return textureSampleCompareLevel(t_shadow, s_shadow, uv, c, h.z - 0.0005);
+        }
+    }
+#endif
+#endif
+    return 1.0;
+}
+
+// Where the frame stands behind `pixel`, by the depth it was captured with; w = 0 where only sky is.
+fn behind_point(pixel: vec2<i32>) -> vec4<f32> {
+    let dims = vec2<i32>(textureDimensions(t_behind_depth));
+    let d = textureLoad(t_behind_depth, clamp(pixel, vec2<i32>(0), dims - 1), 0);
+    if (d >= 1.0) {
+        return vec4<f32>(0.0);
+    }
+    let uv = (vec2<f32>(pixel) + 0.5) / vec2<f32>(dims);
+    let h = scene.inv_view_proj * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, d, 1.0);
+    return vec4<f32>(h.xyz / h.w, 1.0);
+}
+
+// The surface from below: what is over it, bent (Snell), as much as the angle lets through, and past
+// the critical angle the water's own light come back off it. `up` is the surface's normal in the air.
+fn surface_from_below(in: VertexOutput, up: vec3<f32>, view_dir: vec3<f32>, rough: f32, sun: vec3<f32>, L: vec3<f32>) -> vec3<f32> {
+    let ray = -view_dir;
+    let c_in = clamp(dot(ray, up), 0.02, 1.0);
+    let s2 = 1.777 * (1.0 - c_in * c_in);
+    var let_through = 0.0;
+    var over = vec3<f32>(0.0);
+    if (s2 < 1.0) {
+        let c_out = sqrt(1.0 - s2);
+        let rs = (1.333 * c_in - c_out) / (1.333 * c_in + c_out);
+        let rp = (c_in - 1.333 * c_out) / (c_in + 1.333 * c_out);
+        let_through = 1.0 - 0.5 * (rs * rs + rp * rp);
+        var T = normalize(1.333 * ray + (c_out - 1.333 * c_in) * up);
+        T.y = abs(T.y) + 0.01;
+        T = normalize(T);
+        over = sky(T, min(rough, 0.35));
+#ifdef CLOUD_CUBES
+        over = clouds_over(
+            over, T, 0.0, t_clouds, s_behind, scene.cloud_moved, scene.cloud_state, scene.sky_zenith.a,
+            vec2<f32>(scene.sky_horizon.w, scene.sky_ground.w),
+        );
+#endif
+        // The sun, broken up by the ripples.
+        let near_sun = max(dot(T, L), 0.0);
+        over += sun * (6.0 * pow(near_sun, 900.0) + 0.25 * pow(near_sun, 40.0));
+        // What stands over the water — a hull, a mast, an island — as the frame has it, where the bent
+        // line passes a dozen metres on.
+        let at = project(scene.view_proj, scene.camera_pos.xyz, in.world_position + T * 12.0);
+        if (at.w > 0.0) {
+            let uv = vec2<f32>(at.x, -at.y) / at.w * 0.5 + 0.5;
+            if (all(uv > vec2<f32>(0.0)) && all(uv < vec2<f32>(1.0))) {
+                let pixel = vec2<i32>(uv * vec2<f32>(textureDimensions(t_behind_depth)));
+                let there = behind_point(pixel);
+                if (there.w > 0.0 && there.y > in.world_position.y - 0.3) {
+                    over = textureLoad(t_behind, pixel, 0).rgb;
+                }
+            }
+        }
+    }
+    // Looking back down off the surface: the deep, as it is lit there.
+    let back = reflect(ray, -up);
+    let deep = water_glow(back, in.sky_light) + water_sunglow(back);
+    var lit = mix(deep, over, let_through);
+    // Foam from below lets less through, and is lit through.
+    let white = wake_at(in.world_position.xz);
+    if (white.y > 0.0) {
+        let glow = water.shallow.rgb * in.sky_light * 1.5 + water.foam.rgb * (in.sky_light * 0.35 + sun * 0.1) * white.x;
+        lit = mix(lit, glow, 0.75 * white.y);
+    }
+    return lit;
+}
+
+struct InsideOutput {
+    @builtin(position) position: vec4<f32>,
+    // The sea about the eye, as a plane: its height there, and its slope along x and z.
+    @location(0) @interpolate(flat) surface: vec3<f32>,
+    @location(1) @interpolate(flat) sky_light: vec3<f32>,
+};
+
+// The sea's height over the world point `p` (`Sea::height`): of the water that has swayed there.
+fn sea_height(p: vec2<f32>, t: f32) -> f32 {
+    var rest = p;
+    for (var i = 0; i < 4; i += 1) {
+        rest = p - sea_displacement(rest, t, 0.0).xz;
+    }
+    return water.shape.y + sea_displacement(rest, t, 0.0).y + ship_waves_at(rest, 0.0).x;
+}
+
+@vertex
+fn vs_inside(@builtin(vertex_index) vi: u32) -> InsideOutput {
+    var pos = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(3.0, -1.0), vec2<f32>(-1.0, 3.0));
+    var out: InsideOutput;
+    out.position = vec4<f32>(pos[vi], 0.0, 1.0);
+    let eye = scene.camera_pos.xz;
+    let t = scene.cascade_params.z;
+    let here = sea_height(eye, t);
+    out.surface = vec3<f32>(
+        here,
+        (sea_height(eye + vec2<f32>(0.25, 0.0), t) - here) * 4.0,
+        (sea_height(eye + vec2<f32>(0.0, 0.25), t) - here) * 4.0,
+    );
+    out.sky_light = sky_light();
+    return out;
+}
+
+@fragment
+fn fs_inside(in: InsideOutput) -> @location(0) vec4<f32> {
+    let pixel = vec2<i32>(in.position.xy);
+    let dims = vec2<f32>(textureDimensions(t_behind_depth));
+    let eye = scene.camera_pos.xyz;
+    let t = scene.cascade_params.z;
+    let uv = in.position.xy / dims;
+    let far = scene.inv_view_proj * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0, 1.0);
+    let ray = normalize(far.xyz / far.w - eye);
+
+    // Where this pixel's line starts, on the near plane: over the waves, it is not this pass's.
+    let near = scene.cascade_params.x;
+    let start = ray * (near / max(dot(ray, scene.camera_forward.xyz), 0.1));
+    let under = in.surface.x + dot(in.surface.yz, start.xz) - (eye.y + start.y);
+    if (under <= 0.0) {
+        discard;
+    }
+
+    var colour = textureLoad(t_behind, pixel, 0).rgb;
+    let there = behind_point(pixel);
+    var dist = 1.0e4;
+    let to_sun = sun_in_water();
+    let has_sun = scene.sun_direction.w;
+    if (there.w > 0.0) {
+        dist = distance(there.xyz, eye);
+        // Of the light that fell on it, what the water over it had left; and the net the waves make of it
+        // on what is turned up, softer the deeper it falls.
+        let deep = max(water.shape.y - there.y, 0.0);
+        if (deep > 0.25) {
+            colour *= exp(-down_loss() * deep);
+            let across = behind_point(pixel + vec2<i32>(1, 0));
+            let down = behind_point(pixel + vec2<i32>(0, 1));
+            var face = cross(across.xyz - there.xyz, down.xyz - there.xyz);
+            face = face / max(length(face), 1.0e-9);
+            face *= -sign(dot(face, ray));
+            // (a pixel past the edge of what stands here gives no face)
+            let same = step(distance(across.xyz, there.xyz) + distance(down.xyz, there.xyz), 0.08 * dist + 0.05);
+            let turned = smoothstep(0.0, 0.7, dot(face, to_sun)) * same * across.w * down.w;
+            if (turned > 0.0) {
+                let entry = there.xyz + to_sun * (deep / to_sun.y);
+                let sharp = clamp(deep * 0.7, 0.0, 1.0) * exp(-deep * 0.05) * exp(-dist * 0.03);
+                let net = light_net(entry.xz, t) - 1.0;
+                colour *= max(1.0 + water.inside.a * has_sun * turned * sharp * net * 0.9 * sun_over(entry), 0.15);
+            }
+        }
+    }
+
+    // The water between: what it takes, and its own light, of which the part from further down is less
+    // (the integral of both along the line).
+    let depth = max(under, 0.0);
+    let loss = water.extinction.rgb;
+    let rate = loss - down_loss() * ray.y;
+    let at_eye = exp(-down_loss() * depth);
+    let gathered = loss / rate * at_eye * (vec3<f32>(1.0) - exp(-rate * dist));
+    // The sun's part in shafts: how much of it comes down through the waves, and past what floats on
+    // them, at points along the line.
+    var shafts = 1.0;
+    let strength = water.extinction.a * has_sun;
+    if (strength > 0.0) {
+        let reach = min(dist, 1.4 / loss.g);
+        let jitter = fract(52.9829189 * fract(dot(in.position.xy, vec2<f32>(0.06711056, 0.00583715))) + t * 7.0);
+        var sum = 0.0;
+        var weights = 0.0;
+        for (var i = 0; i < 8; i += 1) {
+            let s = reach * (f32(i) + jitter) / 8.0;
+            let p = eye + ray * s;
+            let below = max(water.shape.y - p.y, 0.0);
+            let entry = p + to_sun * (below / to_sun.y);
+            let w = exp(-loss.g * s);
+            // What floats on the water shades it with a soft edge, softer the further down.
+            let turn = 6.2832 * fract(jitter * 7.0 + f32(i) * 0.618);
+            let stray = vec2<f32>(cos(turn), sin(turn)) * (0.15 + 0.12 * below) * sqrt(fract(jitter * 13.0 + f32(i) * 0.37));
+            sum += w * mix(0.25, 1.0, sun_over(entry + vec3<f32>(stray.x, 0.0, stray.y))) * mix(1.0, light_net(entry.xz * 0.42, t * 0.6), 0.75);
+            weights += w;
+        }
+        // (Past what is marched, the shafts have run together.)
+        let marched = (1.0 - exp(-loss.g * reach)) / max(1.0 - exp(-loss.g * dist), 1.0e-4);
+        shafts = mix(1.0, sum / max(weights, 1.0e-4), clamp(marched, 0.0, 1.0) * strength);
+    }
+    colour = colour * exp(-loss * dist)
+        + (water_glow(ray, in.sky_light) + water_sunglow(ray) * shafts) * gathered;
+    // The waterline: the skin of water drawn up against the glass, a dark edge.
+    let skin = clamp(under / (0.05 * near), 0.0, 1.0);
+    return vec4<f32>(colour * mix(0.35, 1.0, skin), 1.0);
 }

@@ -1203,6 +1203,57 @@ impl Renderer {
     /// same `Sea` to whatever floats, and it floats on the surface that is drawn.
     pub fn set_water(&mut self, water: crate::water::Water) {
         self.scene.water.set(&self.queue, water);
+        #[cfg(not(gizmo_forward_only))]
+        if water.inside.is_some() && self.scene.water.inside.is_none() {
+            self.scene.water.inside = Some(crate::water::inside_pipeline(
+                &self.device,
+                &self.scene.global_bind_group_layout,
+                &self.scene.shadow_bind_group_layout,
+            ));
+        }
+    }
+
+    /// Whether a camera at `eye` sees some of the frame from inside the water
+    /// ([`Water::inside`](crate::water::Water::inside)) — the draw loops ask, once a view.
+    #[must_use]
+    pub fn eye_in_water(&self, eye: gizmo_math::Vec3, time: f32) -> bool {
+        #[cfg(not(gizmo_forward_only))]
+        return self.scene.water.inside.is_some()
+            && self.scene.water.water.may_be_inside(eye, time);
+        #[cfg(gizmo_forward_only)]
+        {
+            let _ = (eye, time);
+            false
+        }
+    }
+
+    /// Puts the water before a camera inside it, over the frame as it was last captured
+    /// ([`behind`](Self::behind)): the water's surface drawn, what blends over it not yet.
+    #[cfg(not(gizmo_forward_only))]
+    pub fn record_inside_water(&self, encoder: &mut wgpu::CommandEncoder) {
+        let Some(pipeline) = self.scene.water.inside.as_ref() else {
+            return;
+        };
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("Underwater"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &self.post.hdr_texture_view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, self.scene.view_bind_group(), &[]);
+        pass.set_bind_group(2, &self.scene.shadow_bind_group, &[]);
+        pass.draw(0..3, 0..1);
     }
 
     /// The rooms the sky does not light, from now on (up to
