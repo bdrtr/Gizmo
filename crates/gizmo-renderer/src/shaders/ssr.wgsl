@@ -5,7 +5,7 @@
 #import gizmo::common::{clouds_over}
 #endif
 #import gizmo::pbr_ext::{approximate_env_brdf}
-#import gizmo::reflection_probes::{probe_environment}
+#import gizmo::reflection_probes::{probe_environment, indoors}
 
 @group(0) @binding(0) var<uniform> scene: SceneUniforms;
 #ifdef CLOUD_CUBES
@@ -55,7 +55,7 @@ fn reflected_environment(R: vec3<f32>, N: vec3<f32>, world_pos: vec3<f32>, rough
     sky = clouds_over(sky, bent, roughness, t_clouds, s_clouds, scene.cloud_moved, scene.cloud_state, scene.sky_zenith.a,
         vec2<f32>(scene.sky_horizon.w, scene.sky_ground.w));
 #endif
-    return probe_environment(R, world_pos, roughness, sky);
+    return probe_environment(R, world_pos, roughness, indoors(world_pos, sky));
 }
 
 @vertex

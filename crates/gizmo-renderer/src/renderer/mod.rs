@@ -1205,6 +1205,16 @@ impl Renderer {
         self.scene.water.set(&self.queue, water);
     }
 
+    /// The rooms the sky does not light, from now on (up to
+    /// [`MAX_INTERIORS`](crate::interior::MAX_INTERIORS); an empty slice: none). A room that moves is
+    /// handed over again each frame. See [`crate::interior`]. The deferred path's: without one this
+    /// does nothing.
+    pub fn set_interiors(&mut self, rooms: &[crate::interior::Interior]) {
+        if let Some(deferred) = self.deferred.as_mut() {
+            deferred.irradiance.set_interiors(&self.queue, rooms);
+        }
+    }
+
     /// Sets the wind over the scene, or stills it (`None`): what moves every surface that sways
     /// ([`MeshRenderer::sway`](crate::components::MeshRenderer::sway)) from now on. See
     /// [`Wind`](crate::frame_uniforms::Wind).

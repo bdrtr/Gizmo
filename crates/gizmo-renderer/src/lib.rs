@@ -154,6 +154,7 @@ pub mod ground;
 /// the full path, as the forward-only one draws no impostor.
 #[cfg(not(gizmo_forward_only))]
 pub mod impostor_cull;
+pub mod interior;
 pub mod irradiance;
 mod irradiance_bake;
 pub mod lightmap_bake;

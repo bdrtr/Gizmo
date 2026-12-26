@@ -50,6 +50,13 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Rooms the sky does not light** (`Renderer::set_interiors`, `gizmo_renderer::interior::Interior`): the
+  lighting pass gave every surface the sky's light, whatever stood in between, so a cabin with its
+  door shut was as bright as the deck outside. Inside an interior, a box with a pose (it turns with a
+  ship), the room's own ambient stands in for the sky, in the diffuse light and in reflections; lamps,
+  and the sun through a window, light it as before. Up to four a frame. The deferred path's and the
+  transparent surfaces drawn over it; the forward-only path lights a room as it did. On a GPU:
+  `the_sky_does_not_light_a_room`, `a_room_turns_with_what_carries_it`.
 - **Rain, spray and smoke through glass** (`Renderer::air_behind_glass`, off by default): glass writes
   depth, so what flew behind a pane was hidden by it. On, the GPU particles and the rain are drawn a
   second time into the frame the glass looks through. For a camera behind its glass, a wheelhouse or a

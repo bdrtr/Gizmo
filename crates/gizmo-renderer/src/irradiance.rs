@@ -58,8 +58,11 @@ struct GridMeta {
     resolution: [u32; 4],
 }
 
-/// Floats in the reflection uniform: a header vec4, then three vec4s per probe slot.
-pub(crate) const REFLECTION_FLOATS: usize = 4 + 12 * crate::reflection::MAX_PROBES;
+/// Floats the probes take in the reflection uniform: a header vec4, then three vec4s per probe slot.
+const PROBE_SLOT_FLOATS: usize = 4 + 12 * crate::reflection::MAX_PROBES;
+
+/// Floats in the reflection uniform: the probes, then the rooms ([`crate::interior`]).
+pub(crate) const REFLECTION_FLOATS: usize = PROBE_SLOT_FLOATS + crate::interior::INTERIOR_FLOATS;
 
 /// The reflection uniform `reflection_probes.wgsl` reads for `set`, or for no probes at all: a header
 /// `[count, max_mip, background slot or −1, environment slot + 1 or 0]`, then per slot
@@ -479,9 +482,18 @@ impl IrradianceState {
         set: Option<ReflectionSet<'_>>,
     ) {
         let data = reflection_uniform(set.as_ref());
-        queue.write_buffer(&self.reflection_params, 0, bytemuck::cast_slice(&data));
+        // (The rooms behind the probes are `set_interiors`'s.)
+        let probes = &data[..PROBE_SLOT_FLOATS];
+        queue.write_buffer(&self.reflection_params, 0, bytemuck::cast_slice(probes));
         self.reflection_view = set.map(|s| s.view.clone());
         self.rebind(device);
+    }
+
+    /// The rooms the sky does not light, from now on. See [`crate::interior`].
+    pub fn set_interiors(&mut self, queue: &wgpu::Queue, rooms: &[crate::interior::Interior]) {
+        let data = crate::interior::pack(rooms);
+        let at = (PROBE_SLOT_FLOATS * std::mem::size_of::<f32>()) as u64;
+        queue.write_buffer(&self.reflection_params, at, bytemuck::cast_slice(&data));
     }
 
     /// Uploads a baked grid, reallocating only if it needs more room.

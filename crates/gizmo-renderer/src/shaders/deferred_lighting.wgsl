@@ -14,7 +14,7 @@
 
 // Irradiance volumes: group 3. See `irradiance.wgsl` and `gizmo_renderer::irradiance`.
 #import gizmo::irradiance::{gi_sample}
-#import gizmo::reflection_probes::{probe_environment, environment_irradiance}
+#import gizmo::reflection_probes::{probe_environment, environment_irradiance, indoors}
 
 @group(0) @binding(0) var<uniform> scene: SceneUniforms;
 // The clouds (`gizmo_renderer::clouds`), and the sampler they are read with.
@@ -550,7 +550,7 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
     
     // 1. Diffuse IBL (Irradiance)
     let ambient_base = vec3<f32>(0.02, 0.02, 0.025);
-    let irradiance = environment_irradiance(N, get_procedural_environment(N, 1.0)) + ambient_base;
+    let irradiance = indoors(world_pos, environment_irradiance(N, get_procedural_environment(N, 1.0)) + ambient_base);
     var ambient = select(albedo * irradiance * (1.0 - metallic), vec3<f32>(0.0), lightmapped);
     if (subsurface > 0.0) {
         ambient = subsurface_ambient(ambient, subsurface, albedo);
@@ -564,7 +564,7 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
     let R_rough = normalize(mix(R, N, roughness)); 
     // Probes are prefiltered by roughness already, so they take the mirror direction and a mip;
     // the procedural sky takes the bent ray, as it always has.
-    let specular_env = probe_environment(R, world_pos, roughness, get_procedural_environment(R_rough, roughness));
+    let specular_env = probe_environment(R, world_pos, roughness, indoors(world_pos, get_procedural_environment(R_rough, roughness)));
     
     // 3. Environment BRDF (Lazarov Analytical Split-Sum LUT approximation)
     let env_brdf_lut = approximate_env_brdf(NdV, roughness);
@@ -579,7 +579,7 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
 
         let R_coat = normalize(mix(reflect(-V, N), N, coat_roughness));
         // The coat is a second, nearly smooth layer: it reflects the probes too, at its own roughness.
-        let specular_env_coat = probe_environment(reflect(-V, N), world_pos, coat_roughness, get_procedural_environment(R_coat, coat_roughness));
+        let specular_env_coat = probe_environment(reflect(-V, N), world_pos, coat_roughness, indoors(world_pos, get_procedural_environment(R_coat, coat_roughness)));
         specular_ibl += coat_env_specular(specular_env_coat, NdV, coat_roughness) * clear_coat;
     }
 

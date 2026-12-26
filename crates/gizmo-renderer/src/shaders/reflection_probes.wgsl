@@ -14,9 +14,21 @@ struct ProbeSlot {
     box_min: vec4<f32>,
     box_max: vec4<f32>,
 };
+// A room the sky does not light (`interior.rs`): its axes, each with the centre's distance along it.
+struct Room {
+    axis_x: vec4<f32>,
+    axis_y: vec4<f32>,
+    axis_z: vec4<f32>,
+    // [half extents, blend distance]
+    size: vec4<f32>,
+    ambient: vec4<f32>,
+};
 struct Reflections {
     header: vec4<f32>,
     probes: array<ProbeSlot, 4>,
+    // `[count, 0, 0, 0]`.
+    room_header: vec4<f32>,
+    rooms: array<Room, 4>,
 };
 @group(#{REFLECTION_GROUP}) @binding(#{REFLECTION_TEXTURE_BINDING}) var t_reflection: texture_cube_array<f32>;
 @group(#{REFLECTION_GROUP}) @binding(#{REFLECTION_SAMPLER_BINDING}) var s_reflection: sampler;
@@ -32,6 +44,24 @@ fn box_projected(i: u32, r: vec3<f32>, world_pos: vec3<f32>) -> vec3<f32> {
     let far = max(to_hi, to_lo);
     let dist = min(min(far.x, far.y), far.z);
     return world_pos + r * dist - p.origin.xyz;
+}
+
+// The sky's light at `world_pos`, or the room's where a room stands around it. With no rooms it is the
+// light it is given, unchanged.
+fn indoors(world_pos: vec3<f32>, light: vec3<f32>) -> vec3<f32> {
+    var out = light;
+    let count = u32(reflections.room_header.x);
+    for (var i = 0u; i < count; i = i + 1u) {
+        let room = reflections.rooms[i];
+        let p = vec3<f32>(
+            dot(room.axis_x.xyz, world_pos) - room.axis_x.w,
+            dot(room.axis_y.xyz, world_pos) - room.axis_y.w,
+            dot(room.axis_z.xyz, world_pos) - room.axis_z.w,
+        );
+        let d = room.size.xyz - abs(p);
+        out = mix(out, room.ambient.rgb, clamp(min(min(d.x, d.y), d.z) / room.size.w, 0.0, 1.0));
+    }
+    return out;
 }
 
 // The reflected environment along `r` at `world_pos`, for a surface of `roughness`.

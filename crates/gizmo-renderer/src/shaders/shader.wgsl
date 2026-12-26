@@ -79,7 +79,7 @@
 #import gizmo::surface::{surface_lobes}
 #endif
 #ifdef PROBES
-#import gizmo::reflection_probes::{probe_environment, environment_irradiance}
+#import gizmo::reflection_probes::{probe_environment, environment_irradiance, indoors}
 #endif
 #ifdef PROBE_BACKGROUND
 #import gizmo::reflection_probes::{probe_background}
@@ -863,7 +863,11 @@ fn shade(in: VertexOutput) -> vec4<f32> {
 #ifdef PROBES
     irradiance = environment_irradiance(N, irradiance);
 #endif
-    var ambient = albedo * (irradiance + ambient_base) * (1.0 - metallic);
+    irradiance += ambient_base;
+#ifdef PROBES
+    irradiance = indoors(in.world_position, irradiance);
+#endif
+    var ambient = albedo * irradiance * (1.0 - metallic);
     // A lightmap's light (`MaterialMaps::lightmap`) stands in for the ambient and, below, the
     // irradiance volume — as `deferred_lighting.wgsl` does with what `gbuffer.wgsl` hands it.
     // (`baked` is sampled at the top of `shade`, before any branch: see there)
@@ -891,7 +895,7 @@ fn shade(in: VertexOutput) -> vec4<f32> {
     var env_color = get_procedural_environment(normalize(mix(R, N, min_roughness)), min_roughness);
 #endif
 #ifdef PROBES
-    env_color = probe_environment(R, in.world_position, min_roughness, env_color);
+    env_color = probe_environment(R, in.world_position, min_roughness, indoors(in.world_position, env_color));
 #endif
 #ifdef PROBE_BOXES
     env_color = probe_boxes(R, in.world_position, min_roughness, env_color);
@@ -910,7 +914,7 @@ fn shade(in: VertexOutput) -> vec4<f32> {
         var coat_env = get_procedural_environment(normalize(mix(reflect(-view_dir, N), N, coat_roughness)), coat_roughness);
 #endif
 #ifdef PROBES
-        coat_env = probe_environment(reflect(-view_dir, N), in.world_position, coat_roughness, coat_env);
+        coat_env = probe_environment(reflect(-view_dir, N), in.world_position, coat_roughness, indoors(in.world_position, coat_env));
 #endif
 #ifdef PROBE_BOXES
         coat_env = probe_boxes(reflect(-view_dir, N), in.world_position, coat_roughness, coat_env);
