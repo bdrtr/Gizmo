@@ -15,7 +15,7 @@
 //! anew — all of it is drawn at once.
 //!
 //! No sky is seen in a cube's downward face. It holds how much of the sun comes through the clouds
-//! to the ground, over one tile of them ([`TILE`]) in the clouds' own coordinates: surfaces, water
+//! to the ground, over one tile of them (`TILE`) in the clouds' own coordinates: surfaces, water
 //! and the lit air multiply their sun by it (`cloud_shadow` in `common.wgsl`). Both ride on group 0's
 //! environment slot, which the desktop's shaders did not read: no pass has a texture more.
 //!
