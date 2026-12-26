@@ -274,14 +274,16 @@ fn shoaling(surf: f32) -> Option<[f32; 3]> {
 
 /// [`shoaling`], on `sea`.
 fn shoaling_on(sea: Sea, surf: f32) -> Option<[f32; 3]> {
+    shoaling_in(Water::new(sea).with_surf(surf))
+}
+
+/// [`shoaling`], in `water`, whose foam and clarity are set here.
+fn shoaling_in(water: Water) -> Option<[f32; 3]> {
     let frame = draw(move |scene| {
         scene.renderer.sky = Some(Sky::uniform([0.7, 0.7, 0.7]));
-        scene.renderer.set_water(
-            Water::new(sea)
-                .with_foam(0.5)
-                .with_clarity(30.0)
-                .with_surf(surf),
-        );
+        scene
+            .renderer
+            .set_water(water.with_foam(0.5).with_clarity(30.0));
         let world = &mut *scene.world;
         water_surface(world, 0.5, 64, 0.9);
         // A dark slab tilted about Z: its top passes through the surface at x = −6 and is a quarter
@@ -303,6 +305,34 @@ fn shoaling_on(sea: Sea, surf: f32) -> Option<[f32; 3]> {
     let row = |x: f32| 0.5 - x / 23.1;
     let strip = |from: f32, to: f32| brightness(mean(&frame, (0.2, 0.8), (row(to), row(from))));
     Some([strip(-5.6, -4.8), strip(-4.0, -2.4), strip(4.0, 9.0)])
+}
+
+/// **Surf told to keep to the lees whitens no back far from land.** The shoaling bottom stands for
+/// anything turned up under the water — a whale's back, a ship's bilge: with
+/// [`Water::with_surf_in_lees`] it is as it is with no surf when the sea's only lee is a hundred
+/// metres off, and as white as ever inside a lee.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn surf_can_keep_to_the_lees() {
+    let shore = |centre: Vec2| {
+        let sea = Sea::still(0.0).with_lee(Lee::new(centre, 60.0).with_edge(10.0).with_swell(1.0));
+        shoaling_in(Water::new(sea).with_surf(1.0).with_surf_in_lees())
+    };
+    let (Some(plain), Some(open), Some(far), Some(near)) = (
+        shoaling(0.0),
+        shoaling(1.0),
+        shore(Vec2::new(100.0, 0.0)),
+        shore(Vec2::ZERO),
+    ) else {
+        return;
+    };
+    assert!(open[0] > plain[0] + 0.02, "the control: {open:?} {plain:?}");
+    for k in 0..3 {
+        assert!(
+            (far[k] - plain[k]).abs() < 0.004 && (near[k] - open[k]).abs() < 0.004,
+            "far from a lee {far:?}, with no surf {plain:?}; in a lee {near:?}, everywhere {open:?}"
+        );
+    }
 }
 
 /// **In a lee the surf is as little as the waves.** The same shoaling bottom inside a lee whose

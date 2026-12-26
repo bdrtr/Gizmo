@@ -57,6 +57,11 @@ pub struct Water {
     /// this depth, in bands that wash in. `0` (the default) leaves a shore the hand's width of foam
     /// anything standing in the water has. A blended surface's only, as what is under it is.
     pub surf: f32,
+    /// Whether [`surf`](Self::surf) is only about the sea's [lees](gizmo_math::Lee): whole within a
+    /// lee's radius, gone an edge's width past it. What tells a shore is a face turned up under the
+    /// water, and a ship's turn of bilge or a whale's back is one too: on a sea whose land has lees,
+    /// this keeps the white to the land. `false` (the default) looks for a bottom everywhere.
+    pub surf_in_lees: bool,
     /// How much of the sea breaks: `0` (none, the default) to `1`. The sharpest crests of its
     /// longer waves whiten, and the foam stays on the water they leave behind, thinning into lace
     /// over some four seconds. Only a sea steep enough breaks at all, and in a [`Lee`](gizmo_math::Lee)
@@ -416,6 +421,7 @@ impl Water {
             ripples: 1.0,
             refraction: 1.0,
             surf: 0.0,
+            surf_in_lees: false,
             whitecaps: 0.0,
         }
     }
@@ -463,6 +469,13 @@ impl Water {
         self
     }
 
+    /// The same water, its surf only about the sea's lees ([`surf_in_lees`](Self::surf_in_lees)).
+    #[must_use]
+    pub fn with_surf_in_lees(mut self) -> Self {
+        self.surf_in_lees = true;
+        self
+    }
+
     /// The same water with ripples `strength` strong.
     #[must_use]
     pub fn with_ripples(mut self, strength: f32) -> Self {
@@ -475,6 +488,8 @@ impl Water {
     pub(crate) fn uniform(&self) -> WaterUniform {
         // Beer–Lambert over `clarity`: red goes first, blue last, as in sea water.
         let absorb = Vec3::new(1.0, 0.42, 0.30) * (3.0 / self.clarity.max(0.05));
+        let mut lees = self.sea.packed_lees();
+        lees[gizmo_math::sea::MAX_LEES + 1][3] = f32::from(u8::from(self.surf_in_lees));
         WaterUniform {
             waves: self.sea.packed(),
             shape: [
@@ -499,7 +514,7 @@ impl Water {
             absorb: [absorb.x, absorb.y, absorb.z, self.surf],
             wake_bounds: [0.0; 4],
             wakes: [[0.0; 4]; MAX_WAKE_POINTS],
-            lees: self.sea.packed_lees(),
+            lees,
             crests: [
                 self.whitecaps.clamp(0.0, 1.0),
                 slope_spread(&self.sea),
@@ -928,6 +943,8 @@ mod tests {
         assert_eq!(u.absorb[3], 1.5);
         assert_eq!(u.lees[0], [5.0, -7.0, 90.0, 30.0]);
         assert_eq!(u.lees[4], [0.25, 0.0, 0.0, 0.0]);
+        assert_eq!(u.lees[5][3], 0.0);
+        assert_eq!(shore.with_surf_in_lees().uniform().lees[5][3], 1.0);
         assert_eq!(Water::new(Sea::still(0.0)).with_surf(-2.0).surf, 0.0);
         let mut saved = serde_json::to_value(shore.sea).expect("a sea serialises");
         saved.as_object_mut().expect("as a map").remove("lees");

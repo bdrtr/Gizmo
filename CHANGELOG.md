@@ -50,6 +50,9 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Surf can keep to the land.** `Water::with_surf_in_lees` looks for a shore only about the sea's lees:
+  what tells one is a face turned up under the water, and a ship's bilge or a whale's back wore a white
+  stripe for it.
 - **A texture the game draws while it runs, to be looked at.** `TextureWrite::picture` (and
   `Renderer::write_picture_texture`) is `TextureWrite::new` with the pixels read as sRGB colours and the mip
   chain made again at every write: an instrument's screen or a television neither shimmers from across the

@@ -37,7 +37,8 @@ struct WaterUniforms {
     wake_bounds: vec4<f32>,
     wakes: array<vec4<f32>, 64>,
     // The sea's lees (`Sea::packed_lees`): four of `(centre.x, centre.z, radius, edge)` — a radius of
-    // 0 is none — their four swells, and four of `(downwind.x, downwind.z, weather swell, 0)`.
+    // 0 is none — their four swells, and four of `(downwind.x, downwind.z, weather swell, 0)`;
+    // the first of these has in its w whether surf is only about the lees (`Water::surf_in_lees`).
     lees: array<vec4<f32>, 4>,
     lee_swell: vec4<f32>,
     lee_faces: array<vec4<f32>, 4>,
@@ -204,6 +205,22 @@ fn sea_shelter(p: vec2<f32>) -> f32 {
                 * step(0.5, dot(face.xy, face.xy));
             let swell = mix(water.lee_swell[i], face.z, weather);
             share *= swell + (1.0 - swell) * smoothstep(lee.z - lee.w, lee.z, d);
+        }
+    }
+    return share;
+}
+
+// How much of its surf the water at `p` has (`Water::surf_in_lees`): all of it, or only within a lee,
+// gone an edge's width outside.
+fn surf_share(p: vec2<f32>) -> f32 {
+    if (water.lee_faces[0].w < 0.5) {
+        return 1.0;
+    }
+    var share = 0.0;
+    for (var i = 0u; i < 4u; i += 1u) {
+        let lee = water.lees[i];
+        if (lee.z > 0.0) {
+            share = max(share, 1.0 - smoothstep(lee.z, lee.z + lee.w, length(p - lee.xy)));
         }
     }
     return share;
@@ -890,7 +907,7 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
     // in a cove where the sea lies still as on an open beach: a harbour's shallows were a sheet of
     // white from the shore to a metre's depth.
     let quiet = surface.shelter;
-    let surf_reach = water.absorb.w * (0.3 + 0.7 * quiet);
+    let surf_reach = water.absorb.w * (0.3 + 0.7 * quiet) * surf_share(in.rest);
     // How what is behind the water lies, from its points under neighbouring pixels: its face, turned
     // up. From it, two things.
     let behind_at = in.world_position - view_dir * depth_here;
