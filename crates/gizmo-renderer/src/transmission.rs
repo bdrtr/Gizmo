@@ -10,14 +10,22 @@
 //! The texture is allocated the first frame that draws glass and dropped on a resize, so a game
 //! without glass pays neither the memory (about 21 MB at 1080p) nor the copy.
 //!
+//! Blended water ([`crate::water`]) reads the copy too, and is itself seen through glass: with both in view
+//! the frame is copied for the water, the water is drawn, and the frame is copied again for the glass.
+//!
 //! It costs what any screen-space method costs: only what is on screen can show through, one pane
 //! does not show through another (the nearest wins), and anything drawn after the copy, blended
-//! surfaces and particles, is not seen through glass.
+//! surfaces, is not seen through glass. Nor are the particles and the rain, unless
+//! [`Renderer::air_behind_glass`](crate::Renderer::air_behind_glass) draws them into the copy.
 
 /// The copy of the frame under the glass, and what builds it.
 pub struct BehindSurface {
     texture: wgpu::Texture,
     view: wgpu::TextureView,
+    /// Where the frame is copied first when something is drawn into the copy
+    /// ([`Renderer::air_behind_glass`](crate::Renderer::air_behind_glass)): the scene's own bind group reads
+    /// `texture`, so nothing that is lit by the scene can be drawn into it. `None` until asked for.
+    air: Option<(wgpu::Texture, wgpu::TextureView)>,
     /// The frame's depth as it stood with the colour: how far behind a surface the world is.
     depth: wgpu::Texture,
     depth_view: wgpu::TextureView,
@@ -157,6 +165,7 @@ impl BehindSurface {
         Self {
             texture,
             view,
+            air: None,
             depth,
             depth_view,
             pipeline,
@@ -174,6 +183,53 @@ impl BehindSurface {
     #[must_use]
     pub fn depth_view(&self) -> &wgpu::TextureView {
         &self.depth_view
+    }
+
+    /// What the air behind the glass is drawn into, between [`copy_for_air`](Self::copy_for_air) and
+    /// [`capture_air`](Self::capture_air); `None` until [`ensure_air`](Self::ensure_air).
+    #[must_use]
+    pub fn air_target(&self) -> Option<&wgpu::TextureView> {
+        self.air.as_ref().map(|(_, view)| view)
+    }
+
+    /// Allocates the picture the air behind the glass is drawn into (16 MB at 1080p), once.
+    pub fn ensure_air(&mut self, device: &wgpu::Device) {
+        if self.air.is_some() {
+            return;
+        }
+        let air = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("air behind glass"),
+            size: wgpu::Extent3d {
+                width: self.texture.width(),
+                height: self.texture.height(),
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::COPY_DST
+                | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = air.create_view(&wgpu::TextureViewDescriptor::default());
+        self.air = Some((air, view));
+    }
+
+    /// Copies the frame as it stands to where the air is drawn over it. Nothing without
+    /// [`ensure_air`](Self::ensure_air).
+    pub fn copy_for_air(&self, encoder: &mut wgpu::CommandEncoder, frame: &wgpu::Texture) {
+        if let Some((air, _)) = &self.air {
+            encoder.copy_texture_to_texture(frame.as_image_copy(), air.as_image_copy(), air.size());
+        }
+    }
+
+    /// [`capture`](Self::capture), of the frame with the air drawn over it.
+    pub fn capture_air(&self, encoder: &mut wgpu::CommandEncoder, depth: &wgpu::Texture) {
+        if let Some((air, _)) = &self.air {
+            self.capture(encoder, air, depth);
+        }
     }
 
     /// Copies the frame and its depth as they stand and rebuilds the mip chain. `depth` is the

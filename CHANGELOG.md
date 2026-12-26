@@ -50,6 +50,15 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Rain, spray and smoke through glass** (`Renderer::air_behind_glass`, off by default): glass writes
+  depth, so what flew behind a pane was hidden by it. On, the GPU particles and the rain are drawn a
+  second time into the frame the glass looks through. For a camera behind its glass, a wheelhouse or a
+  car: what flies in front of a pane would show through it as well. On a GPU:
+  `rain_behind_glass_shows_when_asked`.
+- **A sea is seen through glass.** Blended water was drawn after the glass, which had written depth, so
+  through a window there was no sea. It has a layer of its own now, ahead of the glass, and the frame
+  is copied again with the water in it when both are in view. Found writing Karayel. On a GPU:
+  `a_sea_is_seen_through_glass`.
 - **Lightning in the clouds** (`Clouds::flashing(heading, strength)`): the clouds lit from inside for a
   frame, brightest toward the stroke, in the sky and in what mirrors it, without drawing them again. A
   game hands the sky a flash that flickers and dies; the light it throws on the scene is the game's own

@@ -161,9 +161,14 @@ pub(crate) enum DrawLayer {
     Backdrop,
     /// The solid world. Relative order is irrelevant — the depth buffer resolves it.
     Opaque,
+    /// Water that blends (`gizmo_renderer::water`): a surface that writes depth, over the world it
+    /// shows the bottom of and ahead of the glass a sea is seen through. The frame is copied for it
+    /// between `Opaque` and this. It was `Transparent` until 2026-12-26, drawn after the glass, which
+    /// writes depth too: through a wheelhouse window there was no sea.
+    Water,
     /// Glass ([`Material::is_transmissive`](crate::renderer::components::Material::is_transmissive)):
     /// after the world it looks through, ahead of what blends over everything. The frame is
-    /// copied between `Opaque` and this.
+    /// copied ahead of this.
     Transmissive,
     /// Blended geometry, sorted back-to-front among itself.
     Transparent,
@@ -209,6 +214,7 @@ pub fn draws_blended(is_transparent: bool, alpha: f32, alpha_cutoff: f32) -> boo
 /// the world it is behind, which is the exact failure the layer exists to prevent.
 pub(crate) fn draw_layer(
     is_backdrop: bool,
+    is_water: bool,
     is_transmissive: bool,
     is_transparent: bool,
     on_top: bool,
@@ -217,6 +223,8 @@ pub(crate) fn draw_layer(
         DrawLayer::Overlay
     } else if is_backdrop {
         DrawLayer::Backdrop
+    } else if is_water && is_transparent {
+        DrawLayer::Water
     } else if is_transmissive {
         DrawLayer::Transmissive
     } else if is_transparent {
@@ -259,6 +267,7 @@ pub(crate) fn cmp_draw_order(a: (DrawLayer, f32), b: (DrawLayer, f32)) -> std::c
         Ordering::Equal => match a.0 {
             DrawLayer::Opaque => Ordering::Equal,
             DrawLayer::Backdrop
+            | DrawLayer::Water
             | DrawLayer::Transmissive
             | DrawLayer::Transparent
             | DrawLayer::Overlay => b.1.partial_cmp(&a.1).unwrap_or(Ordering::Equal),
@@ -2197,6 +2206,7 @@ fn draw_item(
         blend_mode: batch.key.blend_mode,
         layer: draw_layer(
             batch.key.is_backdrop,
+            batch.key.is_water,
             batch.key.is_transmissive,
             batch.key.is_transparent,
             batch.key.on_top,
@@ -2640,12 +2650,19 @@ mod transparent_order_tests {
     // transparent bucket and be painted over the world instead of behind it.
     #[test]
     fn a_transparent_backdrop_is_still_a_backdrop() {
-        assert_eq!(draw_layer(true, false, true, false), Backdrop);
-        assert_eq!(draw_layer(true, false, false, false), Backdrop);
-        assert_eq!(draw_layer(false, false, true, false), Transparent);
-        assert_eq!(draw_layer(false, false, false, false), Opaque);
+        assert_eq!(draw_layer(true, false, false, true, false), Backdrop);
+        assert_eq!(draw_layer(true, false, false, false, false), Backdrop);
+        assert_eq!(draw_layer(false, false, false, true, false), Transparent);
+        assert_eq!(draw_layer(false, false, false, false, false), Opaque);
+        // Water that blends goes ahead of the glass it is seen through; water that does not is opaque.
         assert_eq!(
-            draw_layer(false, true, true, false),
+            draw_layer(false, true, false, true, false),
+            DrawLayer::Water
+        );
+        assert_eq!(draw_layer(false, true, false, false, false), Opaque);
+        assert!(Opaque < DrawLayer::Water && DrawLayer::Water < Transmissive);
+        assert_eq!(
+            draw_layer(false, false, true, true, false),
             Transmissive,
             "glass is is_transparent too, and is not blended"
         );
@@ -2690,7 +2707,7 @@ mod transparent_order_tests {
     /// tests no depth. Back to front among itself.
     #[test]
     fn an_on_top_draw_is_last() {
-        assert_eq!(draw_layer(false, false, true, true), Overlay);
+        assert_eq!(draw_layer(false, false, false, true, true), Overlay);
         assert!(Transparent < Overlay);
         let mut a = [
             (Overlay, 5.0),

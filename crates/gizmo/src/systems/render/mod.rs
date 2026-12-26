@@ -72,6 +72,17 @@ pub fn record_gpu_particles(
     encoder: &mut wgpu::CommandEncoder,
     renderer: &crate::renderer::Renderer,
 ) {
+    record_gpu_particles_onto(encoder, renderer, &renderer.post.hdr_texture_view);
+}
+
+/// [`record_gpu_particles`] into `target`, a picture of the frame's size and format: the frame, or what
+/// its glass looks through (`Renderer::air_behind_glass`).
+#[cfg(feature = "render")]
+fn record_gpu_particles_onto(
+    encoder: &mut wgpu::CommandEncoder,
+    renderer: &crate::renderer::Renderer,
+    target: &wgpu::TextureView,
+) {
     let Some(particles) = &renderer.gpu_particles else {
         return;
     };
@@ -87,7 +98,7 @@ pub fn record_gpu_particles(
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("Particle Soft Pass"),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-            view: &renderer.post.hdr_texture_view,
+            view: target,
             depth_slice: None,
             resolve_target: None,
             ops: wgpu::Operations {

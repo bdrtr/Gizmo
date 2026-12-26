@@ -420,6 +420,27 @@ impl crate::Renderer {
     /// frame's clock at `clock` (the scene block's). Nothing while it is not raining. Builds the pipelines
     /// the first time.
     pub fn record_rain(&mut self, encoder: &mut wgpu::CommandEncoder, camera: Vec3, clock: f32) {
+        self.record_rain_onto(encoder, camera, clock, false);
+    }
+
+    /// [`record_rain`](Self::record_rain) into the frame that glass looks through
+    /// ([`air_behind_glass`](Self::air_behind_glass)). Nothing in a frame without glass.
+    pub fn record_rain_behind_glass(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        camera: Vec3,
+        clock: f32,
+    ) {
+        self.record_rain_onto(encoder, camera, clock, true);
+    }
+
+    fn record_rain_onto(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        camera: Vec3,
+        clock: f32,
+        behind_glass: bool,
+    ) {
         let Some(rain) = self.rainfall else { return };
         if self.rain.is_none() {
             let format = self.post.hdr_texture.format();
@@ -434,6 +455,14 @@ impl crate::Renderer {
         let Some(state) = self.rain.as_mut() else {
             return;
         };
+        let target = if behind_glass {
+            let Some(air) = self.behind.as_ref().and_then(|b| b.air_target()) else {
+                return;
+            };
+            air
+        } else {
+            &self.post.hdr_texture_view
+        };
         let camera_velocity = state.tracks.velocity(view, camera, clock);
         state.record(
             &self.device,
@@ -442,7 +471,7 @@ impl crate::Renderer {
             self.scene.view_bind_group(),
             &self.depth_texture_view,
             self.scene.shadow_rain_layer_view.as_ref(),
-            &self.post.hdr_texture_view,
+            target,
             &self.scene.cookies,
             &rain,
             camera_velocity,

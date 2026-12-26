@@ -1,3 +1,4 @@
+use super::super::batching::DrawLayer;
 use super::super::*;
 use crate::renderer::outline::Outlined;
 
@@ -67,25 +68,26 @@ pub fn record_forward_and_fluid(
         // be while it is drawn to, so with glass in view the frame is copied there too. `draw_items` is
         // sorted by layer.
         // Blended water reads it too: what is under its surface, and how deep (`gizmo_renderer::water`).
-        let has_glass = renderer.behind.is_some()
-            && draw_items.iter().any(|item| {
-                (item.is_transmissive || (item.is_water && item.is_transparent))
-                    && item.camera_count > 0
-            });
+        let seen_in = |layer: DrawLayer| {
+            renderer.behind.is_some()
+                && draw_items
+                    .iter()
+                    .any(|item| item.layer == layer && item.camera_count > 0)
+        };
+        let (has_water, has_glass) = (seen_in(DrawLayer::Water), seen_in(DrawLayer::Transmissive));
         // Split only when something stands between the two: a split costs a tiled GPU — a phone's —
         // a store and a load of the whole frame.
         let volumetric = super::screen_space::volumetric_on(renderer);
         // Lines round what is drawn are between the two as well, and once more after what blends. Not in a
         // probe's face, whose picture has no camera to draw them for.
         let outlined = simulations && renderer.draws_outlines();
-        let world_end = if has_glass
+        let world_end = if has_water
+            || has_glass
             || volumetric
             || outlined
             || super::screen_space::surface_effects_on(renderer)
         {
-            draw_items.partition_point(|item| {
-                item.layer < super::super::batching::DrawLayer::Transmissive
-            })
+            draw_items.partition_point(|item| item.layer < DrawLayer::Water)
         } else {
             draw_items.len()
         };
@@ -163,20 +165,36 @@ pub fn record_forward_and_fluid(
             super::screen_space::record_volumetric_march(encoder, renderer, blends);
             renderer.gpu_mark(encoder, "gpu.haze");
         }
-        if let Some(behind) = renderer.behind.as_ref().filter(|_| has_glass) {
-            behind.capture(
-                encoder,
-                &renderer.post.hdr_texture,
-                renderer.depth_texture_view.texture(),
-            );
-        }
-        if world_end < draw_items.len() {
+        // Water first, over the frame it shows the bottom of; the frame again, with the water in it, for
+        // the glass a sea is seen through.
+        let water_end = if has_water && has_glass {
+            draw_items.partition_point(|item| item.layer < DrawLayer::Transmissive)
+        } else {
+            world_end
+        };
+        if water_end > world_end {
+            capture_behind(encoder, renderer, None);
             let mut render_pass =
                 begin_forward_pass(encoder, renderer, wgpu::LoadOp::Load, wgpu::LoadOp::Load);
             draw_forward_items(
                 &mut render_pass,
                 renderer,
-                &draw_items[world_end..],
+                &draw_items[world_end..water_end],
+                uploaded_instances,
+                baked,
+            );
+        }
+        if has_water || has_glass {
+            let air = has_glass && simulations && renderer.air_behind_glass;
+            capture_behind(encoder, renderer, air.then_some((camera, clock)));
+        }
+        if water_end < draw_items.len() {
+            let mut render_pass =
+                begin_forward_pass(encoder, renderer, wgpu::LoadOp::Load, wgpu::LoadOp::Load);
+            draw_forward_items(
+                &mut render_pass,
+                renderer,
+                &draw_items[water_end..],
                 uploaded_instances,
                 baked,
             );
@@ -224,6 +242,29 @@ pub fn record_forward_and_fluid(
             dt,
             inv_view_proj,
         );
+    }
+}
+
+/// Copies the frame as it stands for what looks through it, and draws into the copy what flies in the air
+/// (`Renderer::air_behind_glass`) when `air` gives the view's camera and the frame's clock.
+fn capture_behind(
+    encoder: &mut wgpu::CommandEncoder,
+    renderer: &mut Renderer,
+    air: Option<(gizmo_math::Vec3, f32)>,
+) {
+    let Some(behind) = renderer.behind.as_ref() else {
+        return;
+    };
+    let depth = renderer.depth_texture_view.texture();
+    let Some(((camera, clock), target)) = air.zip(behind.air_target()) else {
+        behind.capture(encoder, &renderer.post.hdr_texture, depth);
+        return;
+    };
+    behind.copy_for_air(encoder, &renderer.post.hdr_texture);
+    super::super::record_gpu_particles_onto(encoder, renderer, target);
+    renderer.record_rain_behind_glass(encoder, camera, clock);
+    if let Some(behind) = renderer.behind.as_ref() {
+        behind.capture_air(encoder, renderer.depth_texture_view.texture());
     }
 }
 

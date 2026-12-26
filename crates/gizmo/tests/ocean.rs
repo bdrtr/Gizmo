@@ -1491,3 +1491,88 @@ fn taa_follows_the_sky_as_the_camera_turns() {
         off / detail
     );
 }
+
+/// A calm red sea looked down on through a pane that fills the frame, or through none, over a grey sky.
+/// `rain`: seen through it, rain lit by a lamp, with `Renderer::air_behind_glass` as given.
+fn through_a_pane(pane: bool, rain: Option<bool>) -> Option<Vec<[u8; 3]>> {
+    draw(move |scene| {
+        scene.renderer.sky = Some(Sky::uniform([0.05, 0.05, 0.05]));
+        scene.renderer.set_water(
+            Water::new(Sea::still(0.0))
+                .with_foam(0.0)
+                .with_colours(Vec3::new(1.0, 0.0, 0.0), Vec3::new(1.0, 0.0, 0.0)),
+        );
+        if let Some(behind) = rain {
+            let mut falling = gizmo::renderer::rain::Rainfall::default();
+            falling.drops = 60_000;
+            falling.drop_width = 0.02;
+            falling.ambient = 3.0;
+            scene.renderer.rainfall = Some(falling);
+            scene.renderer.air_behind_glass = behind;
+        }
+        let world = &mut *scene.world;
+        water_surface(world, 0.5, 64, 0.9);
+        let sun = world.spawn_bundle((
+            Transform::new(Vec3::ZERO).with_rotation(Quat::from_rotation_x(-1.2)),
+            GlobalTransform::default(),
+        ));
+        world.add_component(
+            sun,
+            DirectionalLight::new(Vec3::ONE, 3.0, gizmo::renderer::components::LightRole::Sun),
+        );
+        if pane {
+            world.spawn_bundle((
+                Transform::new(Vec3::new(0.0, 9.0, 0.0)).with_scale(Vec3::new(8.0, 0.01, 8.0)),
+                GlobalTransform::default(),
+                MeshSource("standard_cube".into()),
+                MaterialDesc::new()
+                    .with_pbr(Vec4::ONE, 0.0, 0.0)
+                    .with_transmission(1.0),
+                MeshRenderer::new(),
+            ));
+        }
+        camera(world, Vec3::new(0.0, 10.0, 0.0), 0.0, -1.5607);
+    })
+}
+
+/// **A sea is seen through glass.** The same sea through a clear pane and with none: as red, but for the
+/// little the glass reflects. (Glass was drawn ahead of blended water and wrote depth: the pane showed the
+/// empty bottom of the frame and no sea.)
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_sea_is_seen_through_glass() {
+    let (Some(open), Some(glazed)) = (through_a_pane(false, None), through_a_pane(true, None))
+    else {
+        return;
+    };
+    let redness = |frame: &[[u8; 3]]| {
+        let [r, g, _] = mean(frame, (0.2, 0.8), (0.2, 0.8));
+        r - g
+    };
+    let (open, glazed) = (redness(&open), redness(&glazed));
+    assert!(open > 0.1, "the sea is not red with no pane: {open}");
+    assert!(
+        glazed > open * 0.8,
+        "the sea through the pane is {glazed} red, {open} with none"
+    );
+}
+
+/// **Rain behind glass shows through it when asked to, and not otherwise.**
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn rain_behind_glass_shows_when_asked() {
+    let (Some(dry), Some(hidden), Some(shown)) = (
+        through_a_pane(true, None),
+        through_a_pane(true, Some(false)),
+        through_a_pane(true, Some(true)),
+    ) else {
+        return;
+    };
+    // The green the white streaks add to a red sea.
+    let green = |frame: &[[u8; 3]]| mean(frame, (0.2, 0.8), (0.2, 0.8))[1];
+    let (dry, hidden, shown) = (green(&dry), green(&hidden), green(&shown));
+    assert!(
+        shown > hidden + 0.01,
+        "rain behind the pane adds nothing: {dry} dry, {hidden} not asked, {shown} asked"
+    );
+}

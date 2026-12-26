@@ -310,6 +310,14 @@ pub struct Renderer {
     pub rainfall: Option<crate::rain::Rainfall>,
     /// The rain's pipelines, built the first frame it rains ([`record_rain`](Self::record_rain)).
     pub rain: Option<crate::rain::RainState>,
+    /// Whether the GPU particles and the rain are seen through glass
+    /// ([`Material::transmission`](crate::components::Material::transmission)): from inside a wheelhouse or a
+    /// car, the rain, the spray and the smoke outside. `false` (the default): glass writes depth, so what
+    /// flies behind it is hidden by it. `true` draws them a second time, into the frame the glass looks
+    /// through (`crate::transmission`), in a frame with glass in view: twice their cost there. What flies
+    /// between the camera and the glass then shows through the pane as well as in front of it — for a camera
+    /// behind its glass there is nothing there.
+    pub air_behind_glass: bool,
 
     // === GIZMO HATA AYIKLAMA (Debug Lines) ===
     /// The debug line renderer — gizmos, wireframes, physics overlays.
@@ -1557,6 +1565,11 @@ impl Renderer {
             self.scene
                 .set_behind_view(&self.device, Some((behind.view(), behind.depth_view())));
             self.behind = Some(behind);
+        }
+        if self.air_behind_glass {
+            if let Some(behind) = self.behind.as_mut() {
+                behind.ensure_air(&self.device);
+            }
         }
     }
 

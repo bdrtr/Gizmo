@@ -656,6 +656,7 @@ impl Renderer {
             outline: None,
             outlines: None,
             rainfall: None,
+            air_behind_glass: false,
             rain: None,
             deband_dither: false,
             gpu_particles,
