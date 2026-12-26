@@ -899,9 +899,9 @@ fn clouds_fill_their_share_of_the_sky_and_the_water_reflects_them() {
 
 /// **Lightning lights the clouds from inside**: the sky is brighter for it, most toward the stroke, and
 /// a sky without clouds is not.
+#[cfg(not(gizmo_forward_only))] // The forward-only path's flat clouds do not flash.
 #[test]
 #[ignore = "requires a GPU adapter"]
-#[cfg_attr(gizmo_forward_only, ignore = "the flat clouds do not flash")]
 fn lightning_lights_the_clouds_it_is_in() {
     let air = Sky::atmosphere(3.0, [0.02, 0.06, 0.09]).with_intensity(0.1);
     let clouds = Clouds::new(0.85);
