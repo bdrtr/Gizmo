@@ -102,15 +102,15 @@ impl NetworkServer {
         Ok(())
     }
 
-    /// Everything `client_id` sent since the last call, in order. A malformed message is dropped
-    /// with a warning.
+    /// Everything `client_id` sent since the last call: first what it sent reliably, in the order it was
+    /// sent, then its inputs as they came. A malformed message is dropped with a warning.
     pub fn receive(&mut self, client_id: u64) -> Vec<ClientMessage> {
         let mut out = Vec::new();
-        while let Some(bytes) = self
-            .server
-            .receive_message(client_id, ClientChannel::Command)
-        {
-            out.extend(ClientMessage::decode(&bytes));
+        for channel in [ClientChannel::Reliable, ClientChannel::Command] {
+            let id: u8 = channel.into();
+            while let Some(bytes) = self.server.receive_message(client_id, id) {
+                out.extend(ClientMessage::decode(&bytes));
+            }
         }
         out
     }

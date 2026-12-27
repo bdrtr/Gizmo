@@ -61,6 +61,7 @@ fn a_client_and_a_server_talk_over_loopback() {
         move_z: -1.0,
         jump: true,
         buttons: 2,
+        look: [0.0; 2],
         dt: 1.0 / 60.0,
     };
     client.send(&ClientMessage::Input(input)).unwrap();
@@ -173,6 +174,7 @@ fn the_messages_have_one_wire_format() {
         move_z: 0.0,
         jump: false,
         buttons: 0,
+        look: [0.0; 2],
         dt: 1.0 / 60.0,
     });
     let bytes = m.encode().unwrap();

@@ -11,11 +11,15 @@
 #![cfg(feature = "client-server")]
 
 use gizmo_net::client_server::client::NetworkClient;
+use gizmo_net::client_server::clock::ServerClock;
+use gizmo_net::client_server::crowd::{crowd_updates, CrowdMember, CrowdView};
+use gizmo_net::client_server::interpolation::SnapshotInterpolator;
 use gizmo_net::client_server::link::{ConditionedLink, NetworkConditions};
 use gizmo_net::client_server::protocol::{
-    ClientMessage, PlayerInput, ServerChannel, ServerMessage,
+    ClientMessage, PlayerInput, ServerChannel, ServerMessage, TransformData,
 };
 use gizmo_net::client_server::server::NetworkServer;
+use std::collections::HashMap;
 use std::net::UdpSocket;
 
 const DT: f64 = 1.0 / 60.0;
@@ -318,6 +322,7 @@ fn a_client_plays_through_the_link_and_a_round_trip_takes_the_latency_twice() {
         move_z: 0.0,
         jump: false,
         buttons: 0,
+        look: [0.0; 2],
         dt: DT as f32,
     };
     client.send(&ClientMessage::Input(input)).expect("send");
@@ -439,4 +444,181 @@ fn a_cut_link_times_both_ends_out_and_a_client_joins_again_when_it_returns() {
         );
         std::thread::sleep(std::time::Duration::from_micros(200));
     }
+}
+
+/// A client and a server joined through a link of `conditions`.
+fn joined(conditions: NetworkConditions) -> (NetworkClient, ConditionedLink, NetworkServer) {
+    let to = format!("127.0.0.1:{}", free_port());
+    let mut server = NetworkServer::new(&to).expect("server");
+    let mut link = ConditionedLink::new("127.0.0.1:0", &to, conditions, 3).expect("link");
+    let mut client = NetworkClient::new(&link.addr().to_string(), 7).expect("client");
+    for _ in 0..2000 {
+        frame(&mut client, &mut link, &mut server);
+        if client.is_connected() && server.clients() == vec![7] {
+            return (client, link, server);
+        }
+        std::thread::sleep(std::time::Duration::from_micros(200));
+    }
+    panic!("the client never connected through the link");
+}
+
+/// **What a client must not lose is not lost.** A hundred doors closed over a link that drops one
+/// datagram in five: the server hears of all hundred, once each and in order, and its word on each comes
+/// back the same way. Sent as inputs are, some never arrive.
+#[test]
+fn a_hundred_doors_closed_over_a_bad_link_are_closed_on_both_ends() {
+    let (mut client, mut link, mut server) = joined(NetworkConditions::new(0.100, 0.015, 0.20));
+    let (mut told, mut careless, mut echoed) = (Vec::new(), Vec::new(), Vec::new());
+    for n in 0..1500u32 {
+        if n % 5 == 0 && n / 5 < 100 {
+            let door = (n / 5) as u8;
+            let closed = ClientMessage::Custom(vec![1, door]);
+            client.send_reliable(&closed).expect("send");
+            let closed = ClientMessage::Custom(vec![2, door]);
+            client.send(&closed).expect("send");
+        }
+        frame(&mut client, &mut link, &mut server);
+        for message in server.receive(7) {
+            match message {
+                ClientMessage::Custom(bytes) if bytes[0] == 1 => {
+                    told.push(bytes[1]);
+                    let answer = ServerMessage::Custom(bytes);
+                    (server.send(7, ServerChannel::Reliable, &answer)).expect("send");
+                }
+                ClientMessage::Custom(bytes) => careless.push(bytes[1]),
+                other => panic!("{other:?}"),
+            }
+        }
+        for message in client.receive() {
+            if let ServerMessage::Custom(bytes) = message {
+                echoed.push(bytes[1]);
+            }
+        }
+        if echoed.len() == 100 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_micros(200));
+    }
+    let all: Vec<u8> = (0..100).collect();
+    assert_eq!(told, all, "what the server heard");
+    assert_eq!(echoed, all, "what came back");
+    assert!(careless.len() < 95, "the link lost next to nothing");
+}
+
+/// The guest `id` of a ship at `time`: 240 of them each going round a circle of its own, most at a walk
+/// and one in ten at a run.
+fn guest(id: u16, time: f64) -> CrowdMember {
+    let pace = if id.is_multiple_of(10) { 3.5 } else { 1.4 };
+    let radius = 4.0;
+    let turn = (time * pace / radius + f64::from(id)) as f32;
+    let radius = radius as f32;
+    CrowdMember {
+        id,
+        position: [
+            f32::from(id % 20) * 12.0 + radius * turn.cos(),
+            f32::from(id / 120) * 3.0,
+            f32::from(id / 20) * 12.0 + radius * turn.sin(),
+        ],
+        yaw: turn,
+        state: 0,
+    }
+}
+
+/// **A crowd is seen where it is, and a lost datagram does not stop it.** 240 guests over 100 ± 15 ms with
+/// one datagram in twenty lost, sent twenty times a second: nobody is drawn a metre from where the server
+/// has them at that moment. Sent as one `WorldStateUpdate`, at over three times the bytes, the whole crowd stands
+/// still together whenever two updates in a row are lost; as `crowd` sends it, only a part ever does.
+#[test]
+fn a_crowd_over_a_bad_link_is_seen_where_it_is() {
+    const GUESTS: u16 = 240;
+    let (mut client, mut link, mut server) = joined(NetworkConditions::new(0.100, 0.015, 0.05));
+    let mut clock = ServerClock::new();
+    let mut view = CrowdView::new(120.0);
+    let mut one_map: HashMap<u64, SnapshotInterpolator> = HashMap::new();
+    // How many stood still in a frame, of those that were to be moving: the new way and the old.
+    let (mut stuck, mut stuck_map) = (Vec::new(), Vec::new());
+    let mut before: HashMap<u16, [[f32; 3]; 2]> = HashMap::new();
+    let (mut small, mut large) = (0, 0);
+    let mut worst = 0.0f32;
+    for tick in 0..1200u32 {
+        let time = f64::from(tick) * DT;
+        if tick.is_multiple_of(3) {
+            let crowd: Vec<CrowdMember> = (0..GUESTS).map(|id| guest(id, time)).collect();
+            for message in crowd_updates(tick, &crowd) {
+                small += message.encode().expect("encodes").len();
+                (server.broadcast(ServerChannel::Unreliable, &message)).expect("send");
+            }
+            let players = (crowd.iter())
+                .map(|m| {
+                    let rotation = [0.0, (m.yaw * 0.5).sin(), 0.0, (m.yaw * 0.5).cos()];
+                    let position = m.position;
+                    (u64::from(m.id), TransformData { position, rotation })
+                })
+                .collect();
+            let server_tick = tick;
+            let message = ServerMessage::WorldStateUpdate {
+                server_tick,
+                players,
+            };
+            large += message.encode().expect("encodes").len();
+            (server.broadcast(ServerChannel::Unreliable, &message)).expect("send");
+        }
+        frame(&mut client, &mut link, &mut server);
+        for message in client.receive() {
+            match message {
+                ServerMessage::Crowd(update) => {
+                    let of = f64::from(update.server_tick) * DT;
+                    clock.observe(of, time);
+                    view.receive(of, &update);
+                }
+                ServerMessage::WorldStateUpdate {
+                    server_tick,
+                    players,
+                } => {
+                    for (id, t) in players {
+                        (one_map.entry(id))
+                            .or_insert_with(|| SnapshotInterpolator::new(120.0))
+                            .add_snapshot(f64::from(server_tick) * DT, t.position, t.rotation);
+                    }
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_micros(200));
+        // (Two seconds for the clock to settle and the buffers to fill.)
+        let (Some(now), true) = (clock.now(time), tick > 120) else {
+            continue;
+        };
+        let (mut still, mut still_map) = (0, 0);
+        for id in 0..GUESTS {
+            let seen = view.member(id, now).expect("heard of").position;
+            let map = one_map[&u64::from(id)].get_interpolated_transform(now);
+            let map = map.expect("heard of").0;
+            let there = guest(id, time).position;
+            let off = |a: [f32; 3], b: [f32; 3]| {
+                (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f32>().sqrt()
+            };
+            worst = worst.max(off(seen, there));
+            if let Some([last, last_map]) = before.insert(id, [seen, map]) {
+                still += u32::from(off(seen, last) < 1e-4);
+                still_map += u32::from(off(map, last_map) < 1e-4);
+            }
+        }
+        stuck.push(still);
+        stuck_map.push(still_map);
+    }
+    let all = |stuck: &[u32]| stuck.iter().filter(|&&n| n == u32::from(GUESTS)).count();
+    let share = |stuck: &[u32]| {
+        f64::from(stuck.iter().sum::<u32>()) / (stuck.len() as f64 * f64::from(GUESTS)) * 100.0
+    };
+    let seen = format!(
+        "off by {worst:.2} m at most; standing still {:.2}% of the time (one map {:.2}%), all at once in {} \
+         frames (one map {}) of {}; {small} bytes against {large}",
+        share(&stuck), share(&stuck_map), all(&stuck), all(&stuck_map), stuck.len()
+    );
+    println!("{seen}");
+    assert!(worst < 1.0, "{seen}");
+    assert!(share(&stuck) < 0.5 * share(&stuck_map), "{seen}");
+    assert!(all(&stuck) < all(&stuck_map), "{seen}");
+    assert!(small * 3 < large, "{seen}");
 }

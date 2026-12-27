@@ -89,13 +89,22 @@ impl ClientPredictor {
         buttons: u32,
         dt: f32,
     ) -> PlayerInput {
-        let input = PlayerInput {
-            tick: self.current_tick,
+        self.add(PlayerInput {
             move_x,
             move_z,
             jump,
             buttons,
             dt,
+            ..Default::default()
+        })
+    }
+
+    /// Adds an input with everything it has, [`look`](PlayerInput::look) too, and returns it as it is to
+    /// be sent: its [`tick`](PlayerInput::tick) is set here, whatever it was.
+    pub fn add(&mut self, input: PlayerInput) -> PlayerInput {
+        let input = PlayerInput {
+            tick: self.current_tick,
+            ..input
         };
         self.pending_inputs.push_back(input);
         self.current_tick = self.current_tick.wrapping_add(1);
@@ -651,6 +660,7 @@ mod tests {
             jump: false,
             buttons: 0,
             dt,
+            ..Default::default()
         }
     }
 

@@ -131,10 +131,23 @@ impl NetworkClient {
 
     /// Queues `message` for the server; it leaves with the next
     /// [`send_packets`](Self::send_packets). See [`NetworkServer::send`](super::server::NetworkServer::send)
-    /// for why these exist.
+    /// for why these exist. On the unreliable [`ClientChannel::Command`], for inputs: what may not go
+    /// missing is for [`send_reliable`](Self::send_reliable).
     pub fn send(&mut self, message: &ClientMessage) -> Result<(), NetError> {
         let bytes = message.encode()?;
         self.client.send_message(ClientChannel::Command, bytes);
+        Ok(())
+    }
+
+    /// Queues one message on [`ClientChannel::Reliable`]: it arrives, once, and in the order it was sent
+    /// among those sent this way, however many datagrams the network loses. For what may not go missing: a
+    /// door closed, a dose given, an answer. [`send`](Self::send) had the only channel, and that one drops.
+    ///
+    /// It says nothing about the inputs, which travel apart and may overtake it: a message that belongs to
+    /// one says its tick. What is still on its way when the connection ends is lost with it.
+    pub fn send_reliable(&mut self, message: &ClientMessage) -> Result<(), NetError> {
+        let bytes = message.encode()?;
+        self.client.send_message(ClientChannel::Reliable, bytes);
         Ok(())
     }
 

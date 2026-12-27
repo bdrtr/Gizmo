@@ -17,9 +17,11 @@ use std::time::Duration;
 
 /// Wire-level protocol version; client and server must agree on this to connect.
 ///
+/// 9 (2026-12-27): [`PlayerInput::look`], [`ClientChannel::Reliable`] and [`ServerMessage::Crowd`].
+///
 /// 8 (2026-12-21): [`PlayerInput::buttons`] and [`ServerMessage::PlayerState`]'s `extra` changed
 /// the payload's layout; a build from before must not get as far as exchanging messages.
-pub const PROTOCOL_ID: u64 = 8;
+pub const PROTOCOL_ID: u64 = 9;
 
 /// Position + rotation of a single networked entity, sent for interpolation.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -36,7 +38,7 @@ pub struct TransformData {
 /// The `tick` field is mandatory: it is how the server tells the client which tick it has
 /// processed up to (the ACK), and how the client knows which unacknowledged inputs to
 /// re-simulate (reconciliation).
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct PlayerInput {
     /// Client simulation tick this input was sampled on, stamped by
     /// [`ClientPredictor::add_input`](crate::client_server::prediction::ClientPredictor::add_input).
@@ -75,6 +77,14 @@ pub struct PlayerInput {
     /// An input was two axes and one button; a game with a second action had no way to send it
     /// with the tick it belongs to, and so no way to predict it.
     pub buttons: u32,
+    /// Where the player looks on this tick: yaw and pitch, radians, in the game's own convention.
+    /// `[0.0; 2]` from the `add_input` calls that do not take it
+    /// ([`ClientPredictor::add`](crate::client_server::prediction::ClientPredictor::add) does).
+    ///
+    /// A blow, a push or a grab goes where the player looks, and where that was on the tick the button
+    /// was pressed is only known if it travels with it: sent apart, the server judged a swing by the look
+    /// of another tick. Client-supplied, so check that it is finite before using it.
+    pub look: [f32; 2],
     /// Seconds of simulation this one input covers.
     ///
     /// It travels on the wire because reconciliation replays the *stored* step rather than
@@ -187,6 +197,8 @@ pub enum ServerMessage {
     },
     /// The game's own message — see [`ClientMessage::Custom`].
     Custom(Vec<u8>),
+    /// Some of a crowd, small enough for one datagram — see [`crowd`](crate::client_server::crowd).
+    Crowd(super::crowd::CrowdUpdate),
 }
 
 /// The wire configuration for [`ClientMessage`] and [`ServerMessage`]: bincode's `legacy()` —
@@ -273,8 +285,10 @@ impl From<ServerChannel> for u8 {
 /// Network channels the client sends on.
 #[non_exhaustive]
 pub enum ClientChannel {
-    /// Player commands / inputs.
+    /// Player commands / inputs: unreliable, so that a lost one does not hold up those behind it.
     Command,
+    /// What must arrive, once and in order: a door closed, a dose given, an answer.
+    Reliable,
 }
 
 /// Lowers the channel to the `channel_id` byte renet routes on.
@@ -287,6 +301,7 @@ impl From<ClientChannel> for u8 {
     fn from(val: ClientChannel) -> Self {
         match val {
             ClientChannel::Command => 0,
+            ClientChannel::Reliable => 1,
         }
     }
 }
@@ -301,7 +316,7 @@ impl From<ClientChannel> for u8 {
 ///
 /// The numbers, since they are otherwise invisible: a 1 MiB per-tick send budget, and a 5 MiB
 /// ceiling on the memory any single channel may hold in its queues (the backstop that stops a
-/// stalled peer from eating the process). The server's reliable channel resends after 200 ms.
+/// stalled peer from eating the process). The reliable channels resend after 200 ms.
 ///
 /// Player input travels on an *unreliable* channel on purpose: a dropped input must not stall
 /// the ones behind it. That choice is exactly why the client keeps a queue of unacknowledged
@@ -310,11 +325,20 @@ impl From<ClientChannel> for u8 {
 pub fn connection_config() -> ConnectionConfig {
     ConnectionConfig {
         available_bytes_per_tick: 1024 * 1024,
-        client_channels_config: vec![ChannelConfig {
-            channel_id: ClientChannel::Command.into(),
-            max_memory_usage_bytes: 5 * 1024 * 1024,
-            send_type: SendType::Unreliable,
-        }],
+        client_channels_config: vec![
+            ChannelConfig {
+                channel_id: ClientChannel::Command.into(),
+                max_memory_usage_bytes: 5 * 1024 * 1024,
+                send_type: SendType::Unreliable,
+            },
+            ChannelConfig {
+                channel_id: ClientChannel::Reliable.into(),
+                max_memory_usage_bytes: 5 * 1024 * 1024,
+                send_type: SendType::ReliableOrdered {
+                    resend_time: Duration::from_millis(200),
+                },
+            },
+        ],
         server_channels_config: vec![
             ChannelConfig {
                 channel_id: ServerChannel::Reliable.into(),
@@ -373,6 +397,7 @@ mod tests {
             move_z: -0.5,
             jump: true,
             buttons: 0b101,
+            look: [1.5, -0.25],
             dt: 0.016,
         };
         let bytes = enc(&ClientMessage::Input(input));

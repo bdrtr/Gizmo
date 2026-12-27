@@ -10,6 +10,7 @@
 /// `demo/src/bin/kovala.rs` a game with both halves — predicted clients, an authoritative server.
 pub mod client;
 pub mod clock;
+pub mod crowd;
 pub mod error;
 pub mod interpolation;
 pub mod link;

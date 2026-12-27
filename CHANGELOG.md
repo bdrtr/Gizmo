@@ -50,6 +50,16 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A client can send what must not be lost**: `NetworkClient::send_reliable`, on a channel of its own. The one
+  it had drops what the network drops, so a door closed or a dose given could go missing. A hundred sent over
+  a link losing one datagram in five arrive, once each and in order.
+- **A crowd over the network is a third of the size, and does not freeze**: `client_server::crowd`. A
+  `WorldStateUpdate` is one message, lost whole with any of its datagrams; 240 guests at 100 ms and 5 % loss
+  all stood still in 48 frames of 1079. `crowd_updates` sends ten bytes each in datagrams that stand alone and
+  `CrowdView` draws them: none of those frames, and nobody more than 0.87 m from where the server has them.
+- **An input says where the player looks** (`PlayerInput::look`, `ClientPredictor::add`), so a blow is judged by
+  the look of its own tick. **Breaking:** `PlayerInput` has a field more (it is `Default` now), and
+  `PROTOCOL_ID` is 9.
 - **A game can save without holding up a frame**: `SaveData::save_in_background`. A save waits for the disk,
   6 ms of a 16 ms frame on a fast one; now a thread writes it, as atomically, the newest of a burst.
   Dropping the `SaveData` (or `flush`) waits for the last write, and `take_failure` tells one that failed.
