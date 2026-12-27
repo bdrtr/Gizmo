@@ -165,6 +165,10 @@ fn record_caster_pass(
     let mut plan = super::plan::PassPlan::default()
         .with_instances(3, renderer.scene.view_instance_bind_group());
     let mut solid = None;
+    // What this pass's frustum meets of each batch, the nearest to the light first
+    // (`shadow_culling::nearest_first`).
+    let depth = gizmo_renderer::shadow_culling::depth_from(&view_proj);
+    let mut draws = Vec::new();
     for item in draw_items {
         if !casts_into_shadow_maps(renderer, item, stops) {
             continue;
@@ -178,19 +182,19 @@ fn record_caster_pass(
         // unindexed until 2026-11-11, so an indexed mesh — every primitive and import — cast its
         // deduplicated corners taken three at a time, a plane its first triangle and nothing of the
         // second.
-        let mut ranges = gizmo_renderer::shadow_culling::visible_ranges(
+        let runs = gizmo_renderer::shadow_culling::visible_runs(
             &item.shadow_chunks,
             &frustum,
             item.instance_limit(uploaded_instances),
-        )
-        .peekable();
-        if ranges.peek().is_some() {
-            bind_caster(&mut plan, renderer, item, pipeline, &mut solid);
-        }
-        for range in ranges {
-            drawn += range.end - range.start;
-            item.plan_shadow_draw(&mut plan, range);
-        }
+            &depth,
+        );
+        draws.extend(runs.map(|(near, range)| (near, (item, pipeline, range))));
+    }
+    gizmo_renderer::shadow_culling::nearest_first(&mut draws);
+    for (_, (item, pipeline, range)) in draws {
+        bind_caster(&mut plan, renderer, item, pipeline, &mut solid);
+        drawn += range.end - range.start;
+        item.plan_shadow_draw(&mut plan, range);
     }
     plan.replay(&mut pass, renderer);
     drawn

@@ -17,7 +17,7 @@
 //! Both render paths build their chunks and draw their passes through these functions, so the
 //! editor's viewport culls exactly as the game does.
 
-use gizmo_math::{Aabb, Frustum};
+use gizmo_math::{Aabb, Frustum, Mat4, Vec3, Vec3A};
 use std::ops::Range;
 
 /// The most instances a chunk holds. Small enough that a lamp lighting a corner of a level draws
@@ -119,29 +119,108 @@ pub fn visible_ranges<'a>(
     frustum: &'a Frustum,
     uploaded: u32,
 ) -> impl Iterator<Item = Range<u32>> + 'a {
+    visible_runs(chunks, frustum, uploaded, |_| 0.0).map(|(_, range)| range)
+}
+
+/// [`visible_ranges`], each with how near the light its nearest chunk is, as `depth` says of a chunk's
+/// box ([`depth_from`]).
+pub fn visible_runs<'a>(
+    chunks: &'a [ShadowChunk],
+    frustum: &'a Frustum,
+    uploaded: u32,
+    depth: impl Fn(&Aabb) -> f32 + 'a,
+) -> impl Iterator<Item = (f32, Range<u32>)> + 'a {
     let mut seen = chunks
         .iter()
         .filter(|c| frustum.intersects_aabb(c.bounds))
-        .map(|c| c.range.clone())
+        .map(move |c| (depth(&c.bounds), c.range.clone()))
         .peekable();
     std::iter::from_fn(move || {
-        let mut range = seen.next()?;
-        while let Some(next) = seen.peek() {
+        let (mut near, mut range) = seen.next()?;
+        while let Some((also, next)) = seen.peek() {
             if next.start != range.end {
                 break;
             }
+            near = near.min(*also);
             range.end = next.end;
             seen.next();
         }
-        Some(range.start.min(uploaded)..range.end.min(uploaded))
+        Some((near, range.start.min(uploaded)..range.end.min(uploaded)))
     })
-    .filter(|r| !r.is_empty())
+    .filter(|(_, r)| !r.is_empty())
+}
+
+/// How far into the view of `view_proj` a box begins: a light's direction in a cascade, the distance
+/// before a spot or a cube's face. In units of its own for each, to put casters in order by.
+pub fn depth_from(view_proj: &Mat4) -> impl Fn(&Aabb) -> f32 {
+    // A perspective's `w` is the distance before it; an orthographic one's is 1 everywhere, its `z` runs
+    // with it.
+    let across = view_proj.row(3);
+    let row = if across.truncate() == Vec3::ZERO {
+        view_proj.row(2)
+    } else {
+        across
+    };
+    let (along, start) = (Vec3A::from(row.truncate()), row.w);
+    move |b| along.dot(b.center()) - along.abs().dot((b.max - b.min) * 0.5) + start
+}
+
+/// How many steps of depth [`nearest_first`] tells apart.
+const DEPTH_STEPS: f32 = 32.0;
+
+/// Puts `draws`, each with its depth ([`visible_runs`]), in the order of their distance from the light,
+/// so that what is nearest is in the map before what it hides and those texels are not drawn twice. The map is
+/// the same in any order. In steps, a thirty-second of what the draws span: those of a step keep the order they
+/// came in, which is by what is bound, so that they are still drawn as one.
+pub fn nearest_first<T>(draws: &mut [(f32, T)]) {
+    let finite = draws.iter().map(|d| d.0).filter(|d| d.is_finite());
+    let (near, far) = finite.fold((f32::MAX, f32::MIN), |(a, b), d| (a.min(d), b.max(d)));
+    let step = (far - near) / DEPTH_STEPS;
+    if step > 0.0 {
+        // (What has no depth goes with the nearest.)
+        draws.sort_by_key(|d| ((d.0 - near) / step) as u32);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gizmo_math::{Mat4, Vec3};
+
+    /// A cascade's depth and a spot's both grow away from the light, and a box begins at its nearest corner.
+    #[test]
+    fn depth_grows_away_from_the_light() {
+        let eye = Vec3::new(3.0, 40.0, 5.0);
+        let look = Mat4::look_at_rh(eye, Vec3::new(3.0, 0.0, 5.0), Vec3::X);
+        let high = Aabb::new(Vec3::new(2.0, 18.0, 4.0), Vec3::new(4.0, 20.0, 6.0));
+        let low = Aabb::new(Vec3::new(2.0, 0.0, 4.0), Vec3::new(4.0, 2.0, 6.0));
+        let tall = Aabb::new(Vec3::new(2.0, 0.0, 4.0), Vec3::new(4.0, 20.0, 6.0));
+        let spot = depth_from(&(Mat4::perspective_rh(1.0, 1.0, 0.1, 100.0) * look));
+        assert!((spot(&high) - 20.0).abs() < 1e-3 && (spot(&low) - 38.0).abs() < 1e-3);
+        let sun = depth_from(&(Mat4::orthographic_rh(-9.0, 9.0, -9.0, 9.0, 0.0, 100.0) * look));
+        assert!(sun(&high) < sun(&low));
+        for depth in [&spot as &dyn Fn(&Aabb) -> f32, &sun] {
+            assert!((depth(&tall) - depth(&high)).abs() < 1e-5);
+        }
+    }
+
+    /// The nearest first, those about as near in the order they came, and one with no depth not in the way.
+    #[test]
+    fn draws_go_nearest_first_in_steps() {
+        let mut draws = vec![
+            (64.0, 'a'),
+            (0.5, 'b'),
+            (0.0, 'c'),
+            (f32::NAN, 'd'),
+            (33.0, 'e'),
+            (32.1, 'f'),
+        ];
+        nearest_first(&mut draws);
+        let order: String = draws.iter().map(|d| d.1).collect();
+        assert_eq!(order, "bcdefa");
+        let mut alike = vec![(2.0, 'x'), (2.0, 'y')];
+        nearest_first(&mut alike);
+        assert_eq!(alike[0].1, 'x');
+    }
 
     fn cube_at(x: f32, z: f32) -> Aabb {
         Aabb::new(

@@ -50,6 +50,11 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A shadow map draws its casters from the light outward.** Found by `dipkent`, 1920 x 1080 on an RTX 3050:
+  the sun's cascades and the lamp's layer took 1.4 ms, and the nearest cascade, a ninth of the farthest's
+  triangles, took longer than it: the cost was texels drawn over and over, in the order of materials. Nearest
+  first, in 32 steps of depth so that what shares its buffers is still one draw, 1.1 ms (1.2 to 0.85 in its
+  roofed level), and the maps are the same (`shadow_culling::{visible_runs, depth_from, nearest_first}`).
 - **Ambient occlusion costs a quarter less, and auto exposure less than half, for the same picture.** Found
   by `dipkent`, 1920 x 1080 on an RTX 3050: 1.13 ms to 0.83 (1.51 to 1.10 where geometry fills the frame), and
   0.31 to 0.13. The occlusion's blur and upsample read each neighbour's point from the G-buffer, a texture four
