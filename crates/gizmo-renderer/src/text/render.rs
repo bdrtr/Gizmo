@@ -1464,6 +1464,24 @@ impl TextRenderer {
                 .then(kb.1.cmp(&ka.1))
                 .then(ka.2.total_cmp(&kb.2))
         });
+        // … and of those, the ones that stand near each other (`ui_shadow::batches_of`).
+        let mut place = vec![0; order.len()];
+        let mut sorted = Vec::with_capacity(order.len());
+        let alike = |&a: &usize, &b: &usize| {
+            let (ka, kb) = (self.shadow_keys[a], self.shadow_keys[b]);
+            (ka.0, ka.1, ka.2.to_bits()) == (kb.0, kb.1, kb.2.to_bits())
+        };
+        for group in order.chunk_by(alike) {
+            let boxes: Vec<[f32; 4]> = group.iter().map(|&i| self.shadow_boxes[i]).collect();
+            let of = crate::ui_shadow::batches_of(&boxes, self.shadow_keys[group[0]].2);
+            for (&i, k) in group.iter().zip(of) {
+                place[i] = k;
+            }
+            let from = sorted.len();
+            sorted.extend_from_slice(group);
+            sorted[from..].sort_by_key(|&i| place[i]);
+        }
+        let order = sorted;
         let shadows: Vec<GlyphInstance> = order.iter().map(|&i| self.shadows[i]).collect();
         let mut offset = 0u64;
         for chunk in [&self.world, &rects, &screen, &shadows] {
@@ -1483,8 +1501,9 @@ impl TextRenderer {
             let b = self.shadow_boxes[i];
             let at = shadow_base + n as u32;
             let same = n > 0 && {
-                let (l, r, bl) = self.shadow_keys[order[n - 1]];
-                (l, r, bl.to_bits()) == (layer, rank, blur.to_bits())
+                let before = order[n - 1];
+                let (l, r, bl) = self.shadow_keys[before];
+                (l, r, bl.to_bits(), place[before]) == (layer, rank, blur.to_bits(), place[i])
             };
             match self.shadow_runs.last_mut() {
                 Some((_, run)) if same => {

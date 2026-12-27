@@ -50,6 +50,10 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Soft-shadowed texts far apart are blurred apart.** Every screen text of a layer with the same shadow blur
+  went in one box, so a title at the top of the screen and a hint at its foot had all the screen between
+  them blurred, 361 reads a pixel: 1.6 ms of a 1920 × 1080 frame for two short lines, now 0.35. Glyphs
+  whose shadows could touch still share a box, so the picture is the same. Found writing `dipkent`.
 - **The shafts of light under water cost a fifth of what they did.** Each of a shaft's points asks the sun's
   shadow map whether something floats over it, strewn up to metres about to soften the shade, and strewn so
   neighbouring pixels read the finest map all over: 4.5 ms of a 1920 × 1080 frame. They now read the

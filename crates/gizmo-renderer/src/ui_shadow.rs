@@ -1,7 +1,7 @@
 //! A text's soft shadow (`components::TextShadow`, CSS's `text-shadow` and a text's `drop-shadow`).
 //!
 //! The shadow glyphs of one overlay layer that share a blur and a place in their texts' shadow lists (the
-//! first shadow on top, as CSS stacks them) are drawn, in their colours, into an offscreen `Rgba16Float`
+//! first shadow on top, as CSS stacks them) and stand near each other ([`batches_of`]) are drawn, in their colours, into an offscreen `Rgba16Float`
 //! target — premultiplied and in the display encoding, as the overlay blends — blurred there
 //! (`crate::ui_blur`) inside the box they cover, and laid onto the output under that layer's glyphs. A
 //! shadow with no blur skips the blur and is still drawn this way, so every shadow is stacked alike.
@@ -104,6 +104,89 @@ pub(crate) struct ShadowRun {
     pub(crate) range: std::ops::Range<u32>,
     pub(crate) blur: f32,
     pub(crate) bbox: [f32; 4],
+}
+
+/// Empty pixels a batch may take in rather than be two: about what a batch costs of its own.
+const SLACK: f32 = 128.0 * 128.0;
+
+/// How far past its glyphs a batch of CSS's radius `blur` is laid on, pixels: three deviations, and one more.
+fn reach_of(blur: f32) -> f32 {
+    (blur * 0.5 * 3.0).ceil() + 1.0
+}
+
+/// Which batch each of `boxes` (window pixels, `[x0, y0, x1, y1]`, of one layer, rank and blur) goes in:
+/// numbers from 0 up. Glyphs share one when their shadows could touch, or when the box around both takes in
+/// little that is empty. A title at the top of the screen and a hint at its foot were one batch until
+/// 2026-12-27, blurred over all the screen between them: 1.6 ms of a 1920 × 1080 frame for two short lines.
+pub(crate) fn batches_of(boxes: &[[f32; 4]], blur: f32) -> Vec<usize> {
+    let reach = reach_of(blur);
+    let around = |a: &[f32; 4], b: &[f32; 4]| {
+        [
+            a[0].min(b[0]),
+            a[1].min(b[1]),
+            a[2].max(b[2]),
+            a[3].max(b[3]),
+        ]
+    };
+    let area = |b: &[f32; 4]| (b[2] - b[0] + 2.0 * reach) * (b[3] - b[1] + 2.0 * reach);
+    let together = |a: &[f32; 4], b: &[f32; 4]| {
+        let gap = (a[0].max(b[0]) - a[2].min(b[2])).max(a[1].max(b[1]) - a[3].min(b[3]));
+        gap <= 2.0 * reach || area(&around(a, b)) <= area(a) + area(b) + SLACK
+    };
+    // The batches so far: the box, and `None` once taken into another; `into` says which.
+    let mut found: Vec<Option<[f32; 4]>> = Vec::new();
+    let mut into: Vec<usize> = Vec::new();
+    let mut of: Vec<usize> = Vec::with_capacity(boxes.len());
+    for b in boxes {
+        // (The next glyph is nearly always the last one's neighbour.)
+        let near = of.last().map(|&k: &usize| {
+            let mut k = k;
+            while into[k] != k {
+                k = into[k];
+            }
+            k
+        });
+        let mut at = match near {
+            Some(k) if found[k].is_some_and(|f| together(&f, b)) => k,
+            _ => {
+                found.push(Some(*b));
+                into.push(found.len() - 1);
+                found.len() - 1
+            }
+        };
+        let mut grown = around(&found[at].expect("a live batch"), b);
+        if found[at] != Some(grown) || near != Some(at) {
+            // Grown, it may have come up to others: they are one.
+            while let Some(k) = (0..found.len())
+                .find(|&k| k != at && found[k].is_some_and(|f| together(&f, &grown)))
+            {
+                let (keep, gone) = (k.min(at), k.max(at));
+                grown = around(&grown, &found[k].expect("found so"));
+                found[gone] = None;
+                into[gone] = keep;
+                at = keep;
+            }
+            found[at] = Some(grown);
+        }
+        of.push(at);
+    }
+    // Numbered from 0 with none left out, in the order they were begun.
+    let mut number = vec![0; found.len()];
+    let mut next = 0;
+    for (k, f) in found.iter().enumerate() {
+        if f.is_some() {
+            number[k] = next;
+            next += 1;
+        }
+    }
+    of.into_iter()
+        .map(|mut k| {
+            while into[k] != k {
+                k = into[k];
+            }
+            number[k]
+        })
+        .collect()
 }
 
 /// The largest deviation, in pixels, blurred as a batch is laid on rather than in passes of its own: at most 25
@@ -260,7 +343,7 @@ impl Shadows {
         let mut batches: Vec<Batch> = Vec::new();
         for (layer, run) in runs {
             let sigma = run.blur * 0.5;
-            let reach = (sigma * 3.0).ceil() + 1.0;
+            let reach = reach_of(run.blur);
             let grow = |r: f32| {
                 [
                     run.bbox[0] - r,
@@ -514,6 +597,69 @@ impl Shadows {
         }
         if any {
             pass.set_scissor_rect(0, 0, self.output[0].max(1), self.output[1].max(1));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::batches_of;
+
+    /// A line of `n` glyphs, 14 pixels apart, from `(x, y)`.
+    fn line(x: f32, y: f32, n: usize) -> Vec<[f32; 4]> {
+        (0..n)
+            .map(|i| x + 14.0 * i as f32)
+            .map(|x| [x, y, x + 12.0, y + 24.0])
+            .collect()
+    }
+
+    /// **Texts far apart are blurred apart**: a title and a hint under it are two batches, each no larger
+    /// than its text, and a line's own glyphs and the next line's stay one.
+    #[test]
+    fn texts_far_apart_are_batches_of_their_own() {
+        let title = line(900.0, 300.0, 8);
+        let hint = [line(700.0, 900.0, 30), line(700.0, 930.0, 20)].concat();
+        let of = batches_of(&[title, hint].concat(), 6.0);
+        assert!(of[..8].iter().all(|&k| k == 0), "{of:?}");
+        assert!(of[8..].iter().all(|&k| k == 1), "{of:?}");
+    }
+
+    /// **Shadows that could touch are never in two batches**, whatever order their glyphs came in: laid on
+    /// one over the other they would be darker than blurred together.
+    #[test]
+    fn shadows_that_touch_are_one_batch() {
+        let (left, right) = (line(100.0, 500.0, 10), line(900.0, 500.0, 10));
+        let bridge = line(240.0, 500.0, 47);
+        assert_eq!(
+            batches_of(&[left.clone(), right.clone()].concat(), 6.0)[19],
+            1
+        );
+        let of = batches_of(&[left, right, bridge].concat(), 6.0);
+        assert!(of.iter().all(|&k| k == 0), "{of:?}");
+
+        // Strewn about, every pair within reach of each other shares a batch.
+        let mut seed = 7u32;
+        let mut roll = |n: u32| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 8) % n
+        };
+        let strewn: Vec<[f32; 4]> = (0..300)
+            .map(|_| [roll(1900) as f32, roll(1000) as f32])
+            .map(|[x, y]| [x, y, x + 12.0, y + 24.0])
+            .collect();
+        for blur in [0.0, 6.0, 20.0] {
+            let of = batches_of(&strewn, blur);
+            let reach = 2.0 * super::reach_of(blur);
+            for (i, a) in strewn.iter().enumerate() {
+                for (k, b) in strewn.iter().enumerate() {
+                    let gap =
+                        (a[0].max(b[0]) - a[2].min(b[2])).max(a[1].max(b[1]) - a[3].min(b[3]));
+                    assert!(
+                        gap > reach || of[i] == of[k],
+                        "{a:?} and {b:?}, blur {blur}"
+                    );
+                }
+            }
         }
     }
 }
