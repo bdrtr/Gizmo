@@ -50,6 +50,9 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A shadow pass draws a heavy mesh's instances one by one.** They were culled in fours at the least, so that a
+  cascade holding one tree of an island drew four. Of a mesh of 8192 triangles and more a chunk is one instance now:
+  `karayel`'s shadow maps 0.91 ms to 0.74 (1920 x 1080, RTX 3050), and the maps are the same.
 - **Falling rain rings a sea or a lake, and stops at a roof over dry ground.** `Rainfall::ripples` rang puddles
   only: a storm at sea fell on water that took no notice. The water shader now has the same rings, riding with the
   waves, as roughness where a pixel is wider than they are, and none under a roof. For that the rain map is drawn

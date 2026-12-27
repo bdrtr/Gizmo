@@ -28,12 +28,14 @@ pub const SHADOW_CHUNK: usize = 64;
 /// The triangles a chunk is worth drawing for: a chunk of a heavier mesh holds fewer instances.
 const CHUNK_TRIANGLES: usize = 8_192;
 
-/// The fewest instances a chunk holds, however heavy their mesh: a box is tested, and a draw made,
-/// per chunk and pass.
-const SMALLEST_CHUNK: usize = 4;
+/// The fewest instances a chunk holds, however heavy their mesh. One: a box to test, per pass, is
+/// nothing beside eight thousand triangles, and neighbours that are both drawn are still one draw.
+/// It was 4 until 2026-12-28: the trees and houses of an island, each mesh a batch of the few places it
+/// stands in, were drawn into every cascade that held one of them (`karayel`: 0.91 ms of shadow maps, 0.74).
+const SMALLEST_CHUNK: usize = 1;
 
 /// How many instances of a mesh of `triangles` a chunk holds: [`SHADOW_CHUNK`] of a light one, down
-/// to 4 of a heavy one.
+/// to one of a heavy one.
 ///
 /// A chunk's box is what a pass tests, so all of a chunk is drawn for one instance of it. Of 12-triangle
 /// crates that is nothing; of characters it was most of the shadow maps. Until 2026-12-27 every chunk
@@ -275,7 +277,7 @@ mod tests {
         assert_eq!(chunk_size(12), SHADOW_CHUNK, "a crate");
         assert_eq!(chunk_size(0), SHADOW_CHUNK);
         assert_eq!(chunk_size(1_000), 8);
-        assert_eq!(chunk_size(100_000), 4);
+        assert_eq!(chunk_size(100_000), 1);
         let bounds: Vec<Aabb> = (0..16 * 16)
             .map(|i| cube_at((i % 16) as f32 * 1.3, (i / 16) as f32 * 1.3))
             .collect();
