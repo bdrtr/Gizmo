@@ -50,6 +50,13 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **One of a crowd can step out of it and back**: `PosedLive` on a crowd model's root poses it live — layers,
+  reaching hands, a state machine — and taken off puts it back among the baked. Nobody sees either: a frame
+  differs by a ninth of what the stillest frame of a walk changes. 240 knights cost 0.37 ms of posing, 0.67
+  with 12 of them live, 5.8 with all.
+- **What a crowd's character carries stays on it**: a helmet or a cape attached to a bone hung where the bind
+  pose had it, by the hip. The bone is now where the baked pose has it.
+- **A crowd's baked poses are given back** with their file (`ModelPreloads::release`); they were kept for good.
 - **A client can send what must not be lost**: `NetworkClient::send_reliable`, on a channel of its own. The one
   it had drops what the network drops, so a door closed or a dose given could go missing. A hundred sent over
   a link losing one datagram in five arrive, once each and in order.

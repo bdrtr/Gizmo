@@ -31,6 +31,8 @@ pub fn animation_update_system_seen(
     queue: &wgpu::Queue,
     seen: &crate::animation_lod::SkeletonsSeen,
 ) {
+    // Who steps out of a crowd or back into it does so before anyone is posed.
+    crate::crowd::switch_posed_live(world);
     let entities: Vec<Entity> = world
         .query::<(Entity, &AnimationPlayer)>()
         .iter()
@@ -53,6 +55,7 @@ pub fn animation_update_system_seen(
     // A crowd model's root is never posed: its meshes are drawn from its model's baked poses
     // (`crate::crowd`), and only its clocks run here.
     let crowds = world.query::<&crate::crowd::Crowd>();
+    let stepped_out = world.query::<&crate::crowd::PosedLive>();
     {
         for entity in entities {
             let mut player = match players.get_mut(entity) {
@@ -114,7 +117,10 @@ pub fn animation_update_system_seen(
                 && ((player.speed > 0.0 && player.current_time < before)
                     || (player.speed < 0.0 && player.current_time > before));
             // An entity with root motion is posed every frame: its motion is the game's.
-            let crowd = crowds.get(entity).is_some() && layers.is_none() && root_motion.is_none();
+            let crowd = crowds.get(entity).is_some()
+                && stepped_out.get(entity).is_none()
+                && layers.is_none()
+                && root_motion.is_none();
             if crowd
                 || !seen.poses(
                     &skeleton,
@@ -212,7 +218,14 @@ pub fn animation_update_system_seen(
             upload_skin_matrices(&mut skeleton, queue);
         }
     }
-    drop((players, skeletons, layer_sets, root_motions, crowds));
+    drop((
+        players,
+        skeletons,
+        layer_sets,
+        root_motions,
+        crowds,
+        stepped_out,
+    ));
     // The crowds' meshes told which baked poses their players' clocks have reached.
     crate::crowd::update_crowd_frames(world);
 }

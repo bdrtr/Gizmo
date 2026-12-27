@@ -18,6 +18,17 @@
 //! What it does not do, and leaves to live posing: animation layers, state machines, root motion,
 //! inverse kinematics — anything that makes a pose other than a clip's or a fade between two. A fade
 //! is drawn between the nearest baked poses of the two clips rather than between in-between ones.
+//!
+//! **One of them steps out.** [`PosedLive`] on a crowd model's root poses it live from the next frame drawn
+//! — with layers, reaching hands, a sword that follows its hand — and taking it off puts it back in the
+//! crowd. Its player runs on through both, so it is seen in the pose it was in:
+//!
+//! ```ignore
+//! world.add_component(guest, PosedLive);
+//! player.play_animation_by_name("Lunge", 0.15, false);
+//! // …the lunge over, and the fade back into the walk:
+//! world.remove_component::<PosedLive>(guest);
+//! ```
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -29,7 +40,7 @@ use gizmo_core::{Entity, World};
 use gizmo_math::Mat4;
 use wgpu::util::DeviceExt;
 
-use crate::components::Skeleton;
+use crate::components::{BoneAttachment, Skeleton};
 
 /// Poses a second a clip is baked at. Between two the vertex shader blends the joints' matrices.
 pub const BAKE_FPS: f32 = 30.0;
@@ -55,7 +66,19 @@ pub struct Crowd {
     pub members: Vec<Entity>,
 }
 
-gizmo_core::impl_component!(CrowdAnimation, Crowd);
+/// Put on the root of a crowd model ([`CrowdAnimation`]) to have it posed live while it is there, as a
+/// model that is no crowd's is; taken off, it is drawn from the bake again. Nothing is built or read for
+/// either, so it can change any frame.
+///
+/// While posed live it costs what any skeleton does, and may have what only a live one can: animation
+/// layers, root motion, inverse kinematics, or an `AnimationStateMachine` in its player's place. The bake
+/// has none of those, so let them fade out — and give it its player back — before it returns, or it is
+/// seen to jump. (A crowd made by hand whose root is one of its own [`Crowd::members`] has no skeleton to
+/// pose, and stays baked.)
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PosedLive;
+
+gizmo_core::impl_component!(CrowdAnimation, Crowd, PosedLive);
 
 /// A model's clips baked and on the GPU: a storage buffer of every pose's skinning matrices and the
 /// skeleton bind group that reads them, shared by every instance of the model ([`upload`]).
@@ -69,12 +92,17 @@ pub struct CrowdBake {
     /// The skeleton group every instance binds: no skeleton of its own (binding 0, 128 identity
     /// joints never read), the bake at binding 1.
     pub bind_group: Arc<wgpu::BindGroup>,
+    /// Every pose's joints as they stand in the model, for what is carried on a bone: rows as the GPU's.
+    pub(crate) globals: Vec<Mat4>,
     /// The joints' buffer the skeletons drawn from it hold, which nothing writes: the renderer's
     /// shared identity one.
     pub(crate) uniform: Arc<wgpu::Buffer>,
 }
 
-/// The bakes made, by model file: a model is baked once however many of it are built (a resource).
+/// The bakes made, by model file: a model is baked once however many of it are built (a resource). One is
+/// forgotten when its file is
+/// ([`ModelPreloads::release`](crate::asset::preload::ModelPreloads::release)), and leaves the GPU with the
+/// last character drawn from it.
 #[derive(Default)]
 pub struct CrowdBakes(pub HashMap<String, Arc<CrowdBake>>);
 
@@ -118,6 +146,7 @@ pub fn upload(renderer: &crate::Renderer, poses: &BakedPoses) -> CrowdBake {
         clips: poses.clips.clone(),
         fps: poses.fps,
         joints: poses.joints,
+        globals: poses.globals.clone(),
         bind_group: Arc::new(bind_group),
         uniform,
     }
@@ -216,26 +245,108 @@ pub(crate) fn build(world: &mut World, renderer: &crate::Renderer, root: Entity,
     world.add_component(root, Crowd { bake, members });
 }
 
+/// Gives the meshes of every crowd model that was marked [`PosedLive`] its root's own skeleton, and those
+/// of one no longer marked the bake's: before the players are posed.
+pub(crate) fn switch_posed_live(world: &mut World) {
+    let mut switches: Vec<(Entity, Crowd, bool)> = Vec::new();
+    {
+        let marked = world.query::<&PosedLive>();
+        let skeletons = world.query::<&Skeleton>();
+        for (root, crowd) in world.query::<(Entity, &Crowd)>().iter() {
+            let baked = |s: &Skeleton| Arc::ptr_eq(&s.buffer, &crowd.bake.uniform);
+            let Some(own) = skeletons.get(root).filter(|s| !baked(s)) else {
+                continue;
+            };
+            let live = marked.get(root).is_some();
+            let differs = |&m: &Entity| {
+                (skeletons.get(m)).is_some_and(|s| live != Arc::ptr_eq(&s.buffer, &own.buffer))
+            };
+            if crowd.members.iter().any(differs) {
+                switches.push((root, crowd.clone(), live));
+            }
+        }
+    }
+    if switches.is_empty() {
+        return;
+    }
+    let mut skeletons = world.query_mut::<&mut Skeleton>();
+    for (root, crowd, live) in switches {
+        let Some(mut own) = skeletons.get_mut(root) else {
+            continue;
+        };
+        // Its buffer holds the pose it was last live in: posed this frame, however small it is drawn.
+        own.driven = None;
+        let given = if live {
+            own.clone()
+        } else {
+            crowd_skeleton(&crowd.bake, own.hierarchy.clone())
+        };
+        for &member in &crowd.members {
+            if let Some(mut skeleton) = skeletons.get_mut(member) {
+                *skeleton = given.clone();
+            }
+        }
+    }
+}
+
 /// Tells every crowd model's meshes which baked poses to show this frame, from its player: after the
 /// players' clocks have run (`animation_update_system`).
+///
+/// A bone that something in the world is attached to (`BoneAttachment`) is put, in the root's skeleton,
+/// where the baked pose has it, so a helmet stays on a head and a tray on a hand; the skeleton's other
+/// bones are left as they were, and only [`PosedLive`] moves them.
 pub fn update_crowd_frames(world: &mut World) {
-    let frames: Vec<(Vec<Entity>, [f32; 4])> = world
-        .query::<(&Crowd, &AnimationPlayer)>()
+    let carrying: std::collections::BTreeSet<usize> = world
+        .query::<&BoneAttachment>()
         .iter()
-        .map(|(crowd, player)| {
-            (
-                crowd.members.clone(),
-                frame(&crowd.bake.clips, crowd.bake.fps, crowd.bake.joints, player),
-            )
+        .map(|a| a.bone_index)
+        .collect();
+    let frames: Vec<(Entity, Crowd, [f32; 4])> = world
+        .query::<(Entity, &Crowd, &AnimationPlayer)>()
+        .iter()
+        .map(|(root, crowd, player)| {
+            let bake = &crowd.bake;
+            let lane = frame(&bake.clips, bake.fps, bake.joints, player);
+            (root, crowd.clone(), lane)
         })
         .collect();
     let mut skeletons = world.query_mut::<&mut Skeleton>();
-    for (members, lane) in frames {
+    for (root, Crowd { bake, members }, lane) in frames {
+        let mut baked = false;
         for member in members {
-            if let Some(mut skeleton) = skeletons.get_mut(member) {
-                skeleton.crowd_frame = lane;
+            // (One posed live is drawn from its own joints: no baked pose for it.)
+            let skeleton = skeletons.get_mut(member);
+            if let Some(mut s) = skeleton.filter(|s| Arc::ptr_eq(&s.buffer, &bake.uniform)) {
+                s.crowd_frame = lane;
+                baked = true;
             }
         }
+        if !baked || carrying.is_empty() {
+            continue;
+        }
+        if let Some(mut skeleton) = skeletons.get_mut(root) {
+            for &bone in &carrying {
+                if let (Some(pose), Some(at)) =
+                    (skeleton.global_poses.get_mut(bone), bake.bone(bone, lane))
+                {
+                    *pose = at;
+                }
+            }
+        }
+    }
+}
+
+impl CrowdBake {
+    /// Where joint `bone` stands in the model in the pose an instance's `skin` lane shows: blended as the
+    /// vertex shader blends the skin, so what it carries moves with the mesh.
+    fn bone(&self, bone: usize, [a, b, t, _]: [f32; 4]) -> Option<Mat4> {
+        let joints = self.joints as usize;
+        let row = |r: f32| {
+            self.globals
+                .get((r as usize).checked_sub(1)? * joints + bone)
+        };
+        (bone < joints).then_some(())?;
+        Some(*row(a)? * (1.0 - t) + *row(b)? * t)
     }
 }
 
@@ -262,6 +373,9 @@ pub struct BakedPoses {
     /// Every pose of every clip, row after row: `joints` skinning matrices each, the joint's
     /// global pose times its inverse bind matrix — what a live skeleton uploads.
     pub matrices: Vec<Mat4>,
+    /// The same rows, each joint's global pose alone: where it stands in the model, which is where
+    /// something attached to it goes.
+    pub globals: Vec<Mat4>,
 }
 
 /// Bakes `clips`, as they pose `hierarchy`, at `fps` poses a second: each clip from time 0 every
@@ -273,6 +387,7 @@ pub struct BakedPoses {
 pub fn bake(hierarchy: &SkeletonHierarchy, clips: &[AnimationClip], fps: f32) -> BakedPoses {
     let joints = hierarchy.joints.len().min(MAX_JOINTS);
     let mut matrices = Vec::new();
+    let mut standing = Vec::new();
     let mut baked = Vec::with_capacity(clips.len());
     let mut row = 0u32;
     for clip in clips {
@@ -289,6 +404,11 @@ pub fn bake(hierarchy: &SkeletonHierarchy, clips: &[AnimationClip], fps: f32) ->
                 .map(|(t, r, s)| Mat4::from_scale_rotation_translation(s, r, t))
                 .collect();
             let globals = hierarchy.calculate_global_matrices(&locals);
+            let joint_poses = globals
+                .iter()
+                .copied()
+                .chain(std::iter::repeat(Mat4::IDENTITY));
+            standing.extend(joint_poses.take(joints));
             matrices.extend(
                 hierarchy
                     .joints
@@ -314,6 +434,7 @@ pub fn bake(hierarchy: &SkeletonHierarchy, clips: &[AnimationClip], fps: f32) ->
         fps,
         clips: baked,
         matrices,
+        globals: standing,
     }
 }
 

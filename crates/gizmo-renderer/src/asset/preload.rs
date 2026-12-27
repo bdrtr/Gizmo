@@ -85,7 +85,7 @@ impl ModelPreloads {
     }
 
     /// Gives `path` back, requested here or not: the engine forgets the file, and its meshes and
-    /// textures leave the GPU with the last entity drawn with them.
+    /// textures (and a crowd's baked poses) leave the GPU with the last entity drawn with them.
     pub fn release(&mut self, path: impl Into<String>) {
         let path = path.into();
         self.states.remove(&path);
@@ -105,8 +105,20 @@ pub fn on_its_way(world: &World, path: &str) -> bool {
 /// Takes in what the worker has finished, starts it on the next, and lets go of what was released. Part
 /// of every frame the engine prepares, before models are built.
 pub fn step_model_preloads(world: &mut World, renderer: &crate::Renderer) {
-    let Some(mut preloads) = world.get_resource_mut::<ModelPreloads>() else {
+    let released = step(world, renderer);
+    if released.is_empty() {
         return;
+    }
+    // A crowd's poses were baked from the file, and go with it.
+    if let Some(mut bakes) = world.get_resource_mut::<crate::crowd::CrowdBakes>() {
+        bakes.0.retain(|path, _| !released.contains(path));
+    }
+}
+
+/// [`step_model_preloads`], and the files it let go of.
+fn step(world: &mut World, renderer: &crate::Renderer) -> HashSet<String> {
+    let Some(mut preloads) = world.get_resource_mut::<ModelPreloads>() else {
+        return HashSet::new();
     };
     let preloads = &mut *preloads;
     let finished = preloads
@@ -126,10 +138,11 @@ pub fn step_model_preloads(world: &mut World, renderer: &crate::Renderer) {
             };
         }
     }
-    if !preloads.releasing.is_empty() {
+    let released = std::mem::take(&mut preloads.releasing);
+    if !released.is_empty() {
         let mut assets = manager(renderer);
-        for path in preloads.releasing.drain() {
-            assets.release_gltf(&path);
+        for path in &released {
+            assets.release_gltf(path);
         }
     }
     if preloads.working.is_none() {
@@ -139,6 +152,7 @@ pub fn step_model_preloads(world: &mut World, renderer: &crate::Renderer) {
             preloads.working = Some((path, slot));
         }
     }
+    released
 }
 
 /// What the worker left in `slot`, or `None` while it is still at it. A worker that panicked leaves

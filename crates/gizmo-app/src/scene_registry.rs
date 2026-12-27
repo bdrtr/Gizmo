@@ -94,6 +94,7 @@ pub fn full_scene_registry() -> SceneRegistry {
         );
         // Drawn as one of a crowd, from its model's baked clips: the game's choice, kept.
         reg_or_warn!(gizmo_renderer::crowd::CrowdAnimation, "CrowdAnimation");
+        reg_or_warn!(gizmo_renderer::crowd::PosedLive, "PosedLive");
         // A model's clips as the editor's timeline left them, played instead of the file's.
         reg_or_warn!(gizmo_renderer::gltf_model::GltfClipEdits, "GltfClipEdits");
         // Geometry made from points in code, vertices and all (decided 2026-11-14): saved, and
