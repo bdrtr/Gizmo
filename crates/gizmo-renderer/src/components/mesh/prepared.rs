@@ -155,6 +155,169 @@ impl PreparedMesh {
         }
     }
 
+    /// Bytes its vertices and its LOD's take, and its indices with what follows them.
+    fn bytes(&self) -> (u64, u64) {
+        let vertices = match &self.vertices {
+            Vertices::Full(list) => std::mem::size_of_val(&list[..]),
+            Vertices::Compact(list) => std::mem::size_of_val(&list[..]),
+        };
+        let lod = self
+            .lod
+            .as_ref()
+            .map_or(0, |l| std::mem::size_of_val(&l[..]));
+        let (count, wide) = match &self.indices {
+            None => (0, 4),
+            Some(Indices::Narrow(list)) => (list.len(), 2),
+            Some(Indices::Wide(list)) => (list.len(), 4),
+        };
+        let shadow = self.shadow_indices.as_ref().map_or(0, Vec::len);
+        (
+            (vertices + lod) as u64,
+            ((2 * count + shadow) * wide) as u64,
+        )
+    }
+
+    /// `meshes`, each at its own range of buffers they share, made to their size: what is drawn of them
+    /// with one material binds once and is one multi-draw (see [`crate::mesh_arena`], whose buffers are
+    /// for meshes that come and go; these go together, with the last of them).
+    ///
+    /// One vertex buffer, one of 16-bit indices and one of 32-bit ones — more where the device would
+    /// not hold them in one. A compact mesh, which is another vertex layout, has buffers of its own.
+    pub(crate) fn upload_together(
+        device: &wgpu::Device,
+        meshes: Vec<(PreparedMesh, String)>,
+    ) -> Vec<Mesh> {
+        Self::upload_within(device, meshes, device.limits().max_buffer_size)
+    }
+
+    /// [`upload_together`](Self::upload_together), with no shared buffer larger than `limit` bytes.
+    pub(super) fn upload_within(
+        device: &wgpu::Device,
+        meshes: Vec<(PreparedMesh, String)>,
+        limit: u64,
+    ) -> Vec<Mesh> {
+        let mut done = Vec::with_capacity(meshes.len());
+        let mut group = Vec::new();
+        let (mut vertices, mut indices) = (0, 0);
+        for (mesh, source) in meshes {
+            if matches!(mesh.vertices, Vertices::Compact(_)) {
+                done.extend(Self::upload_group(device, std::mem::take(&mut group)));
+                (vertices, indices) = (0, 0);
+                done.push(mesh.upload(device, Vec3::ZERO, source));
+                continue;
+            }
+            let (v, i) = mesh.bytes();
+            if vertices + v > limit || indices + i > limit {
+                done.extend(Self::upload_group(device, std::mem::take(&mut group)));
+                (vertices, indices) = (0, 0);
+            }
+            vertices += v;
+            indices += i;
+            group.push((mesh, source));
+        }
+        done.extend(Self::upload_group(device, group));
+        done
+    }
+
+    /// One set of shared buffers, for `group`: none of it compact.
+    fn upload_group(device: &wgpu::Device, group: Vec<(PreparedMesh, String)>) -> Vec<Mesh> {
+        if group.len() < 2 {
+            let alone = |(mesh, source): (Self, String)| mesh.upload(device, Vec3::ZERO, source);
+            return group.into_iter().map(alone).collect();
+        }
+        let mut vertices: Vec<GpuVertex> = Vec::new();
+        let (mut narrow, mut wide) = (Vec::<u16>::new(), Vec::<u32>::new());
+        // Where each lies: its vertices, its LOD's, its indices.
+        let mut places = Vec::with_capacity(group.len());
+        for (mesh, _) in &group {
+            let Vertices::Full(list) = &mesh.vertices else {
+                unreachable!("a compact mesh has buffers of its own")
+            };
+            let first_vertex = vertices.len() as u32;
+            vertices.extend_from_slice(list);
+            let first_lod = vertices.len() as u32;
+            vertices.extend(mesh.lod.iter().flatten());
+            let shadow = mesh.shadow_indices.as_deref().unwrap_or_default();
+            let first_index = match &mesh.indices {
+                None => 0,
+                Some(Indices::Narrow(list)) => {
+                    let first = narrow.len();
+                    narrow.extend(super::wound_both_ways(list));
+                    narrow.extend(shadow.iter().map(|&i| i as u16));
+                    first as u32
+                }
+                Some(Indices::Wide(list)) => {
+                    let first = wide.len();
+                    wide.extend(super::wound_both_ways(list));
+                    wide.extend_from_slice(shadow);
+                    first as u32
+                }
+            };
+            places.push((first_vertex, first_lod, first_index));
+        }
+        let buffer = |label, contents: &[u8], usage| {
+            (!contents.is_empty()).then(|| {
+                Arc::new(
+                    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some(label),
+                        contents,
+                        usage,
+                    }),
+                )
+            })
+        };
+        let bytes = bytemuck::cast_slice(&vertices);
+        let vbuf = buffer("shared VBuf", bytes, wgpu::BufferUsages::VERTEX)
+            .expect("an uploaded mesh is not empty");
+        let bytes = bytemuck::cast_slice(&narrow);
+        let narrow = buffer("shared 16-bit IBuf", bytes, wgpu::BufferUsages::INDEX);
+        let bytes = bytemuck::cast_slice(&wide);
+        let wide = buffer("shared 32-bit IBuf", bytes, wgpu::BufferUsages::INDEX);
+
+        group
+            .into_iter()
+            .zip(places)
+            .map(|((mesh, source), (first_vertex, first_lod, first_index))| {
+                let vertex_count = match &mesh.vertices {
+                    Vertices::Full(list) => list.len() as u32,
+                    Vertices::Compact(list) => list.len() as u32,
+                };
+                let (ibuf, index_count, index_format) = match &mesh.indices {
+                    None => (None, 0, wgpu::IndexFormat::Uint32),
+                    Some(Indices::Narrow(list)) => {
+                        (narrow.clone(), list.len(), wgpu::IndexFormat::Uint16)
+                    }
+                    Some(Indices::Wide(list)) => {
+                        (wide.clone(), list.len(), wgpu::IndexFormat::Uint32)
+                    }
+                };
+                let index_count = index_count as u32;
+                let lod = mesh.lod.as_ref().map(|lod| lod.len() as u32);
+                Mesh {
+                    vbuf: vbuf.clone(),
+                    vertex_count,
+                    compact: false,
+                    ibuf,
+                    index_count,
+                    index_format,
+                    center_offset: Vec3::ZERO,
+                    bounds: mesh.bounds,
+                    cpu_vertices: mesh.cpu_vertices,
+                    cpu_lightmap: mesh.cpu_lightmap,
+                    lod_first_vertices: lod.iter().map(|_| first_lod).collect(),
+                    lod_vbufs: lod.iter().map(|_| vbuf.clone()).collect(),
+                    lod_vertex_counts: lod.into_iter().collect(),
+                    closed: mesh.closed,
+                    first_vertex,
+                    first_index,
+                    shadow_first_index: mesh.shadow_indices.map(|_| first_index + 2 * index_count),
+                    leases: None,
+                    source,
+                }
+            })
+            .collect()
+    }
+
     /// The mesh, in buffers of its own.
     pub(crate) fn upload(self, device: &wgpu::Device, center_offset: Vec3, source: String) -> Mesh {
         let buffer = |what: &str, contents: &[u8], usage| {

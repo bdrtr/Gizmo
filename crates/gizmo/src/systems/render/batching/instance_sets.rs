@@ -460,6 +460,7 @@ impl Walk<'_> {
                         e,
                         vbuf: &mesh.vbuf,
                         ibuf,
+                        range: prepared.ranges[0],
                         closed: mesh.closed,
                         mat,
                         mesh_renderer,

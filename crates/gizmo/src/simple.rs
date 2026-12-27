@@ -1540,10 +1540,18 @@ impl GpuFrames {
                 });
         self.stage
             .draw(&mut encoder, &self.view, &mut self.renderer);
-        self.renderer
-            .queue
-            .submit(std::iter::once(encoder.finish()));
+        // (What `draw` does not see: wgpu checks and translates every command here, then hands them over.)
+        let drawn = std::time::Instant::now();
+        let commands = encoder.finish();
+        let finished = std::time::Instant::now();
+        self.renderer.queue.submit(std::iter::once(commands));
         let recorded = std::time::Instant::now();
+        self.renderer
+            .draw_laps
+            .push(("frame.finish", finished - drawn));
+        self.renderer
+            .draw_laps
+            .push(("frame.submit", recorded - finished));
         let _ = self.renderer.device.poll(wgpu::PollType::Wait {
             submission_index: None,
             timeout: None,

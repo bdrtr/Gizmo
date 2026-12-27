@@ -50,6 +50,20 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A glTF file's meshes are uploaded once and share their buffers.** Every node had buffers of its own, also where
+  many nodes name one mesh: a level of 664 nodes over 60 meshes was 664 uploads and as many binds and draws in a
+  pass that saw it all. A mesh is now uploaded once, whichever nodes draw it (each keeps its own `Mesh::source`),
+  and all of a file's lie in one vertex buffer and one or two index buffers made to their size, so what shares a
+  material is bound once. A primitive whose material blends keeps buffers of its own for each node, so that it is
+  still put in order by distance by itself; and blended draws of different meshes in one buffer, a `MeshArena`'s
+  too, are no longer one batch. On that level: recording and finishing a frame 2.7 → 2.2 ms, its meshes' memory
+  39 → 17 MB; the pictures of three levels differ by one step in at most 106 pixels, where two surfaces lie at one depth.
+  `AssetManager::garbage_collect` lets a file's meshes go when none of them is drawn.
+- **A pass of fewer than 1 024 draws is drawn one by one, not as indirect multi-draws.** wgpu checks an indirect
+  draw's arguments in a compute pass of its own: with 300 draws a pass over shared buffers that took 0.1 ms more
+  of the CPU and as much of the GPU than it saved.
+- **`GpuFrames` times `frame.finish` and `frame.submit`**, as the window does: what wgpu does with the commands after
+  the engine recorded them.
 - **A shadow map draws its casters from the light outward.** Found by `dipkent`, 1920 x 1080 on an RTX 3050:
   the sun's cascades and the lamp's layer took 1.4 ms, and the nearest cascade, a ninth of the farthest's
   triangles, took longer than it: the cost was texels drawn over and over, in the order of materials. Nearest

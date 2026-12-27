@@ -232,6 +232,7 @@ impl super::AssetManager {
 
         // ── 3. Node tree ──────────────────────────────────────────────────
         let mut roots = Vec::new();
+        let mut meshes = mesh::upload_gltf_meshes(device, &document, &buffers, file_path);
         // One guard for the whole import, not one per root: a node named by two scenes — or
         // twice by one scene's root list — is the same duplicate as a node named by two
         // parents, and it materialises the same subtree twice. See `parse_gltf_node`.
@@ -242,9 +243,8 @@ impl super::AssetManager {
                     continue;
                 }
                 roots.push(self.parse_gltf_node(
-                    device,
                     &node,
-                    &buffers,
+                    &mut meshes,
                     &gltf_materials,
                     file_path,
                     &mut materialised,

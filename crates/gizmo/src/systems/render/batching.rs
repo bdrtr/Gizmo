@@ -772,6 +772,9 @@ pub(crate) struct BatchKey {
     /// The index buffer, if the draw is indexed. Not where the mesh lies in either buffer: that is
     /// each instance's own (`MeshRange`), so meshes sharing a `MeshArena` buffer share a batch.
     ibuf_id: Option<usize>,
+    /// Where it lies in them, for a blended draw alone: batches are what is put in order by distance
+    /// among everything blended, so different meshes sharing a buffer are different batches there.
+    piece: Option<(u32, i32)>,
     mat_id: usize,
     skeleton_id: Option<usize>,
     // Pass-routing flags MUST be part of the key. `mat_id` is the material's
@@ -1317,6 +1320,8 @@ struct KeyOf<'o> {
     e: Entity,
     vbuf: &'o std::sync::Arc<wgpu::Buffer>,
     ibuf: Option<&'o std::sync::Arc<wgpu::Buffer>>,
+    /// Which part of them it draws.
+    range: MeshRange,
     /// `Mesh::closed`.
     closed: bool,
     mat: &'o Material,
@@ -1620,6 +1625,7 @@ impl Walk<'_> {
                 e: obj.e,
                 vbuf: active_vbuf,
                 ibuf: active_ibuf,
+                range: prepared.ranges[lod],
                 closed: obj.mesh.closed,
                 mat: obj.mat,
                 mesh_renderer,
@@ -1761,6 +1767,8 @@ impl Walk<'_> {
         let key = BatchKey {
             vbuf_id: std::sync::Arc::as_ptr(of.vbuf) as usize,
             ibuf_id: of.ibuf.map(|b| std::sync::Arc::as_ptr(b) as usize),
+            piece: (is_transparent || is_backdrop)
+                .then_some((of.range.first, of.range.base_vertex)),
             mat_id: std::sync::Arc::as_ptr(&of.mat.bind_group) as usize,
             skeleton_id: of.skeleton.map(|bg| std::sync::Arc::as_ptr(bg) as usize),
             is_transparent,
@@ -2356,6 +2364,7 @@ mod batch_key_tests {
         let base = BatchKey {
             vbuf_id: 1,
             ibuf_id: None,
+            piece: None,
             mat_id: 42,
             skeleton_id: None,
             is_transparent: false,
@@ -2405,6 +2414,7 @@ mod batch_key_tests {
         let base = BatchKey {
             vbuf_id: 1,
             ibuf_id: None,
+            piece: None,
             mat_id: 42, // same cached texture bind group as the variants below
             skeleton_id: None,
             is_transparent: false,

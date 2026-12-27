@@ -3,6 +3,7 @@
 //! from `loaders.rs` (pure move). `parse_gltf_node` is driven by `load_gltf_from_import`.
 
 use super::*;
+use crate::components::mesh::PreparedMesh;
 
 /// Compute per-triangle flat normals and assign them to each vertex in the
 /// triangle.  Vertices must already be in expanded (non-indexed) form and the
@@ -45,8 +46,94 @@ fn compute_flat_normals(vertices: &mut [Vertex]) {
     }
 }
 
+/// The name a node's primitive is cached and drawn under (`Mesh::source`). Deterministic, and does not
+/// depend on Debug formatting.
+fn mesh_source(file_name: &str, node: &gltf::Node, primitive: usize) -> String {
+    let name = node.name().unwrap_or("<unnamed>");
+    format!("gltf_mesh_{file_name}_{name}_p{primitive}")
+}
+
+/// The meshes of a file's nodes, by node and primitive: what [`upload_gltf_meshes`] makes and
+/// `parse_gltf_node` hands out.
+pub(super) type NodeMeshes = std::collections::HashMap<(usize, usize), Mesh>;
+
+/// Uploads what the nodes of `document`'s scenes draw. A glTF mesh several nodes name is uploaded once
+/// and they share it — each under its own name — and a file's meshes share their buffers
+/// ([`PreparedMesh::upload_together`]): its nodes with one material are drawn by one command.
+///
+/// Except what a file blends: a node of those has buffers of its own, since what shares them is one
+/// draw, and blended draws are put in order by distance one by one.
+///
+/// Until 2026-12-27 every node had buffers of its own. A level of 664 nodes over 60 meshes was 664
+/// uploads, and as many draws in each pass that saw them all.
+pub(super) fn upload_gltf_meshes(
+    device: &wgpu::Device,
+    document: &gltf::Document,
+    buffers: &[gltf::buffer::Data],
+    file_name: &str,
+) -> NodeMeshes {
+    // Each node of the scenes once, whatever the graph (see `parse_gltf_node`).
+    let mut reached = std::collections::HashSet::new();
+    let mut nodes: Vec<gltf::Node> = Vec::new();
+    let mut waiting: Vec<gltf::Node> = document.scenes().flat_map(|s| s.nodes()).collect();
+    while let Some(node) = waiting.pop() {
+        if reached.insert(node.index()) {
+            waiting.extend(node.children());
+            nodes.push(node);
+        }
+    }
+    nodes.sort_by_key(gltf::Node::index);
+
+    let mut made = NodeMeshes::new();
+    // The primitives to upload together, and the nodes drawing each.
+    let mut together: Vec<(PreparedMesh, String)> = Vec::new();
+    let mut drawn_by: Vec<Vec<((usize, usize), String)>> = Vec::new();
+    let mut places: std::collections::HashMap<(usize, usize), Option<usize>> = Default::default();
+    for node in &nodes {
+        let Some(mesh) = node.mesh() else { continue };
+        for (at, primitive) in mesh.primitives().enumerate() {
+            if primitive.mode() != gltf::mesh::Mode::Triangles {
+                continue;
+            }
+            let source = mesh_source(file_name, node, at);
+            let key = (node.index(), at);
+            // glTF geometri burada düz üçgen listesi olarak açılıyor (primitive indekslerinden birebir
+            // genişletilmiş), yani paylaşılan her köşe komşu üçgen sayısı kadar tekrarlanıyor. `welded`
+            // onu geri topluyor (WASM'da meshopt yok → düz kalır, `welded` bunu kendi içinde hallediyor).
+            let prepare = || {
+                Some(PreparedMesh::welded(&gltf_primitive_vertices(
+                    &primitive, buffers,
+                )?))
+            };
+            if primitive.material().alpha_mode() == gltf::material::AlphaMode::Blend {
+                if let Some(prepared) = prepare() {
+                    made.insert(key, prepared.upload(device, Vec3::ZERO, source));
+                }
+                continue;
+            }
+            let place = *places.entry((mesh.index(), at)).or_insert_with(|| {
+                together.push((prepare()?, source.clone()));
+                drawn_by.push(Vec::new());
+                Some(together.len() - 1)
+            });
+            if let Some(place) = place {
+                drawn_by[place].push((key, source));
+            }
+        }
+    }
+    let uploaded = PreparedMesh::upload_together(device, together);
+    for (mesh, nodes) in uploaded.into_iter().zip(drawn_by) {
+        for (key, source) in nodes {
+            let mut mesh = mesh.clone();
+            mesh.source = source;
+            made.insert(key, mesh);
+        }
+    }
+    made
+}
+
 impl crate::asset::AssetManager {
-    /// Materialises one glTF node and its subtree.
+    /// Materialises one glTF node and its subtree, with its `meshes`.
     ///
     /// `materialised` is the cycle-and-DAG guard, shared across every scene root of one import:
     /// a node index already in it is not descended into a second time. The glTF spec says the
@@ -64,17 +151,15 @@ impl crate::asset::AssetManager {
     ///   the stack's. `gltf::import` runs on a worker thread, but THIS runs on the main one, so
     ///   it takes the editor and its unsaved scene with it.
     /// - a **DAG** terminates and was the quieter, worse one. Each path materialised a separate
-    ///   `GltfNodeData`, re-running the primitive loop and re-uploading its vertex buffers —
-    ///   `mesh_cache` is written at the end of that loop and never consulted before it. A file
-    ///   whose node `i` names node `i+1` twice gives 2^N materialisations from N nodes.
+    ///   `GltfNodeData`, re-running the primitive loop, which then re-uploaded its vertex buffers. A
+    ///   file whose node `i` names node `i+1` twice gives 2^N materialisations from N nodes.
     ///
     /// A skipped node is dropped from the tree rather than shared: `GltfNodeData` owns its
     /// children, so it cannot represent a DAG, and the alternative to dropping is duplicating.
     pub(super) fn parse_gltf_node(
         &mut self,
-        device: &wgpu::Device,
         node: &gltf::Node,
-        buffers: &[gltf::buffer::Data],
+        meshes: &mut NodeMeshes,
         materials: &[Material],
         file_name: &str,
         materialised: &mut std::collections::HashSet<usize>,
@@ -95,23 +180,12 @@ impl crate::asset::AssetManager {
                     continue;
                 }
 
-                let Some(all_vertices) = gltf_primitive_vertices(&primitive, buffers) else {
+                // (None: it has no positions.)
+                let Some(mesh_comp) = meshes.remove(&(node.index(), prim_i)) else {
                     continue;
                 };
-
-                // Use a deterministic cache key that doesn't depend on Debug formatting.
-                let mesh_source = format!(
-                    "gltf_mesh_{file_name}_{}_p{prim_i}",
-                    node.name().unwrap_or("<unnamed>")
-                );
-
-                // glTF geometri burada düz üçgen listesi olarak açılıyor (`all_vertices`,
-                // primitive indekslerinden birebir genişletilmiş), yani paylaşılan her köşe
-                // komşu üçgen sayısı kadar tekrarlanıyor. `new_indexed` onu geri topluyor
-                // (WASM'da meshopt yok → düz kalır, `new_indexed` bunu kendi içinde hallediyor).
-                let mesh_comp =
-                    Mesh::new_indexed(device, &all_vertices, Vec3::ZERO, mesh_source.clone());
-                self.mesh_cache.insert(mesh_source, mesh_comp.clone());
+                self.mesh_cache
+                    .insert(mesh_source(file_name, node, prim_i), mesh_comp.clone());
 
                 let material = primitive.material();
                 primitives.push(GltfPrimitive {
@@ -127,9 +201,7 @@ impl crate::asset::AssetManager {
             .filter(|child| materialised.insert(child.index()))
             .collect::<Vec<_>>()
             .into_iter()
-            .map(|child| {
-                self.parse_gltf_node(device, &child, buffers, materials, file_name, materialised)
-            })
+            .map(|child| self.parse_gltf_node(&child, meshes, materials, file_name, materialised))
             .collect();
 
         GltfNodeData {
@@ -331,6 +403,94 @@ mod tests {
         assert_eq!(read[2], [[1.0; 4]; 3], "no colours: opaque white");
     }
 
+    fn noop() -> wgpu::Device {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::NOOP,
+            backend_options: wgpu::BackendOptions {
+                noop: wgpu::NoopBackendOptions {
+                    enable: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        let adapter =
+            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+                .expect("the noop adapter");
+        pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+            .expect("a noop device")
+            .0
+    }
+
+    /// Nodes naming one glTF mesh share its upload, each under its own name; a file's other meshes lie
+    /// beside it in the same buffers; and a blended one keeps to itself, once for each node. The cache
+    /// lets the file's go when nothing else holds any of them.
+    #[test]
+    fn a_file_s_nodes_share_their_meshes_and_its_meshes_their_buffers() {
+        let json = r#"{
+          "asset": { "version": "2.0" },
+          "buffers": [{ "byteLength": 72 }],
+          "bufferViews": [
+            { "buffer": 0, "byteOffset": 0, "byteLength": 36 },
+            { "buffer": 0, "byteOffset": 36, "byteLength": 36 }
+          ],
+          "accessors": [
+            { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
+              "min": [0.0, 0.0, 0.0], "max": [1.0, 1.0, 0.0] },
+            { "bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC3",
+              "min": [0.0, 0.0, 0.0], "max": [2.0, 2.0, 0.0] }
+          ],
+          "materials": [{}, { "alphaMode": "BLEND" }],
+          "meshes": [
+            { "primitives": [{ "attributes": { "POSITION": 0 }, "material": 0 }] },
+            { "primitives": [{ "attributes": { "POSITION": 1 }, "material": 0 }] },
+            { "primitives": [{ "attributes": { "POSITION": 0 }, "material": 1 }] }
+          ],
+          "nodes": [
+            { "name": "a", "mesh": 0 }, { "name": "b", "mesh": 0, "children": [2] },
+            { "name": "c", "mesh": 1 }, { "name": "pane", "mesh": 2 }, { "name": "pane 2", "mesh": 2 },
+            { "name": "of no scene", "mesh": 1 }
+          ],
+          "scenes": [{ "nodes": [0, 1, 3, 4] }]
+        }"#;
+        let mut bytes: Vec<u8> = Vec::new();
+        for size in [1.0f32, 2.0] {
+            for p in [[0.0, 0.0, 0.0], [size, 0.0, 0.0], [0.0, size, 0.0]] {
+                bytes.extend(p.iter().flat_map(|v: &f32| v.to_le_bytes()));
+            }
+        }
+        let doc = gltf::Gltf::from_slice(json.as_bytes()).expect("the fixture parses");
+        let mut made = upload_gltf_meshes(&noop(), &doc, &[gltf::buffer::Data(bytes)], "f.glb");
+        assert_eq!(made.len(), 5, "each node of the scene, once");
+        let mut take = |node: usize| made.remove(&(node, 0)).expect("drawn");
+        let (a, b, c, pane, other) = (take(0), take(1), take(2), take(3), take(4));
+        assert_eq!(a.source, "gltf_mesh_f.glb_a_p0");
+        assert_eq!(b.source, "gltf_mesh_f.glb_b_p0");
+        let place = |m: &Mesh| (Arc::as_ptr(&m.vbuf), m.first_vertex, m.first_index);
+        assert_eq!(place(&a), place(&b), "one upload");
+        assert!(Arc::ptr_eq(&a.vbuf, &c.vbuf), "one buffer");
+        assert_eq!((a.first_vertex, c.first_vertex), (0, 3));
+        assert_eq!(c.bounds.max.x, 2.0, "its own shape");
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let indices = |m: &Mesh| Arc::as_ptr(m.ibuf.as_ref().expect("indexed"));
+            assert_eq!(indices(&a), indices(&c));
+            assert_eq!(c.first_index, a.first_index + 2 * a.index_count);
+        }
+        assert!(!Arc::ptr_eq(&a.vbuf, &pane.vbuf), "blended: its own");
+        assert!(!Arc::ptr_eq(&other.vbuf, &pane.vbuf), "and each node's");
+
+        let mut assets = crate::asset::AssetManager::new();
+        for mesh in [&a, &b, &c] {
+            assets.mesh_cache.insert(mesh.source.clone(), mesh.clone());
+        }
+        drop((a, b));
+        assert_eq!(assets.garbage_collect(), 0, "one of the file's is drawn");
+        drop(c);
+        assert_eq!(assets.garbage_collect(), 3, "none is");
+    }
+
     fn wsum(w: [f32; 4]) -> f32 {
         w[0] + w[1] + w[2] + w[3]
     }
@@ -344,23 +504,29 @@ mod tests {
     }
 
     /// Parses `json`'s first scene root through `parse_gltf_node`, returning the node indices it
-    /// materialised. `None` when the machine has no usable adapter — the crate-wide way a GPU
-    /// test skips rather than fails (see `test_gpu`).
-    ///
-    /// The fixtures below carry no meshes, so nothing is uploaded; the device is needed only
-    /// because it is in the signature.
-    fn materialised_indices(json: &str) -> Option<Vec<usize>> {
-        let _gpu = crate::test_gpu::gpu_lock();
-        let (device, _queue) = pollster::block_on(crate::test_gpu::headless_device())?;
+    /// materialised.
+    fn materialised_indices(json: &str) -> Vec<usize> {
         let doc = gltf::Gltf::from_slice(json.as_bytes()).expect("the fixture parses");
         let mut manager = crate::asset::AssetManager::new();
         let mut seen = std::collections::HashSet::new();
-        let root = doc.scenes().next()?.nodes().next()?;
+        let root = doc
+            .scenes()
+            .next()
+            .expect("a scene")
+            .nodes()
+            .next()
+            .expect("a root");
         seen.insert(root.index());
-        let tree = manager.parse_gltf_node(&device, &root, &[], &[], "fixture.gltf", &mut seen);
+        let tree = manager.parse_gltf_node(
+            &root,
+            &mut NodeMeshes::new(),
+            &[],
+            "fixture.gltf",
+            &mut seen,
+        );
         let mut out = Vec::new();
         indices(&tree, &mut out);
-        Some(out)
+        out
     }
 
     /// A cyclic node graph must not recurse forever.
@@ -377,10 +543,7 @@ mod tests {
           "scenes": [ { "nodes": [0] } ],
           "nodes": [ { "children": [1] }, { "children": [0] } ]
         }"#;
-        let Some(out) = materialised_indices(json) else {
-            eprintln!("no usable GPU adapter; skipping");
-            return;
-        };
+        let out = materialised_indices(json);
         // Reaching this line at all is the assertion. The identities are the evidence that the
         // walk did the work rather than bailing out at the root.
         assert_eq!(
@@ -409,10 +572,7 @@ mod tests {
             {}
           ]
         }"#;
-        let Some(out) = materialised_indices(json) else {
-            eprintln!("no usable GPU adapter; skipping");
-            return;
-        };
+        let out = materialised_indices(json);
         assert_eq!(out.len(), 4, "0, 1, 2, 3 — node 3 once, not twice: {out:?}");
         assert_eq!(out.iter().filter(|&&i| i == 3).count(), 1);
     }

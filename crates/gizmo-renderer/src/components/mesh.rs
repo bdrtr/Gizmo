@@ -986,6 +986,87 @@ mod closed_tests {
             .collect()
     }
 
+    fn noop() -> wgpu::Device {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::NOOP,
+            backend_options: wgpu::BackendOptions {
+                noop: wgpu::NoopBackendOptions {
+                    enable: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        let adapter =
+            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+                .expect("the noop adapter");
+        pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+            .expect("a noop device")
+            .0
+    }
+
+    /// Meshes uploaded together are what each would be alone, at its own place in shared buffers — its
+    /// detail level, its mirrored indices and its shadow ones too — one after another without a gap or
+    /// an overlap; and what a device would not hold in one buffer goes into more.
+    #[test]
+    fn meshes_uploaded_together_are_what_each_is_alone() {
+        use super::PreparedMesh;
+        let device = noop();
+        let lists = [
+            crate::asset::AssetManager::plane_subdivided_data(2.0, 3),
+            // (Past `LOD_MIN_CORNERS`: with a second level.)
+            crate::asset::AssetManager::plane_subdivided_data(5.0, 90),
+            crate::asset::AssetManager::plane_data(1.0),
+        ];
+        let prepared = || {
+            let of = |(i, list): (usize, &Vec<_>)| (PreparedMesh::welded(list), format!("m{i}"));
+            lists.iter().enumerate().map(of).collect::<Vec<_>>()
+        };
+        let shared = PreparedMesh::upload_together(&device, prepared());
+        let size = std::mem::size_of::<crate::gpu_types::GpuVertex>() as u64;
+        let (mut vertex, mut index) = (0, 0);
+        for (mesh, (alone, source)) in shared.iter().zip(prepared()) {
+            let alone = alone.upload(&device, Vec3::ZERO, source.clone());
+            assert_eq!(mesh.source, source);
+            assert!(std::sync::Arc::ptr_eq(&mesh.vbuf, &shared[0].vbuf));
+            assert_eq!(mesh.first_vertex, vertex);
+            vertex += mesh.vertex_count;
+            for (at, count) in mesh.lod_first_vertices.iter().zip(&mesh.lod_vertex_counts) {
+                assert_eq!(*at, vertex);
+                vertex += count;
+            }
+            assert_eq!(mesh.lod_vertex_counts, alone.lod_vertex_counts);
+            assert_eq!(mesh.first_index, index);
+            assert_eq!(
+                (mesh.vertex_count, mesh.index_count, mesh.index_format),
+                (alone.vertex_count, alone.index_count, alone.index_format)
+            );
+            assert_eq!(
+                mesh.shadow_first_index.map(|i| i - mesh.first_index),
+                alone.shadow_first_index
+            );
+            index += mesh.index_count
+                * if mesh.shadow_first_index.is_some() {
+                    3
+                } else {
+                    2
+                };
+            assert_eq!((mesh.bounds, mesh.closed), (alone.bounds, alone.closed));
+            assert_eq!(mesh.cpu_vertices, alone.cpu_vertices);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        assert_eq!(shared[1].lod_vbufs.len(), 1, "a second level is among them");
+        assert_eq!(u64::from(vertex) * size, shared[0].vbuf.size());
+
+        let split = PreparedMesh::upload_within(&device, prepared(), shared[0].vbuf.size() - 1);
+        assert_eq!(split.len(), 3);
+        assert!(split
+            .iter()
+            .any(|m| !std::sync::Arc::ptr_eq(&m.vbuf, &split[0].vbuf)));
+        assert_eq!(split[2].source, "m2", "in the order they came");
+    }
+
     /// A mesh with a second UV set keeps it, with its normals, in the order of its triangle list —
     /// on the flat path and the indexed one, which hands the GPU deduplicated corners — and gives
     /// back the vertices a lightmap bake reads. A mesh without one keeps nothing.

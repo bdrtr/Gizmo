@@ -512,12 +512,20 @@ impl AssetManager {
     pub fn garbage_collect(&mut self) -> usize {
         let mut freed = 0;
 
+        // A file's meshes share their buffers: they are unused when nothing but this cache holds them,
+        // and it holds them once for each.
+        let mut held = std::collections::HashMap::<_, usize>::new();
+        for mesh in self.mesh_cache.values() {
+            let lods = mesh.lod_vbufs.iter();
+            let of_it = 1 + lods.filter(|lod| Arc::ptr_eq(lod, &mesh.vbuf)).count();
+            *held.entry(Arc::as_ptr(&mesh.vbuf)).or_default() += of_it;
+        }
         let initial_meshes = self.mesh_cache.len();
         self.mesh_cache.retain(|key, mesh| {
             if key.starts_with("primitive/") {
                 return true;
             }
-            std::sync::Arc::strong_count(&mesh.vbuf) > 1
+            Arc::strong_count(&mesh.vbuf) > held[&Arc::as_ptr(&mesh.vbuf)]
         });
         freed += initial_meshes - self.mesh_cache.len();
 
