@@ -713,6 +713,14 @@ impl World {
         unsafe { self.insert_raw(entity, info, (&raw mut *component).cast()) };
     }
 
+    /// Whether anything registered on this world hears a `T` written over: an `on_set` or
+    /// `on_replace` hook. Where nothing does, writing through a query is the same as adding again.
+    pub(crate) fn hears_overwrites<T: Component>(&self) -> bool {
+        self.component_hooks
+            .get(&ComponentKey::of::<T>())
+            .is_some_and(|h| !h.on_set.is_empty() || !h.on_replace.is_empty())
+    }
+
     /// Inserts the value at `src` as `entity`'s component `key`: [`add_component`](Self::add_component)
     /// for a component named by key, which is the only way to give an entity a component defined at
     /// runtime (see [`crate::dynamic`]).

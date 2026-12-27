@@ -117,6 +117,23 @@ impl Skeleton {
             crowd_frame: [0.0; 4],
         }
     }
+
+    /// This skeleton as a draw needs it: everything but the poses, which are empty, and what the
+    /// animation systems keep for themselves. What the render world's copy holds — a frame clones
+    /// every skeleton that was posed, and its matrices are in [`buffer`](Self::buffer) by then.
+    #[must_use]
+    pub fn drawn(&self) -> Self {
+        Self {
+            bind_group: self.bind_group.clone(),
+            buffer: self.buffer.clone(),
+            hierarchy: self.hierarchy.clone(),
+            local_poses: Vec::new(),
+            global_poses: Vec::new(),
+            bindings: ClipBindings::default(),
+            driven: None,
+            crowd_frame: self.crowd_frame,
+        }
+    }
 }
 
 #[cfg(test)]

@@ -12,7 +12,7 @@
 //! that reads the draw path's source: every component and resource the draw names is copied, or is
 //! listed with the reason it need not be.
 
-use super::{draw_frame, prepare_frame, publish_render_stats};
+use super::{draw_frame, prepare_frame, publish_render_stats, Laps};
 use crate::core::World;
 use crate::renderer::Renderer;
 use gizmo_core::extract::Extractor;
@@ -207,10 +207,13 @@ impl RenderWorld {
             settings(game, renderer);
         }
         prepare_frame(game, renderer);
+        let mut laps = Laps::start();
         self.extract(game);
+        laps.lap(game, "render.copy");
         #[cfg(feature = "physics")]
         {
             self.interpolated = crate::systems::interpolation::render_overrides(game);
+            laps.lap(game, "render.interpolate");
         }
     }
 
@@ -302,7 +305,8 @@ pub fn render_extractor() -> Extractor {
         .component::<Handle<Material>>()
         .assets::<Mesh>()
         .assets::<Material>()
-        .component::<Skeleton>()
+        // (as it is drawn: its poses are on the GPU already, `Skeleton::drawn`)
+        .component_as::<Skeleton>(Skeleton::drawn)
         .component::<LodGroup>()
         .component::<Occluder>()
         .component::<Wireframe>()

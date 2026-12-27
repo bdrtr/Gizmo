@@ -1598,7 +1598,9 @@ pub fn prepare_frame(world: &mut World, renderer: &mut Renderer) {
     // so a caller that just spawned `Transform + Mesh + Material` is not silently
     // culled (the classic "empty screen" footgun) and doesn't have to hand-run the
     // transform systems every frame.
+    laps.lap(world, "render.sync");
     ensure_global_transforms(world);
+    laps.lap(world, "render.transforms");
     // What the frame's camera is out of the `DrawDistance` of is hidden for this frame, with all below
     // it (`OutOfDrawDistance`, which `collect_hidden` asks about with `IsHidden`).
     let eye = camera_world_position(world, crate::renderer::components::active_camera(world));

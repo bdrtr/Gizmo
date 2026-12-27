@@ -50,6 +50,11 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **The render world's copy takes what the draw reads**: `Extractor::component_as` copies a component through a
+  function, and a `Skeleton` goes as `Skeleton::drawn`, its poses empty — a custom pass that read them from the
+  copy reads the game's instead. A value the copy already has is written in place. With a hierarchy's levels
+  placed on all cores, preparing a frame of 240 people went from 6.0 ms to 2.4. The profile names the parts:
+  `render.copy`, `render.transforms`, `render.interpolate`.
 - **A crowd's shadows are culled by the few, not by 64**: a shadow pass takes or leaves a batch's instances in
   chunks, and a chunk is now sized by its mesh's triangles, 4 to 64 (`shadow_culling::chunk_size`,
   `spatial_order_for`, `chunk_by`). 240 people under three shadowed lamps: 18 passes drew 19 981 instances in

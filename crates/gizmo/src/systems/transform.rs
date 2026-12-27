@@ -224,6 +224,59 @@ fn is_body(world: &gizmo_core::world::World, entity: Entity) -> bool {
     }
 }
 
+/// The nodes of one level a thread takes at a time: about 40 µs of them, well over what handing them
+/// to it costs.
+#[cfg(not(target_arch = "wasm32"))]
+const NODES_PER_TASK: usize = 256;
+
+/// Puts each of `nodes` where its parent's world matrix, given with it, leaves it, and returns their
+/// children, each with its own parent's. Each is read in one look-up: its transforms, its children, and
+/// whether it is a rigid body (`is_body`: a root wherever it hangs).
+///
+/// # Safety
+///
+/// Nothing else may be reading or writing the `GlobalTransform` of any of `nodes`, nor writing a
+/// `Transform`, `Children` or body, until it returns.
+unsafe fn place_nodes(
+    world: &gizmo_core::world::World,
+    nodes: &[(crate::math::Mat4, Entity)],
+) -> Vec<(crate::math::Mat4, Entity)> {
+    use gizmo_core::component::Children;
+    use gizmo_physics_core::components::GlobalTransform;
+    use gizmo_physics_core::Transform;
+    // SAFETY: the caller's contract; only the rows of `nodes` are fetched.
+    let mut query = unsafe {
+        world.query_unchecked::<(
+            &Transform,
+            &mut GlobalTransform,
+            Option<&Children>,
+            Option<&Body>,
+        )>()
+    };
+    let mut below = Vec::new();
+    for &(parent_matrix, node) in nodes {
+        let Some((local, mut global, children, body)) = query.get_mut(node) else {
+            continue;
+        };
+        // Same compare-then-write as the root loop. Note the compare is on the
+        // COMPOSED world matrix, not the local one: a child whose own `Transform`
+        // never moves still lands somewhere new when its parent does, and must be
+        // stamped for it (T18). A rigid body is a root wherever it hangs (`is_body`).
+        let matrix = if body.is_some() {
+            local.local_matrix
+        } else {
+            parent_matrix * local.local_matrix
+        };
+        set_global_matrix(&mut global, matrix);
+        for &child in children.map_or(&[][..], |c| &c.0[..]) {
+            if world.is_alive(child) {
+                below.push((matrix, child));
+            }
+        }
+    }
+    below
+}
+
 impl gizmo_core::system::System for TransformPropagateSystem {
     fn access_info(&self) -> gizmo_core::system::AccessInfo {
         let mut info = gizmo_core::system::AccessInfo::new();
@@ -290,39 +343,28 @@ impl gizmo_core::system::System for TransformPropagateSystem {
         }
         drop(roots);
 
-        // The children, breadth first, each read in one look-up: its transforms, its children, and whether it
-        // is a rigid body (`is_body`: a root wherever it hangs).
-        // SAFETY: scheduled system; scheduler guarantees disjoint mutable access. The roots' query is dropped.
-        let mut nodes = unsafe {
-            world.query_unchecked::<(
-                &Transform,
-                &mut GlobalTransform,
-                Option<&Children>,
-                Option<&Body>,
-            )>()
-        };
-        let mut head = 0;
-        while head < queue.len() {
-            let (parent_matrix, current_id) = queue[head];
-            head += 1;
-            let Some((local, mut global, children, body)) = nodes.get_mut(current_id) else {
+        // The children, a level at a time. No entity is in a level twice, nor in two (`visited`), so the
+        // nodes of one are written on as many threads as there are; which of their children come next is
+        // decided here, in the order of the level, whatever the threads did.
+        while !queue.is_empty() {
+            #[cfg(not(target_arch = "wasm32"))]
+            if queue.len() >= 2 * NODES_PER_TASK {
+                use rayon::prelude::*;
+                // SAFETY: exclusive system, the roots' query is dropped, and the parts of a level
+                // share no entity (above), so no two threads reach the same row.
+                let below: Vec<Vec<(crate::math::Mat4, Entity)>> = queue
+                    .par_chunks(NODES_PER_TASK)
+                    .map(|part| unsafe { place_nodes(world, part) })
+                    .collect();
+                queue.clear();
+                let fresh = below.into_iter().flatten();
+                queue.extend(fresh.filter(|(_, child)| visited.insert(child.id())));
                 continue;
-            };
-            // Same compare-then-write as the root loop. Note the compare is on the
-            // COMPOSED world matrix, not the local one: a child whose own `Transform`
-            // never moves still lands somewhere new when its parent does, and must be
-            // stamped for it (T18). A rigid body is a root wherever it hangs (`is_body`).
-            let matrix = if body.is_some() {
-                local.local_matrix
-            } else {
-                parent_matrix * local.local_matrix
-            };
-            set_global_matrix(&mut global, matrix);
-            for &child in children.map_or(&[][..], |c| &c.0[..]) {
-                if world.is_alive(child) && visited.insert(child.id()) {
-                    queue.push((global.matrix, child));
-                }
             }
+            // SAFETY: as above, on this thread alone.
+            let mut below = unsafe { place_nodes(world, &queue) };
+            below.retain(|(_, child)| visited.insert(child.id()));
+            queue = below;
         }
 
         if let Some(mut state) = world.get_resource_mut::<PropagationState>() {
@@ -608,6 +650,83 @@ fn refresh_attached_world_matrices(world: &gizmo_core::world::World) {
 
 #[cfg(test)]
 mod tests {
+    /// Levels wide enough to be shared out among threads leave every node where its chain of parents
+    /// puts it, and mark exactly those that moved — bodies are roots there too, and a `Children` list
+    /// that loops back ends.
+    #[test]
+    fn a_wide_hierarchy_is_placed_as_its_chains_say() {
+        use gizmo_core::component::Children;
+        use gizmo_core::hierarchy::HierarchyExt;
+        use gizmo_core::query::Changed;
+        use gizmo_physics_core::components::GlobalTransform;
+        use gizmo_physics_core::Transform;
+        let mut world = gizmo_core::world::World::new();
+        let at = |i: usize| {
+            let i = i as f32;
+            (
+                Transform::new(crate::math::Vec3::new(i * 0.01, 1.0, -i * 0.02))
+                    .with_rotation(crate::math::Quat::from_rotation_y(i * 0.1)),
+                GlobalTransform::default(),
+            )
+        };
+        let mut nodes = Vec::new();
+        let mut roots = Vec::new();
+        for r in 0..200 {
+            let root = world.spawn_bundle(at(r));
+            roots.push(root);
+            nodes.push(root);
+            for c in 0..6 {
+                let child = world.spawn_bundle(at(r + c * 7));
+                world.add_child(root, child);
+                nodes.push(child);
+                for g in 0..3 {
+                    let grandchild = world.spawn_bundle(at(r * 3 + g));
+                    world.add_child(child, grandchild);
+                    nodes.push(grandchild);
+                    #[cfg(feature = "physics")]
+                    if g == 2 && c == 0 {
+                        world.add_component(grandchild, crate::physics::RigidBody::default());
+                    }
+                }
+            }
+        }
+        // One tree loops: a grandchild names its root as its child.
+        let child = world.get::<Children>(roots[7]).unwrap().0[1];
+        let leaf = world.get::<Children>(child).unwrap().0[0];
+        world.add_component(leaf, Children(vec![roots[7], child]));
+        let place = |world: &mut gizmo_core::world::World| {
+            use gizmo_core::system::System;
+            TransformSyncSystem.run(world, 0.0);
+            propagate_transforms(world);
+        };
+        let check = |world: &gizmo_core::world::World| {
+            for &node in &nodes {
+                let (is, says) = (
+                    world.get::<GlobalTransform>(node).unwrap().matrix,
+                    world_matrix(world, node).unwrap(),
+                );
+                assert!(is.abs_diff_eq(says, 1e-4), "{node:?}: {is} against {says}");
+            }
+        };
+        place(&mut world);
+        check(&world);
+        // Half the trees move: their nodes are news, and no others.
+        world.increment_tick();
+        let since = world.tick.wrapping_sub(1);
+        for &root in roots.iter().step_by(2) {
+            let mut transforms = world.query_mut::<&mut Transform>();
+            transforms.get_mut(root).unwrap().position.x += 3.0;
+        }
+        place(&mut world);
+        check(&world);
+        let news = world
+            .query_since::<Entity, Changed<GlobalTransform>>(since)
+            .iter()
+            .count();
+        let bodies = if cfg!(feature = "physics") { 1 } else { 0 };
+        assert_eq!(news, 100 * (25 - bodies));
+    }
+
     use super::*;
     use gizmo_core::component::Children;
     use gizmo_core::system::System;

@@ -105,7 +105,8 @@ struct ComponentStep<T: Component> {
     /// The original's tick at the last run: a value written after it is newer. 0 copies everything.
     last: u32,
     removed: Log,
-    _marker: std::marker::PhantomData<fn() -> T>,
+    /// What the copy is given of a value: its clone, unless the reader needs less.
+    copy: fn(&T) -> T,
 }
 
 impl<T: Component> Step for ComponentStep<T> {
@@ -134,12 +135,22 @@ impl<T: Component> Step for ComponentStep<T> {
                 render.remove_component::<T>(entity);
             }
         }
-        let changed: Vec<(Entity, T)> =
-            Query::<(Entity, &T), Changed<T>>::new_since(main, self.last)
-                .iter()
-                .map(|(entity, value)| (entity, value.clone()))
-                .collect();
-        for (entity, value) in changed {
+        // What the copy already has is written over where it stands, in one look-up; adding it again
+        // asks for the component's info and hooks each time, for every moving node of every frame.
+        // Where a hook on the copy hears the write, it is added as before.
+        let mut added: Vec<(Entity, T)> = Vec::new();
+        {
+            let heard = render.hears_overwrites::<T>();
+            let changed = Query::<(Entity, &T), Changed<T>>::new_since(main, self.last);
+            let mut held = render.query_mut::<&mut T>();
+            for (entity, value) in changed.iter() {
+                match held.get_mut(entity).filter(|_| !heard) {
+                    Some(mut slot) => *slot = (self.copy)(value),
+                    None => added.push((entity, (self.copy)(value))),
+                }
+            }
+        }
+        for (entity, value) in added {
             render.spawn_at(entity);
             render.add_component(entity, value);
         }
@@ -269,10 +280,18 @@ impl Extractor {
     /// Copies `T` on every entity that has it, as it changes, and takes it off the copy when it is
     /// removed.
     pub fn component<T: Component>(&mut self) -> &mut Self {
+        self.component_as::<T>(T::clone)
+    }
+
+    /// [`component`](Self::component), with `copy` making the value the copy holds instead of a
+    /// clone: for a component that carries more than the reading side reads. A skeleton's poses are
+    /// two vectors of matrices that its draw never looks at, the GPU having them already; cloned for
+    /// every mesh of 240 characters they were half of a frame's preparation.
+    pub fn component_as<T: Component>(&mut self, copy: fn(&T) -> T) -> &mut Self {
         self.steps.push(Box::new(ComponentStep::<T> {
             last: 0,
             removed: Log::default(),
-            _marker: std::marker::PhantomData,
+            copy,
         }));
         self
     }
@@ -366,6 +385,53 @@ impl Extractor {
 
 #[cfg(test)]
 mod tests {
+    /// A value written over reaches the copy as news — newer than the copy's last look — and a hook
+    /// on the copy still hears it.
+    #[test]
+    fn a_value_written_over_is_news_in_the_copy_and_its_hooks_hear_it() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        for hooked in [false, true] {
+            let (mut main, mut render) = (World::new(), World::new());
+            let heard = Arc::new(AtomicUsize::new(0));
+            if hooked {
+                let heard = heard.clone();
+                render.register_on_set::<Pos>(move |_, _| {
+                    heard.fetch_add(1, Ordering::Relaxed);
+                });
+            }
+            let mut extractor = Extractor::new();
+            extractor.component::<Pos>();
+            let [a, b] = [1.0, 2.0].map(|x| main.spawn_bundle((Pos(x),)));
+            extractor.run(&mut main, &mut render);
+            let since = render.tick.wrapping_sub(1);
+            *main.query_mut::<&mut Pos>().get_mut(a).unwrap() = Pos(5.0);
+            extractor.run(&mut main, &mut render);
+            assert_eq!(render.get::<Pos>(a), Some(&Pos(5.0)));
+            assert_eq!(render.get::<Pos>(b), Some(&Pos(2.0)));
+            let news: Vec<Entity> = render
+                .query_since::<Entity, Changed<Pos>>(since)
+                .iter()
+                .collect();
+            assert_eq!(news, vec![a], "hooked: {hooked}");
+            assert_eq!(heard.load(Ordering::Relaxed), if hooked { 3 } else { 0 });
+        }
+    }
+
+    /// `component_as` gives the copy what the reader needs, on the first run and on every write after.
+    #[test]
+    fn a_component_is_copied_as_the_reader_needs_it() {
+        let (mut main, mut render) = (World::new(), World::new());
+        let mut extractor = Extractor::new();
+        extractor.component_as::<Pos>(|p| Pos(p.0.floor()));
+        let e = main.spawn_bundle((Pos(1.5),));
+        extractor.run(&mut main, &mut render);
+        assert_eq!(render.get::<Pos>(e), Some(&Pos(1.0)));
+        *main.query_mut::<&mut Pos>().get_mut(e).unwrap() = Pos(7.9);
+        extractor.run(&mut main, &mut render);
+        assert_eq!(render.get::<Pos>(e), Some(&Pos(7.0)));
+        assert_eq!(main.get::<Pos>(e), Some(&Pos(7.9)));
+    }
+
     use super::*;
 
     #[derive(Clone, Debug, PartialEq)]
