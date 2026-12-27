@@ -235,6 +235,66 @@ pub struct NavGrid {
     surfaces: std::collections::HashMap<GridPos, Surface>,
     /// The world plane the grid lies in — see [`with_plane`](Self::with_plane).
     plane: NavPlane,
+    /// What searches that found nothing learned — see [`Island`].
+    islands: std::sync::RwLock<Vec<Island>>,
+    /// The failed routes the log has not been told of yet.
+    pub(crate) failures: RouteFailures,
+}
+
+/// Every cell that can be reached from one another, as a search that ran out of cells left it: all of
+/// where its start can get to. While the grid stays as it is, a route with one end in it and one out
+/// is known not to exist without searching.
+///
+/// A search that finds nothing is the dearest there is, since it looks everywhere, and it is the one a
+/// chase repeats: 240 agents after a player in a closed room searched the whole hall outside for every
+/// two metres the player walked, 3.5 ms a frame (2026-12-27).
+#[derive(Debug)]
+struct Island {
+    revision: u64,
+    /// [`NavGrid::obstacles`] is public: a cell put in or taken out without
+    /// [`NavGrid::mark_changed`] is caught by the count.
+    obstacles: usize,
+    size: (i32, i32),
+    layer: i32,
+    who: Mover,
+    /// A bit a cell, `x + z·width`.
+    cells: Vec<u64>,
+}
+
+impl Island {
+    fn holds(&self, cell: usize) -> bool {
+        self.cells
+            .get(cell / 64)
+            .is_some_and(|w| w & (1 << (cell % 64)) != 0)
+    }
+}
+
+/// How many [`Island`]s a grid keeps: one a side of a wall, for a few kinds of mover.
+const ISLANDS: usize = 8;
+
+/// Failed routes gathered for the log, which is told at once of the first and then at most every
+/// [`TELL_EVERY`](Self::TELL_EVERY) seconds: a target that moves is a new failure each time it does.
+#[derive(Debug, Default)]
+pub(crate) struct RouteFailures {
+    /// Seconds until the log may be told again.
+    quiet: f32,
+    untold: u32,
+}
+
+impl RouteFailures {
+    pub(crate) const TELL_EVERY: f32 = 10.0;
+
+    /// `dt` seconds passed and `new` routes failed: how many to tell the log of now, if it is time.
+    pub(crate) fn count(&mut self, new: u32, dt: f32) -> Option<u32> {
+        self.quiet = (self.quiet - dt).max(0.0);
+        self.untold += new;
+        // Told with a failure of this frame at hand, for the log to name.
+        if new == 0 || self.quiet > 0.0 {
+            return None;
+        }
+        self.quiet = Self::TELL_EVERY;
+        Some(std::mem::take(&mut self.untold))
+    }
 }
 
 impl NavGrid {
@@ -280,7 +340,59 @@ impl NavGrid {
             gates: std::collections::HashMap::new(),
             surfaces: std::collections::HashMap::new(),
             plane: NavPlane::Xz,
+            islands: std::sync::RwLock::default(),
+            failures: RouteFailures::default(),
         }
+    }
+
+    /// Whether an earlier search showed that `who` cannot get from `start` to `end`, both open cells
+    /// of one layer — see [`Island`].
+    fn known_apart(&self, start: GridPos, end: GridPos, who: Mover) -> bool {
+        let index = |p: GridPos| (p.x + p.z * self.width) as usize;
+        let islands = self.islands.read().unwrap_or_else(|e| e.into_inner());
+        islands.iter().any(|island| {
+            self.stands(island)
+                && island.layer == start.y
+                && island.who == who
+                && island.holds(index(start)) != island.holds(index(end))
+        })
+    }
+
+    /// Whether the grid is still the one `island` was found on.
+    fn stands(&self, island: &Island) -> bool {
+        island.revision == self.revision
+            && island.obstacles == self.obstacles.len()
+            && island.size == (self.width, self.height)
+    }
+
+    /// Keeps where a search of `who`'s from `start` could get to: every cell it closed, having run out.
+    fn keep_island(&self, start: GridPos, who: Mover, closed: impl Fn(usize) -> bool) {
+        let mut islands = self.islands.write().unwrap_or_else(|e| e.into_inner());
+        islands.retain(|island| self.stands(island));
+        // (searches run side by side: another may have found the same)
+        let from = (start.x + start.z * self.width) as usize;
+        if islands
+            .iter()
+            .any(|i| i.layer == start.y && i.who == who && i.holds(from))
+        {
+            return;
+        }
+        let count = self.width as usize * self.height as usize;
+        let mut cells = vec![0u64; count.div_ceil(64)];
+        for i in (0..count).filter(|&i| closed(i)) {
+            cells[i / 64] |= 1 << (i % 64);
+        }
+        if islands.len() >= ISLANDS {
+            islands.remove(0);
+        }
+        islands.push(Island {
+            revision: self.revision,
+            obstacles: self.obstacles.len(),
+            size: (self.width, self.height),
+            layer: start.y,
+            who,
+            cells,
+        });
     }
 
     /// The same grid lying in `plane` — see [`NavPlane`]. Set it before anything is put on the
@@ -1186,6 +1298,9 @@ impl NavGrid {
             // `neighbors` never changes the layer: a destination on another one is unreachable.
             return None;
         }
+        if self.known_apart(start, end, who) {
+            return None;
+        }
 
         // The search state lives in dense per-cell arrays (one layer: `x + z·width`), reused
         // across queries and invalidated by a stamp rather than cleared — it was three HashMaps
@@ -1205,6 +1320,7 @@ impl NavGrid {
 
             let max_iterations = 25_000usize;
             let mut iterations = 0usize;
+            let mut ran_out = true;
             while let Some(current_node) = open_set.pop() {
                 iterations += 1;
                 if iterations > max_iterations {
@@ -1215,6 +1331,7 @@ impl NavGrid {
                         end = ?end,
                         "[AI] Pathfinding iterasyon limiti aşıldı — ulaşılamaz/çok uzak rota, yol yok"
                     );
+                    ran_out = false;
                     break;
                 }
                 let current = current_node.pos;
@@ -1289,6 +1406,9 @@ impl NavGrid {
                 end = ?end,
                 "[AI] Pathfinding yol bulamadı (açık liste tükendi)"
             );
+            if ran_out {
+                self.keep_island(start, who, |i| scratch.closed[i] == stamp);
+            }
             None
         })
     }
@@ -1585,6 +1705,71 @@ impl NavGrid {
 
 #[cfg(test)]
 mod tests {
+    /// **What failed searches leave behind never changes an answer**: on cluttered grids cut into
+    /// pockets, for walkers with and without a gate's key, a grid asked many times over says what a
+    /// fresh one says each time — while walls open and close, through the methods and by hand.
+    #[test]
+    fn a_grid_that_remembers_answers_as_a_fresh_one() {
+        let mut random = 12345u64;
+        let mut next = |n: u64| {
+            random = random
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (random >> 33) % n
+        };
+        let at = |x: u64, z: u64| Vec3::new(x as f32 + 0.5, 0.0, z as f32 + 0.5);
+        let (mut none, mut remembered) = (0, 0);
+        for _ in 0..6 {
+            let mut grid = NavGrid::new(1.0, 24, 24);
+            for _ in 0..230 {
+                grid.add_obstacle_world(at(next(24), next(24)));
+            }
+            for _ in 0..25 {
+                grid.set_gate_world(at(next(24), next(24)), Some(7));
+            }
+            for step in 0..400 {
+                if step % 40 == 39 {
+                    let (x, z) = (next(24), next(24));
+                    match next(3) {
+                        0 => grid.add_obstacle_world(at(x, z)),
+                        1 => grid.remove_obstacle_world(at(x, z)),
+                        _ => {
+                            let cell = grid.world_to_grid(at(x, z));
+                            grid.obstacles.remove(&cell);
+                        }
+                    }
+                }
+                let who = Mover::land([None, Some(7)][next(2) as usize]);
+                let (from, to) = (at(next(24), next(24)), at(next(24), next(24)));
+                let mut fresh = NavGrid::new(1.0, 24, 24);
+                fresh.obstacles = grid.obstacles.clone();
+                fresh.gates = grid.gates.clone();
+                let (start, end) = (grid.world_to_grid(from), grid.world_to_grid(to));
+                if grid.walkable_as(start, who) && grid.walkable_as(end, who) {
+                    remembered += usize::from(grid.known_apart(start, end, who));
+                }
+                let says = grid.find_path_as(from, to, who);
+                assert_eq!(says, fresh.find_path_as(from, to, who), "{from} to {to}");
+                none += usize::from(says.is_none());
+            }
+        }
+        assert!(
+            none > 200 && remembered > 100,
+            "{none} without a route, {remembered} known"
+        );
+    }
+
+    /// The log hears of the first failure at once, then of the rest together.
+    #[test]
+    fn failures_are_told_together() {
+        let mut failures = RouteFailures::default();
+        assert_eq!(failures.count(0, 0.1), None);
+        assert_eq!(failures.count(3, 0.1), Some(3), "the first at once");
+        let told: Vec<u32> = (0..250).filter_map(|_| failures.count(2, 0.1)).collect();
+        assert_eq!(told.len(), 2, "25 seconds: {told:?}");
+        assert!(told.iter().all(|&n| (198..=202).contains(&n)), "{told:?}");
+    }
+
     use super::*;
 
     /// An agent a wall was put down on still finds its way: the search starts from the nearest

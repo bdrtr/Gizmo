@@ -50,6 +50,10 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A route that does not exist is searched for once**: a search that runs out of cells leaves its `NavGrid` where
+  its start can get to, and until the grid changes a route out of there is refused without looking. 240 agents
+  after a target walking about a closed room: 3.5 ms a frame, now 0.4. And the log is told of failed routes at
+  most every ten seconds, with how many, and one agent's place and target.
 - **The render world's copy takes what the draw reads**: `Extractor::component_as` copies a component through a
   function, and a `Skeleton` goes as `Skeleton::drawn`, its poses empty — a custom pass that read them from the
   copy reads the game's instead. A value the copy already has is written in place. With a hierarchy's levels

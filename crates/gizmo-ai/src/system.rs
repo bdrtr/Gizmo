@@ -210,7 +210,9 @@ pub fn ai_navigation_system(world: &World, dt: f32) {
     };
     // A wall placed or removed since the last frame: every route may be wrong now.
     let grid_changed = grid.take_change();
-    let grid = &*grid;
+    let mut failures = std::mem::take(&mut grid.failures);
+    let grid_guard = grid;
+    let grid = &*grid_guard;
     // The agents are still steered in XZ (see `NavPlane`): on another plane they would walk off
     // their grid, so say so once rather than let them.
     if grid.plane() != crate::pathfinding::NavPlane::Xz {
@@ -383,6 +385,7 @@ pub fn ai_navigation_system(world: &World, dt: f32) {
         path_found,
         path_failed,
         newly_failed,
+        example,
         stuck: stuck_count,
         reached: reached_count,
     } = tally;
@@ -403,16 +406,22 @@ pub fn ai_navigation_system(world: &World, dt: f32) {
     // hatalı hedef, bozuk NavGrid) — çıkışta toplu warn! ile yüzeye çıkar. Only the NEW ones: an
     // agent searching again, on its schedule, for a target it already could not reach was warned
     // about on every retry — `karinca --test` logged this 900 times for one ant. The retries are in
-    // the debug summary above.
-    if newly_failed > 0 {
+    // the debug summary above. And a target that moves is a new one every two metres, so what is new
+    // is gathered, and told at most every ten seconds: a crowd after a player it could not get to wrote
+    // a line on nearly every frame (`RouteFailures`).
+    if let Some(failed) = failures.count(newly_failed, dt) {
+        let (entity, from, target) = example.unwrap_or((0, Vec3::ZERO, Vec3::ZERO));
         tracing::warn!(
-            newly_failed,
-            path_failed,
-            recalc_count,
+            failed,
             agent_count,
-            "[AI] Bazı ajanlar için yol hesaplanamadı bu frame'de"
+            entity,
+            ?from,
+            ?target,
+            "[AI] Ajanlar hedeflerine yol bulamadı (son uyarıdan beri `failed` kez; örneği `entity`)"
         );
     }
+    let mut grid = grid_guard;
+    grid.failures = failures;
 }
 
 /// An agent's reach: how far it looks for neighbours, to separate from or to avoid (what it could
@@ -434,6 +443,8 @@ struct NavTally {
     path_failed: u32,
     /// Failures that are not an agent retrying a target it already could not reach.
     newly_failed: u32,
+    /// One of those: the agent, where it was and where it was to go.
+    example: Option<(u32, Vec3, Vec3)>,
     stuck: u32,
     reached: u32,
 }
@@ -831,6 +842,7 @@ struct RouteRequest {
 fn take_route(
     agent: &mut NavAgent,
     agent_id: Entity,
+    from: Vec3,
     route: Option<Option<Vec<Vec3>>>,
     tally: &mut NavTally,
 ) {
@@ -852,6 +864,8 @@ fn take_route(
             tally.path_failed += 1;
             if !repeat {
                 tally.newly_failed += 1;
+                let target = agent.recalc.last_target_pos.unwrap_or(from);
+                tally.example.get_or_insert((agent_id.id(), from, target));
             }
             tracing::trace!(
                 entity = %agent_id,
@@ -909,7 +923,7 @@ fn steer(
     let mut target_pos = agent.target.unwrap();
     target_pos.y = t.position.y;
 
-    take_route(agent, agent_id, route, tally);
+    take_route(agent, agent_id, t.position, route, tally);
 
     // Neighbours, for separation and for avoidance: the buckets a radius around the agent
     // overlaps, visited in agent order (sorted), so the forces sum in the same order a full scan
@@ -2140,6 +2154,52 @@ mod frame_tests {
         ai_navigation_system(&world, dt);
         let a = world.query::<&NavAgent>().get(e).cloned().unwrap();
         assert!(!a.route_failed() && a.path_len() > 0);
+    }
+
+    /// **A crowd after someone it cannot get to costs next to nothing.** 240 in a hall, their prey walking
+    /// about a room shut off from it: every step of it is a new target, and a new search each, which
+    /// flooded the hall to find no way out.
+    #[test]
+    #[ignore = "a measurement"]
+    fn a_crowd_after_an_unreachable_target() {
+        let mut world = World::new();
+        let mut grid = NavGrid::new(0.5, 72, 40);
+        for z in 0..40 {
+            grid.add_obstacle_world(Vec3::new(26.25, 0.0, z as f32 * 0.5 + 0.25));
+        }
+        grid.needs_rebuild = false;
+        world.insert_resource(grid);
+        let crowd: Vec<_> = (0..240)
+            .map(|i| {
+                let at = Vec3::new(1.0 + (i % 24) as f32, 0.0, 1.0 + (i / 24) as f32 * 1.8);
+                let e = world.spawn();
+                world.add_component(e, Transform::new(at));
+                world.add_component(e, Velocity::default());
+                world.add_component(e, NavAgent::new(3.0, 8.0, 0.3));
+                e
+            })
+            .collect();
+        let mut times = Vec::new();
+        for frame in 0..300 {
+            let turn = frame as f32 / 60.0;
+            for (i, &e) in crowd.iter().enumerate() {
+                // (each a place of its own round the prey, as a game spreads them)
+                let round = i as f32 * 0.7;
+                let prey = Vec3::new(31.0 + 2.0 * turn.cos(), 0.0, 10.0 + 6.0 * turn.sin());
+                let mut agents = world.query_mut::<&mut NavAgent>();
+                agents.get_mut(e).unwrap().target =
+                    Some(prey + Vec3::new(round.cos(), 0.0, round.sin()));
+            }
+            let began = std::time::Instant::now();
+            ai_navigation_system(&world, 1.0 / 60.0);
+            times.push(began.elapsed().as_secs_f64() * 1000.0);
+        }
+        times.sort_by(f64::total_cmp);
+        println!(
+            "mean {:.2} ms, worst {:.2} ms",
+            times.iter().sum::<f64>() / times.len() as f64,
+            times[times.len() - 1]
+        );
     }
 
     /// The searches run in parallel and give every agent the route a search of its own gives,
