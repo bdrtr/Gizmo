@@ -50,6 +50,8 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Thin foam costs less.** Where a breaking crest's, a surf's or a wake's foam is so thin that its streaks alone
+  leave none of it, its lace is not worked out: 0.19 ms of a 1080p sea on an RTX 3050 Laptop, the same picture.
 - **Water takes the sun's shadow on the forward-only path** (a phone's, a browser's), one tap of its one cascade: a
   ship's hull and an island shade the sea there as they do on the desktop. Its water was the one lit surface built
   without `SUN_SHADOWS`.

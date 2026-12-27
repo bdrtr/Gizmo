@@ -501,10 +501,16 @@ fn foam_cover(cover: f32, lace: f32, streaks: f32) -> f32 {
     return clamp((body - (1.0 - cover * 1.45)) / 0.75, 0.0, 1.0) * step(0.001, cover);
 }
 
-// What thinning foam breaks into at the sea's point `rest`: its lace (x) — two sizes of it, most of a
-// metre and a hand's breadth, pulled about by a slow noise so that it is no honeycomb; past where a
-// pixel of `footprint` metres resolves them, their mean — and the streaks it is drawn out in (y).
-fn lace_and_streaks(rest: vec2<f32>, time: f32, footprint: f32) -> vec2<f32> {
+// `foam_cover` of what thinning foam breaks into at the sea's point `rest`: its lace — two sizes of it,
+// most of a metre and a hand's breadth, pulled about by a slow noise so that it is no honeycomb; past
+// where a pixel of `footprint` metres resolves them, their mean — and the streaks it is drawn out in.
+fn torn_foam(cover: f32, rest: vec2<f32>, time: f32, footprint: f32) -> f32 {
+    let streaks = foam_noise(rest * 2.3, time * 1.7) * 0.6 + foam_noise(rest * 0.7, time) * 0.4;
+    // Where the streaks leave none of it even on a thread, the lace is not worked out: it is the
+    // dearest thing here, and most of a crest's foam is so thin.
+    if (foam_cover(cover, 1.0, streaks) <= 0.0) {
+        return 0.0;
+    }
     let resolved = clamp(1.0 - footprint * 0.35, 0.0, 1.0);
     var lace = 0.45;
     if (resolved > 0.0) {
@@ -512,8 +518,7 @@ fn lace_and_streaks(rest: vec2<f32>, time: f32, footprint: f32) -> vec2<f32> {
         let threads = max(foam_lace(rest * 1.3 + pull * 1.6, time * 0.7), foam_lace(rest * 3.9 + pull * 2.3 + 7.3, time) * 0.7);
         lace = mix(0.45, threads, resolved);
     }
-    let streaks = foam_noise(rest * 2.3, time * 1.7) * 0.6 + foam_noise(rest * 0.7, time) * 0.4;
-    return vec2<f32>(lace, streaks);
+    return foam_cover(cover, lace, streaks);
 }
 
 // How far past the surface point `world_position` the opaque world is along the eye's line through
@@ -985,8 +990,7 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
     }
     // The crests that broke (`Water::whitecaps`): whole on the crest, lace and threads behind it.
     if (surface.broken > 0.0) {
-        let breaks = lace_and_streaks(in.rest, time, footprint);
-        foam = max(foam, foam_cover(surface.broken, breaks.x, breaks.y));
+        foam = max(foam, torn_foam(surface.broken, in.rest, time, footprint));
     }
     foam = max(foam, contact * contact * clamp(breakup * 2.2 - 0.3, 0.0, 1.0));
     foam = max(foam, bow_foam * clamp(breakup * 2.4 - 0.25, 0.0, 1.0));
@@ -1002,8 +1006,7 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
         let stretch = clamp(0.5 + 1.0 * value_noise(in.rest * 0.05 + 11.0), 0.0, 1.0);
         let whole = clamp(shoal * (0.5 + 0.5 * wash) * stretch + 0.45 * edge * shelving, 0.0, 1.0)
             * (0.45 + 0.55 * quiet);
-        let breaks = lace_and_streaks(in.rest, time, footprint);
-        foam = max(foam, foam_cover(whole, breaks.x, breaks.y));
+        foam = max(foam, torn_foam(whole, in.rest, time, footprint));
     }
     // The wake a game laid: whole where it is fresh, thinning into lace and then threads. Two sizes of
     // lace, most of a metre and a hand's breadth; past where a pixel resolves them, their mean. Worked
@@ -1016,8 +1019,7 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
         lit = mix(lit, milky, 0.55 * wake.y * wake.y);
     }
     if (wake.x > 0.0) {
-        let breaks = lace_and_streaks(in.rest, time, footprint);
-        foam = max(foam, foam_cover(wake.x, breaks.x, breaks.y));
+        foam = max(foam, torn_foam(wake.x, in.rest, time, footprint));
     }
     // Foam is a heap of bubbles, not paint: lit by the sky and, where its face is turned to it, by the
     // sun; uneven, brighter where the bubbles are piled; and thin foam lets the water show through.
