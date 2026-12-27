@@ -6,7 +6,7 @@ use crate::core::World;
 use crate::math::{Quat, Vec3, Vec4};
 use crate::physics::components::{GlobalTransform, Transform};
 use crate::renderer::asset::AssetManager;
-use crate::renderer::components::{Material, Mesh, MeshRenderer};
+use crate::renderer::components::{Material, Mesh, MeshRenderer, ShadowCasting};
 use crate::renderer::frame_uniforms::Wind;
 use crate::renderer::gpu_types::Vertex;
 use crate::renderer::Renderer;
@@ -133,4 +133,63 @@ fn the_same_shadow_by_fewer_vertices() {
         let (_, pixels) = compare(&by_them, &torn);
         assert_eq!(pixels > 100, is == Is::Plain, "{is:?}: {pixels} pixels");
     }
+}
+
+/// An unlit object casts nothing, and one that is there for its shadow alone casts what a lit one there
+/// would, on screen and off it.
+#[test]
+fn an_unlit_object_kept_for_its_shadow_casts_it() {
+    let _gpu = crate::test_gpu::gpu_lock();
+    let Some(mut renderer) = renderer() else {
+        return;
+    };
+    let mut drawn = |at: Vec3, unlit: bool, shadows: ShadowCasting| {
+        let mut world = World::new();
+        let white = renderer.create_white_texture();
+        let lit = |texture| Material::new(texture).with_pbr(Vec4::ONE, 0.6, 0.0);
+        let cube = AssetManager::create_cube(&renderer.device);
+        world.spawn_bundle((
+            Transform::new(Vec3::new(0.0, -1.2, -5.0)).with_scale(Vec3::new(8.0, 0.1, 8.0)),
+            GlobalTransform::default(),
+            cube.clone(),
+            lit(white.clone()),
+            MeshRenderer::new(),
+        ));
+        world.spawn_bundle((
+            Transform::new(at).with_scale(Vec3::splat(0.5)),
+            GlobalTransform::default(),
+            cube,
+            match unlit {
+                true => Material::new(white.clone()).with_unlit(Vec4::ONE),
+                false => lit(white.clone()),
+            },
+            MeshRenderer::new().with_shadows(shadows),
+        ));
+        world.spawn_bundle(DirectionalLightBundle {
+            rotation: Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2),
+            ..Default::default()
+        });
+        world.spawn_bundle(CameraBundle {
+            position: Vec3::ZERO,
+            yaw: -std::f32::consts::FRAC_PI_2,
+            primary: true,
+            ..Default::default()
+        });
+        picture(&mut renderer, &mut world)
+    };
+    for at in [Vec3::new(0.0, 0.0, -4.0), Vec3::new(0.0, 6.0, -4.0)] {
+        let by_lit = drawn(at, false, ShadowCasting::Only);
+        let by_unlit = drawn(at, true, ShadowCasting::Only);
+        assert_eq!(compare(&by_lit, &by_unlit), (0, 0), "at {at}");
+        let none = drawn(at, true, ShadowCasting::Off);
+        let (_, shadow) = compare(&by_unlit, &none);
+        // (Off drawn is on screen at the first of the two: there it is the cube that differs.)
+        assert!(shadow > 50, "at {at}: {shadow} pixels");
+    }
+    let above = Vec3::new(0.0, 6.0, -4.0);
+    let (on, off) = (
+        drawn(above, true, ShadowCasting::On),
+        drawn(above, true, ShadowCasting::Off),
+    );
+    assert_eq!(compare(&on, &off), (0, 0), "an unlit one drawn casts none");
 }

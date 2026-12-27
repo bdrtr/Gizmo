@@ -50,6 +50,9 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **An unlit object with `ShadowCasting::Only` casts its shadow.** An unlit material casts none, and that came before
+  what the object asked for: one there for its shadow alone was neither drawn nor cast. It now casts what a lit one
+  in its place would. One that is drawn casts none, as before.
 - **A glTF file's meshes are uploaded once and share their buffers.** Every node had buffers of its own, also where
   many nodes name one mesh: a level of 664 nodes over 60 meshes was 664 uploads and as many binds and draws in a
   pass that saw it all. A mesh is now uploaded once, whichever nodes draw it (each keeps its own `Mesh::source`),

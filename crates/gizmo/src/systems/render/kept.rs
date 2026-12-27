@@ -23,7 +23,7 @@
 
 use super::batching::MeshRange;
 use crate::math::{Mat4, Vec3};
-use crate::renderer::components::{Material, MaterialType, Mesh, MeshRenderer};
+use crate::renderer::components::{Material, MaterialType, Mesh, MeshRenderer, ShadowCasting};
 use gizmo_core::Entity;
 use gizmo_physics_core::components::GlobalTransform;
 
@@ -73,7 +73,14 @@ pub(super) fn prepare(
     reflection: Option<&crate::renderer::components::PlanarReflection>,
     cam_pos: Vec3,
 ) -> Prepared {
-    let routing = crate::renderer::routing::route(mat.material_type);
+    // An unlit object casts nothing by its material's say. One that is there for its shadow alone
+    // (`ShadowCasting::Only`) is never drawn, so what its material would look like is no matter: it
+    // goes with the lit ones, which cast.
+    let material_type = match (mat.material_type, mesh_renderer.shadows) {
+        (MaterialType::Unlit, ShadowCasting::Only) => MaterialType::Pbr,
+        (of, _) => of,
+    };
+    let routing = crate::renderer::routing::route(material_type);
     let center_mat = Mat4::from_translation(mesh.center_offset);
     let model = trans.matrix * center_mat;
 
@@ -154,7 +161,7 @@ pub(super) fn prepare(
         radius,
         lod_bias: mesh_renderer.lod_bias,
         has_lod1,
-        material_type: mat.material_type,
+        material_type,
         material_transparent: mat.is_transparent,
         alpha: mat.albedo.w,
         casts: mesh_renderer.shadows.casts(),
