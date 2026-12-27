@@ -486,7 +486,7 @@ pub(super) fn build_core_pipelines(
         water_mirror,
         mirror,
         grid,
-    } = scene_pipelines(device, &layouts.plain, &layouts.water);
+    } = scene_pipelines(device, &layouts.plain, &layouts.water, &scene);
     CorePipelines {
         render,
         render_double_sided,
@@ -1158,15 +1158,25 @@ fn scene_pipelines(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
     water_layout: &wgpu::PipelineLayout,
+    scene: &SceneDefs,
 ) -> ScenePipelines {
     const WATER_WGSL: &str = include_str!("../shaders/water.wgsl");
-    let water = path_shader(device, "water.wgsl", WATER_WGSL, "Water Shader", &[]);
+    // (the sun's shadow falls on water too, while the scene has one)
+    let water = path_shader(
+        device,
+        "water.wgsl",
+        WATER_WGSL,
+        "Water Shader",
+        &scene.lights,
+    );
+    let planar = ("PLANAR", naga_oil::compose::ShaderDefValue::Bool(true));
+    let mirrored: Vec<_> = scene.lights.iter().copied().chain([planar]).collect();
     let water_mirror = path_shader(
         device,
         "water.wgsl",
         WATER_WGSL,
         "Water Mirror Shader",
-        &[("PLANAR", naga_oil::compose::ShaderDefValue::Bool(true))],
+        &mirrored,
     );
     let mirror = path_shader(
         device,

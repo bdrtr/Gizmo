@@ -1557,6 +1557,14 @@ impl GpuFrames {
             timeout: None,
         });
         let done = std::time::Instant::now();
+        // The forward-only path builds what a frame first asks for (the sun's shadow, the rain) off the
+        // frame, which a window draws on without. Here the next frame has it: a picture of a few frames
+        // showed a scene with no shadows.
+        #[cfg(gizmo_forward_only)]
+        while self.renderer.scene.forward_pipelines_building() {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            gizmo_renderer::pipeline::poll_forward_pipelines(&mut self.renderer);
+        }
         if let Some(request) = &self.screenshot {
             if let Some(path) = request.path_for(self.frames) {
                 match gizmo_renderer::capture::texture_to_png(

@@ -8,7 +8,9 @@
 #import gizmo::common::{clouds_over, cloud_shadow}
 #endif
 #ifdef SUN_SHADOWS
-#ifndef SUN_SHADOW_PER_VERTEX
+#ifdef SUN_SHADOW_PER_VERTEX
+#import gizmo::common::{sun_shadow_coord, sun_shadow_tap, shadow_distance_fade}
+#else
 #import gizmo::common::{sun_shadow_visibility, receiver_axes, shadow_distance_fade}
 #endif
 #endif
@@ -93,12 +95,10 @@ var s_chop: sampler;
 
 // The sun's cascades (the desktop's shadow group, which the water's layout has always held).
 #ifdef SUN_SHADOWS
-#ifndef SUN_SHADOW_PER_VERTEX
 @group(#{SUN_SHADOW_GROUP}) @binding(#{SUN_SHADOW_TEXTURE_BINDING})
 var t_shadow: texture_depth_2d_array;
 @group(#{SUN_SHADOW_GROUP}) @binding(#{SUN_SHADOW_SAMPLER_BINDING})
 var s_shadow: sampler_comparison;
-#endif
 #endif
 
 @group(1) @binding(0)
@@ -796,9 +796,17 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
     // What stands between the sun and this point of the water — a hull, a cliff — shades it.
     var lit_by_sun = 1.0;
 #ifdef SUN_SHADOWS
-#ifndef SUN_SHADOW_PER_VERTEX
     let view_depth = dot(in.world_position - scene.camera_pos.xyz, scene.camera_forward.xyz);
     let shadow_fade = shadow_distance_fade(view_depth, scene.cascade_splits.w);
+#ifdef SUN_SHADOW_PER_VERTEX
+    // The forward-only path's one cascade, one tap. The coordinate is worked out here and not at the
+    // vertices as the lit shader's is: the sea's cells far off are wider than the shadows on them.
+    if (has_sun > 0.5 && shadow_fade > 0.0) {
+        let coord = sun_shadow_coord(scene.light_view_proj[0], in.world_position);
+        let up = vec3<f32>(0.0, 1.0, 0.0);
+        lit_by_sun = mix(1.0, sun_shadow_tap(t_shadow, s_shadow, coord, up, L, scene.shadow_bias.x), shadow_fade);
+    }
+#else
     if (has_sun > 0.5 && shadow_fade > 0.0) {
         var cascade = 3u;
         if (view_depth < scene.cascade_splits.z) { cascade = 2u; }

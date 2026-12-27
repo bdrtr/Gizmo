@@ -160,7 +160,6 @@ fn red([r, g, b]: [u8; 3]) -> bool {
 }
 
 /// The wall in the sheet's shadow: grey, and dim (the lit wall is several times as bright).
-#[cfg(not(gizmo_forward_only))]
 fn shaded([r, g, b]: [u8; 3]) -> bool {
     r.abs_diff(g) < 12 && g.abs_diff(b) < 12 && (8..70).contains(&g)
 }
@@ -169,9 +168,7 @@ fn shaded([r, g, b]: [u8; 3]) -> bool {
 const TOP: f32 = 0.34;
 const BOTTOM: f32 = 0.64;
 /// The same of its shadow, which the sun, a little up, throws a little lower on the wall.
-#[cfg(not(gizmo_forward_only))]
 const SHADOW_TOP: f32 = 0.43;
-#[cfg(not(gizmo_forward_only))]
 const SHADOW_BOTTOM: f32 = 0.63;
 
 /// A sheet that sways is carried by the wind, down the wind and across itself, as far as its
@@ -227,11 +224,6 @@ fn a_hung_sheet_sways_in_the_wind_and_its_pinned_edge_stays() {
 }
 
 /// The shadow of a sheet that sways is the shadow of where the wind has carried it.
-///
-/// On the desktop's path. The forward-only path draws this scene with no sun shadow on the wall at
-/// all, in still air as in wind (2026-12-24: not looked into, and nothing of the wind's), so there
-/// is no shadow there to measure; its shadow pass is the same shader.
-#[cfg(not(gizmo_forward_only))]
 #[test]
 #[ignore = "requires a GPU adapter"]
 fn a_swaying_sheet_s_shadow_sways_with_it() {
@@ -254,8 +246,10 @@ fn a_swaying_sheet_s_shadow_sways_with_it() {
         .map(|f| shadow(f, SHADOW_BOTTOM) - bottom)
         .collect();
     let pinned: Vec<i32> = blown.iter().map(|f| shadow(f, SHADOW_TOP) - top).collect();
+    // (The forward-only path's one cascade over the whole distance has coarser texels.)
+    let still_within = if cfg!(gizmo_forward_only) { 3 } else { 2 };
     assert!(
-        carried.iter().any(|d| *d >= 3) && pinned.iter().all(|d| d.abs() <= 2),
+        carried.iter().any(|d| *d >= 3) && pinned.iter().all(|d| d.abs() <= still_within),
         "the shadow's free edge is carried {carried:?} pixels, its pinned edge {pinned:?}"
     );
 }

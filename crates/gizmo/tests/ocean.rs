@@ -115,7 +115,7 @@ fn crossing_sea() -> Sea {
 }
 
 /// Seen from straight above: red markers whose undersides are 3 cm over where `placed_by` says
-/// the surface is, green ones whose tops are 3 cm under it, on water drawn from `drawn`. Returns
+/// the surface is at its highest under them, green ones whose tops are 3 cm under its lowest, on water drawn from `drawn`. Returns
 /// how many pixels of each show.
 fn markers_over(drawn: Sea, placed_by: Sea) -> Option<(usize, usize)> {
     let frame = draw(move |scene| {
@@ -125,11 +125,24 @@ fn markers_over(drawn: Sea, placed_by: Sea) -> Option<(usize, usize)> {
         for i in 0..8 {
             for j in 0..8 {
                 let (x, z) = (i as f32 * 2.4 - 8.4, j as f32 * 2.4 - 8.4);
-                let h = placed_by.height(x, z, 0.0);
+                // Under all of a marker, not its middle alone: a wave's side is steep enough for the
+                // corner of one three centimetres under it to stand out of it.
+                let under_it = [-0.15, 0.0, 0.15]
+                    .map(|dx| [-0.15, 0.0, 0.15].map(|dz| placed_by.height(x + dx, z + dz, 0.0)));
+                let highest = under_it
+                    .as_flattened()
+                    .iter()
+                    .copied()
+                    .fold(f32::MIN, f32::max);
+                let lowest = under_it
+                    .as_flattened()
+                    .iter()
+                    .copied()
+                    .fold(f32::MAX, f32::min);
                 let (centre, colour) = if (i + j) % 2 == 0 {
-                    (h + 0.03 + 0.15, Vec4::new(1.0, 0.0, 0.0, 1.0))
+                    (highest + 0.03 + 0.15, Vec4::new(1.0, 0.0, 0.0, 1.0))
                 } else {
-                    (h - 0.03 - 0.15, Vec4::new(0.0, 1.0, 0.0, 1.0))
+                    (lowest - 0.03 - 0.15, Vec4::new(0.0, 1.0, 0.0, 1.0))
                 };
                 marker(world, Vec3::new(x, centre, z), 0.15, colour);
             }

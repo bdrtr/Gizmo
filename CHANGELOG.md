@@ -50,6 +50,12 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Water takes the sun's shadow on the forward-only path** (a phone's, a browser's), one tap of its one cascade: a
+  ship's hull and an island shade the sea there as they do on the desktop. Its water was the one lit surface built
+  without `SUN_SHADOWS`.
+- **`GpuFrames` waits for the forward-only path's pipelines.** That path builds what a frame first asks for (the
+  sun's shadow, the rain) on a thread while a window draws on without it; a picture taken without a window after a
+  few frames showed a scene with no shadows.
 - **A shadow pass draws a heavy mesh's instances one by one.** They were culled in fours at the least, so that a
   cascade holding one tree of an island drew four. Of a mesh of 8192 triangles and more a chunk is one instance now:
   `karayel`'s shadow maps 0.91 ms to 0.74 (1920 x 1080, RTX 3050), and the maps are the same.
