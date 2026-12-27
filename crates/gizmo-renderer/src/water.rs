@@ -565,6 +565,7 @@ impl Water {
     /// How much of the sun's haze in the air an eye here still sees: 1 over the water, none from
     /// [`SUNK`] metres under it, where the shafts of [`inside`](Self::inside) are the sun's haze and the
     /// water has taken what the air past it would add.
+    #[cfg(any(test, not(gizmo_forward_only)))]
     pub(crate) fn sun_in_air(&self, eye: Vec3, time: f32) -> f32 {
         if self.inside.is_none() {
             return 1.0;
@@ -643,6 +644,7 @@ impl Water {
 const INSIDE_MARGIN: f32 = 0.8;
 
 /// How far under the surface the air's haze is gone from an eye's picture ([`Water::sun_in_air`]), metres.
+#[cfg(any(test, not(gizmo_forward_only)))]
 const SUNK: f32 = 3.0;
 
 /// How long ago a crest stood where its foam now lies, seconds: what the shader's `CREST_LEFT` is
