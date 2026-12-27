@@ -25,6 +25,24 @@ use std::ops::Range;
 /// to test a pass against, not a hundred thousand.
 pub const SHADOW_CHUNK: usize = 64;
 
+/// The triangles a chunk is worth drawing for: a chunk of a heavier mesh holds fewer instances.
+const CHUNK_TRIANGLES: usize = 8_192;
+
+/// The fewest instances a chunk holds, however heavy their mesh: a box is tested, and a draw made,
+/// per chunk and pass.
+const SMALLEST_CHUNK: usize = 4;
+
+/// How many instances of a mesh of `triangles` a chunk holds: [`SHADOW_CHUNK`] of a light one, down
+/// to 4 of a heavy one.
+///
+/// A chunk's box is what a pass tests, so all of a chunk is drawn for one instance of it. Of 12-triangle
+/// crates that is nothing; of characters it was most of the shadow maps. Until 2026-12-27 every chunk
+/// held 64: a hall of 240 people under three shadowed lamps drew nearly all of them into every face.
+#[must_use]
+pub fn chunk_size(triangles: usize) -> usize {
+    (CHUNK_TRIANGLES / triangles.max(1)).clamp(SMALLEST_CHUNK, SHADOW_CHUNK)
+}
+
 /// A run of a batch's instances, contiguous in the instance buffer, and the box around them.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -40,8 +58,15 @@ pub struct ShadowChunk {
 /// codes keep their order — so it is a function of the boxes alone.
 #[must_use]
 pub fn spatial_order(bounds: &[Aabb]) -> Vec<u32> {
+    spatial_order_for(bounds, SHADOW_CHUNK)
+}
+
+/// [`spatial_order`] for chunks of `size` instances ([`chunk_size`]): a list no longer than one keeps
+/// its order.
+#[must_use]
+pub fn spatial_order_for(bounds: &[Aabb], size: usize) -> Vec<u32> {
     let mut order: Vec<u32> = (0..bounds.len() as u32).collect();
-    if bounds.len() <= SHADOW_CHUNK {
+    if bounds.len() <= size {
         return order;
     }
     let all = bounds.iter().fold(Aabb::empty(), |a, b| a.merge(*b));
@@ -71,8 +96,15 @@ fn spread(v: u32) -> u32 {
 /// `bounds` — already in [`spatial_order`], their instances at `first..` in the buffer — cut into
 /// runs of [`SHADOW_CHUNK`], appended to `out`.
 pub fn chunk(bounds: &[Aabb], first: u32, out: &mut Vec<ShadowChunk>) {
-    for (i, run) in bounds.chunks(SHADOW_CHUNK).enumerate() {
-        let start = first + (i * SHADOW_CHUNK) as u32;
+    chunk_by(bounds, SHADOW_CHUNK, first, out);
+}
+
+/// [`chunk`] in runs of `size` ([`chunk_size`]), the size `bounds` were put in order for
+/// ([`spatial_order_for`]).
+pub fn chunk_by(bounds: &[Aabb], size: usize, first: u32, out: &mut Vec<ShadowChunk>) {
+    let size = size.max(1);
+    for (i, run) in bounds.chunks(size).enumerate() {
+        let start = first + (i * size) as u32;
         out.push(ShadowChunk {
             range: start..start + run.len() as u32,
             bounds: run.iter().fold(Aabb::empty(), |a, b| a.merge(*b)),
@@ -155,6 +187,39 @@ mod tests {
             (unsorted[0].bounds.max.x - unsorted[0].bounds.min.x) > 100.0,
             "spawn order: a row"
         );
+    }
+
+    /// A heavy mesh's chunks are small, and a lamp's pass draws few of its instances past the ones it
+    /// meets: a third of what chunks of 64 drew it, at most.
+    #[test]
+    fn a_heavy_mesh_is_cut_finer() {
+        assert_eq!(chunk_size(12), SHADOW_CHUNK, "a crate");
+        assert_eq!(chunk_size(0), SHADOW_CHUNK);
+        assert_eq!(chunk_size(1_000), 8);
+        assert_eq!(chunk_size(100_000), 4);
+        let bounds: Vec<Aabb> = (0..16 * 16)
+            .map(|i| cube_at((i % 16) as f32 * 1.3, (i / 16) as f32 * 1.3))
+            .collect();
+        let view_proj = Mat4::perspective_rh(80f32.to_radians(), 1.0, 0.05, 6.0)
+            * Mat4::look_to_rh(Vec3::new(10.0, 4.0, 10.0), Vec3::NEG_Y, Vec3::Z);
+        let frustum = Frustum::from_matrix(&view_proj);
+        let drawn = |size: usize| -> u32 {
+            let order = spatial_order_for(&bounds, size);
+            let ordered: Vec<Aabb> = order.iter().map(|&i| bounds[i as usize]).collect();
+            let mut chunks = Vec::new();
+            chunk_by(&ordered, size, 0, &mut chunks);
+            let ranges: Vec<Range<u32>> = visible_ranges(&chunks, &frustum, u32::MAX).collect();
+            for (slot, b) in ordered.iter().enumerate() {
+                assert!(
+                    !frustum.intersects_aabb(*b)
+                        || ranges.iter().any(|r| r.contains(&(slot as u32))),
+                    "box {slot} meets the frustum and is not drawn"
+                );
+            }
+            ranges.iter().map(|r| r.end - r.start).sum()
+        };
+        let (fine, coarse) = (drawn(chunk_size(1_000)), drawn(SHADOW_CHUNK));
+        assert!(fine > 0 && fine * 3 <= coarse, "{fine} against {coarse}");
     }
 
     /// A batch no larger than a chunk keeps its order: there is nothing to cull inside it.

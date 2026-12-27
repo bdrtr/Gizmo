@@ -118,6 +118,13 @@ fn run((start, len): (u32, u32)) -> std::ops::Range<usize> {
     start as usize..(start + len) as usize
 }
 
+/// How many of a batch's instances, which draw `ranges`, a shadow pass takes or leaves together: by the
+/// triangles of the average one (`gizmo_renderer::shadow_culling::chunk_size`).
+fn shadow_chunk_size(ranges: &[MeshRange]) -> usize {
+    let corners: usize = ranges.iter().map(|r| r.count as usize).sum();
+    gizmo_renderer::shadow_culling::chunk_size(corners / 3 / ranges.len().max(1))
+}
+
 /// Reorders `data[range]` by `order` (indices into the range), through `scratch`.
 fn permute<T: Copy>(
     data: &mut [T],
@@ -1994,7 +2001,10 @@ fn order_casters_spatially(cache: &mut RenderCache, region_b: usize, velocity_re
             continue;
         }
         for range in [run(batch.camera), shadow_run(region_b, batch.shadow)] {
-            let order = gizmo_renderer::shadow_culling::spatial_order(&cache.bounds[range.clone()]);
+            let order = gizmo_renderer::shadow_culling::spatial_order_for(
+                &cache.bounds[range.clone()],
+                shadow_chunk_size(&cache.ranges[range.clone()]),
+            );
             if identity(&order) {
                 continue;
             }
@@ -2082,8 +2092,9 @@ fn build_draw_items(
         let shadow_chunks = {
             let mut chunks = Vec::new();
             if shadows_drawn && batch.key.casts_shadows {
-                gizmo_renderer::shadow_culling::chunk(
+                gizmo_renderer::shadow_culling::chunk_by(
                     &cache.bounds[run(batch.camera)],
+                    shadow_chunk_size(&cache.ranges[run(batch.camera)]),
                     first_instance,
                     &mut chunks,
                 );
@@ -2110,8 +2121,9 @@ fn build_draw_items(
         let shadow_first_instance = (region_b + batch.shadow.0 as usize) as u32;
         let item = &mut local_draw_items[draw_item_base + i];
         if shadows_drawn && batch.key.casts_shadows {
-            gizmo_renderer::shadow_culling::chunk(
+            gizmo_renderer::shadow_culling::chunk_by(
                 &cache.bounds[shadow_run(region_b, batch.shadow)],
+                shadow_chunk_size(&cache.ranges[shadow_run(region_b, batch.shadow)]),
                 shadow_first_instance,
                 &mut item.shadow_chunks,
             );

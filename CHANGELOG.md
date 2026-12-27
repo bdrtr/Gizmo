@@ -50,6 +50,10 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A crowd's shadows are culled by the few, not by 64**: a shadow pass takes or leaves a batch's instances in
+  chunks, and a chunk is now sized by its mesh's triangles, 4 to 64 (`shadow_culling::chunk_size`,
+  `spatial_order_for`, `chunk_by`). 240 people under three shadowed lamps: 18 passes drew 19 981 instances in
+  7.8 ms, and now draw 11 479 in 3.8.
 - **A scene keeps a model's `DrawDistance`**: it was not registered, so a reopened scene drew both of a pair.
 - **One of a crowd can step out of it and back**: `PosedLive` on a crowd model's root poses it live — layers,
   reaching hands, a state machine — and taken off puts it back among the baked. Nobody sees either: a frame
