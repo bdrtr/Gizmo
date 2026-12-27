@@ -84,7 +84,7 @@ pub(crate) struct GpuImage {
     // Kept alive so views remain valid; not read directly.
     #[allow(dead_code)]
     texture: wgpu::Texture,
-    pub(super) view: wgpu::TextureView,
+    pub(crate) view: wgpu::TextureView,
 }
 
 /// Decide, per image index, whether it must be uploaded as sRGB.

@@ -161,7 +161,9 @@ pub fn resolve_gltf_models(world: &mut World, renderer: &crate::Renderer) {
         world
             .query::<(Entity, &GltfModel)>()
             .iter()
-            .filter(|(e, _)| resolved.get(*e).is_none())
+            .filter(|(e, m)| {
+                resolved.get(*e).is_none() && !crate::asset::preload::on_its_way(world, &m.path)
+            })
             .map(|(e, m)| (e, m.path.clone()))
             .collect()
     };

@@ -1658,6 +1658,8 @@ pub fn prepare_frame(world: &mut World, renderer: &mut Renderer) {
     // A glTF model read from a scene file gets its skeletons and clips back from the model's file
     // before anything poses it — and a model asked for by name alone (a `GltfModel` with nothing
     // under it) is built from its file first, so the resolver finds its meshes.
+    // (What a game asked for ahead of time comes in before that.)
+    crate::renderer::asset::preload::step_model_preloads(world, renderer);
     crate::gltf_build::build_requested_gltf_models(world, renderer);
     crate::renderer::gltf_model::resolve_gltf_models(world, renderer);
     // A model whose clips the editor has changed keeps those clips for the save to write.

@@ -288,8 +288,10 @@ pub(crate) fn build_requested_gltf_models(world: &mut World, renderer: &Renderer
         world
             .query::<(Entity, &GltfModel)>()
             .iter()
-            .filter(|(e, _)| {
-                resolved.get(*e).is_none() && children.get(*e).is_none_or(|c| c.0.is_empty())
+            .filter(|(e, m)| {
+                resolved.get(*e).is_none()
+                    && children.get(*e).is_none_or(|c| c.0.is_empty())
+                    && !gizmo_renderer::asset::preload::on_its_way(world, &m.path)
             })
             .map(|(e, m)| (e, m.path.clone()))
             .collect()
