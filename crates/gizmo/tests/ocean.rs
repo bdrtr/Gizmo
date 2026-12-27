@@ -1665,6 +1665,64 @@ fn water_is_seen_from_inside() {
     );
 }
 
+/// The water of a flooded cellar, seen level from under its roof toward a shaft of sun through a hole in it
+/// nine metres off: the light in the shaft, and beside it.
+#[cfg(not(gizmo_forward_only))]
+fn under_a_holed_roof(roof: f32) -> Option<[f32; 2]> {
+    let frame = draw(move |scene| {
+        scene.renderer.sky = Some(Sky::uniform([0.4, 0.4, 0.4]));
+        let inside = Underwater::new(Vec3::new(0.02, 0.17, 0.24), 30.0).under_roof(roof);
+        scene
+            .renderer
+            .set_water(Water::new(Sea::still(0.0)).with_inside(inside));
+        let world = &mut *scene.world;
+        water_surface(world, 0.5, 96, 1.0);
+        world.spawn_bundle((
+            Transform::new(Vec3::ZERO)
+                .with_rotation(Quat::from_rotation_arc(Vec3::NEG_Z, Vec3::NEG_Y)),
+            GlobalTransform::default(),
+            DirectionalLight::new(Vec3::ONE, 5.0, LightRole::Sun),
+        ));
+        // Forty metres of roof either way, but for x −1.5 … 1.5, z −10.5 … −7.5.
+        for (x, z, half_x, half_z) in [
+            (-20.75, 0.0, 19.25, 40.0),
+            (20.75, 0.0, 19.25, 40.0),
+            (0.0, 16.25, 1.5, 23.75),
+            (0.0, -25.25, 1.5, 14.75),
+        ] {
+            world.spawn_bundle((
+                Transform::new(Vec3::new(x, -1.0, z)).with_scale(Vec3::new(half_x, 0.2, half_z)),
+                GlobalTransform::default(),
+                MeshSource("standard_cube".into()),
+                MaterialDesc::new().with_pbr(Vec4::new(0.5, 0.5, 0.5, 1.0), 0.8, 0.0),
+                MeshRenderer::new(),
+            ));
+        }
+        let ahead = -std::f32::consts::FRAC_PI_2;
+        camera(world, Vec3::new(0.0, -6.0, 0.0), ahead, 0.0);
+    })?;
+    let at = |x: (f32, f32)| brightness(mean(&frame, x, (0.48, 0.56)));
+    Some([at((0.47, 0.53)), at((0.08, 0.2))])
+}
+
+/// Under a roof the water is dark but where the sun gets in: the shaft through a hole stands out of it,
+/// where the open sea's own light would drown it.
+#[cfg(not(gizmo_forward_only))]
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn water_under_a_roof_is_lit_only_where_the_sun_gets_in() {
+    let (Some(open), Some(roofed)) = (under_a_holed_roof(0.0), under_a_holed_roof(1.0)) else {
+        return;
+    };
+    let seen = format!("open {open:?}, roofed {roofed:?}");
+    assert!(roofed[1] < 0.4 * open[1], "the water in the dark: {seen}");
+    assert!(roofed[0] > 2.0 * roofed[1], "the shaft stands out: {seen}");
+    assert!(
+        roofed[0] / roofed[1] > 1.5 * open[0] / open[1],
+        "more than it does in the open: {seen}"
+    );
+}
+
 /// From over the water, its inside changes nothing.
 #[test]
 #[ignore = "requires a GPU adapter"]

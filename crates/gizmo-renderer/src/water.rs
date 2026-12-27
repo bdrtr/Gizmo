@@ -93,6 +93,8 @@ pub struct Underwater {
     pub caustics: f32,
     /// How strong the shafts of sunlight are, `0..=1`.
     pub shafts: f32,
+    /// How far the water is closed over, `0..=1` ([`under_roof`](Self::under_roof)).
+    pub roof: f32,
 }
 
 impl Underwater {
@@ -104,6 +106,7 @@ impl Underwater {
             visibility: visibility.max(0.5),
             caustics: 1.0,
             shafts: 1.0,
+            roof: 0.0,
         }
     }
 
@@ -112,6 +115,22 @@ impl Underwater {
     pub fn with_sunlight(mut self, caustics: f32, shafts: f32) -> Self {
         self.caustics = caustics.clamp(0.0, 1.0);
         self.shafts = shafts.clamp(0.0, 1.0);
+        self
+    }
+
+    /// The same water with a roof over it, `0` (the default, the open sea) to `1` (a flooded cellar): the
+    /// sky's light does not reach it, and the sun lights it only where the sun gets in. In the open sea what
+    /// stands in a shadow still glows with the light scattered from the water around it, which under a roof
+    /// is as dark; so without this a cistern's water shone, and darkening its colour put out the shaft
+    /// through the hole in its vault with it.
+    ///
+    /// Something has to cast the roof's shadow: it is the sun's shadow map that says where the sun gets in,
+    /// asked at the water itself. (The open sea's is asked where the light comes through the surface, bent as it
+    /// is there: a hull's shadow falls right, and nothing under the surface shades the shafts.)
+    /// A value between is for the way in.
+    #[must_use]
+    pub fn under_roof(mut self, roof: f32) -> Self {
+        self.roof = roof.clamp(0.0, 1.0);
         self
     }
 
@@ -602,6 +621,7 @@ impl Water {
                 inside.caustics,
             ],
             extinction: [extinction.x, extinction.y, extinction.z, inside.shafts],
+            open: [1.0 - inside.roof, 0.0, 0.0, 0.0],
         }
     }
 }
@@ -695,6 +715,8 @@ pub(crate) struct WaterUniform {
     inside: [f32; 4],
     /// [`Underwater::extinction`]; the strength of its shafts.
     extinction: [f32; 4],
+    /// How open to the sky it is: 1 less [`Underwater::roof`].
+    open: [f32; 4],
 }
 
 /// The water's uniform buffer on group 0 (binding 18), and what is in it.
@@ -1260,7 +1282,7 @@ mod tests {
     fn the_water_uniform_is_what_the_shader_declares() {
         assert_eq!(
             std::mem::size_of::<WaterUniform>(),
-            (32 + 5 + 1 + 64 + 9 + 1 + 32 + 1 + MAX_SHIPS * SHIP_ROWS + 2) * 16
+            (32 + 5 + 1 + 64 + 9 + 1 + 32 + 1 + MAX_SHIPS * SHIP_ROWS + 3) * 16
         );
         let sea = Sea::from_wind(0.3, 9.0, 1.5);
         let water = Water::new(sea).with_clarity(6.0).with_foam(0.25);
@@ -1278,6 +1300,11 @@ mod tests {
         let u = water.with_inside(inside).uniform();
         assert_eq!(u.inside, [0.02, 0.17, 0.24, 0.6]);
         assert_eq!(u.extinction[3], 0.4);
+        assert_eq!(u.open[0], 1.0, "the open sea has no roof");
+        assert_eq!(
+            water.with_inside(inside.under_roof(1.0)).uniform().open[0],
+            0.0
+        );
         assert!(u.extinction[0] > u.extinction[1] && u.extinction[1] > u.extinction[2]);
         // The default is the four waves the shader used to carry.
         let old = Water::default();

@@ -50,6 +50,10 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Water can have a roof over it**: `Underwater::under_roof`. In the open sea what stands in a shadow still
+  glows with the light of the water around it, and the sun is asked for where it comes through the surface;
+  so a flooded cistern shone right through its vault. Under a roof the sky's light is gone and the shafts
+  come only where the sun's shadow map says the sun gets in. Found writing `dipkent`.
 - **Soft-shadowed texts far apart are blurred apart.** Every screen text of a layer with the same shadow blur
   went in one box, so a title at the top of the screen and a hint at its foot had all the screen between
   them blurred, 361 reads a pixel: 1.6 ms of a 1920 × 1080 frame for two short lines, now 0.35. Glyphs

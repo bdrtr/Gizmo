@@ -57,6 +57,8 @@ struct WaterUniforms {
     // what a metre of it takes, a = the shafts' strength.
     inside: vec4<f32>,
     extinction: vec4<f32>,
+    // x = how open to the sky the water is (1 less `Underwater::roof`).
+    open: vec4<f32>,
 };
 @group(0) @binding(18)
 var<uniform> water: WaterUniforms;
@@ -1019,7 +1021,7 @@ fn sun_in_water() -> vec3<f32> {
 // two parts, what the sky lights and what the sun does: more from above than from below, and the sun's
 // far more from its own side (Henyey–Greenstein, g = 0.7, evened out by what is scattered twice).
 fn water_glow(dir: vec3<f32>, sky_up: vec3<f32>) -> vec3<f32> {
-    return water.inside.rgb * sky_up * mix(0.35, 1.6, smoothstep(-1.0, 1.0, dir.y));
+    return water.inside.rgb * sky_up * water.open.x * mix(0.35, 1.6, smoothstep(-1.0, 1.0, dir.y));
 }
 
 fn water_sunglow(dir: vec3<f32>) -> vec3<f32> {
@@ -1164,7 +1166,7 @@ fn surface_from_below(in: VertexOutput, up: vec3<f32>, view_dir: vec3<f32>, roug
     }
     // Looking back down off the surface: the deep, as it is lit there.
     let back = reflect(ray, -up);
-    let deep = water_glow(back, in.sky_light) + water_sunglow(back);
+    let deep = water_glow(back, in.sky_light) + water_sunglow(back) * water.open.x;
     var lit = mix(deep, over, let_through);
     // Foam from below lets less through, and is lit through.
     let white = wake_at(in.world_position.xz);
@@ -1250,7 +1252,7 @@ fn fs_inside(in: InsideOutput) -> @location(0) vec4<f32> {
                 let entry = there.xyz + to_sun * (deep / to_sun.y);
                 let sharp = clamp(deep * 0.7, 0.0, 1.0) * exp(-deep * 0.05) * exp(-dist * 0.03);
                 let net = light_net(entry.xz, t) - 1.0;
-                colour *= max(1.0 + water.inside.a * has_sun * turned * sharp * net * 0.9 * sun_over(entry), 0.15);
+                colour *= max(1.0 + water.inside.a * has_sun * turned * sharp * net * 0.9 * sun_over(mix(there.xyz + to_sun * 0.3, entry, water.open.x)), 0.15);
             }
         }
     }
@@ -1264,7 +1266,9 @@ fn fs_inside(in: InsideOutput) -> @location(0) vec4<f32> {
     let gathered = loss / rate * at_eye * (vec3<f32>(1.0) - exp(-rate * dist));
     // The sun's part in shafts: how much of it comes down through the waves, and past what floats on
     // them, at points along the line.
-    var shafts = 1.0;
+    // In the open what is shaded still has the light of the water around it; under a roof, none.
+    let open = water.open.x;
+    var shafts = open;
     let strength = water.extinction.a * has_sun;
     if (strength > 0.0) {
         let reach = min(dist, 1.4 / loss.g);
@@ -1280,14 +1284,16 @@ fn fs_inside(in: InsideOutput) -> @location(0) vec4<f32> {
             let w = exp(-loss.g * s);
             // What floats on the water shades it with a soft edge, softer the further down.
             let turn = 6.2832 * fract(jitter * 7.0 + f32(i) * 0.618);
-            let soft = 0.15 + 0.12 * below;
+            // Under a roof what shades it is in the water with it, and the shadow is asked for where it stands.
+            let soft = mix(0.25, 0.15 + 0.12 * below, open);
+            let asked = mix(p, entry, open);
             let stray = vec2<f32>(cos(turn), sin(turn)) * soft * sqrt(fract(jitter * 13.0 + f32(i) * 0.37));
-            sum += w * mix(0.25, 1.0, sun_over_soft(entry + vec3<f32>(stray.x, 0.0, stray.y), soft, texels)) * mix(1.0, light_net(entry.xz * 0.42, t * 0.6), 0.75);
+            sum += w * mix(0.25 * open, 1.0, sun_over_soft(asked + vec3<f32>(stray.x, 0.0, stray.y), soft, texels)) * mix(1.0, light_net(entry.xz * 0.42, t * 0.6), 0.75);
             weights += w;
         }
         // (Past what is marched, the shafts have run together.)
         let marched = (1.0 - exp(-loss.g * reach)) / max(1.0 - exp(-loss.g * dist), 1.0e-4);
-        shafts = mix(1.0, sum / max(weights, 1.0e-4), clamp(marched, 0.0, 1.0) * strength);
+        shafts = mix(open, sum / max(weights, 1.0e-4), clamp(marched, 0.0, 1.0) * strength);
     }
     colour = colour * exp(-loss * dist)
         + (water_glow(ray, in.sky_light) + water_sunglow(ray) * shafts) * gathered;
