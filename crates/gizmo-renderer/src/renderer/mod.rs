@@ -1227,6 +1227,19 @@ impl Renderer {
         }
     }
 
+    /// How much of the sun's volumetric haze a camera at `eye` has: all of it, and less and less as it
+    /// sinks under a water with an [inside](crate::water::Water::inside), whose own shafts take its place.
+    #[must_use]
+    pub fn sun_in_air(&self, eye: gizmo_math::Vec3, time: f32) -> f32 {
+        #[cfg(not(gizmo_forward_only))]
+        return self.scene.water.water.sun_in_air(eye, time);
+        #[cfg(gizmo_forward_only)]
+        {
+            let _ = (eye, time);
+            1.0
+        }
+    }
+
     /// Puts the water before a camera inside it, over the frame as it was last captured
     /// ([`behind`](Self::behind)): the water's surface drawn, what blends over it not yet.
     #[cfg(not(gizmo_forward_only))]

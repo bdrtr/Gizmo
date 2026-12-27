@@ -475,7 +475,12 @@ struct Packed {
 fn pack(candidates: Vec<Candidate>) -> Packed {
     // The ones that made the cut, those a baked-lit surface takes light from first (`in_bake` false
     // sorts before true, and the sort is stable, so each half keeps its rank).
-    let mut chosen: Vec<&Candidate> = candidates.iter().take(MAX_LIGHTS).collect();
+    // (A light that stands nowhere is not one: the clusters list none, and the volumetric march, which asks
+    // every light of a frame of a few, would spread its NaN over the picture.)
+    let somewhere = |c: &&Candidate| c.data.position.iter().all(|v| v.is_finite());
+    let mut chosen: Vec<&Candidate> = (candidates.iter().filter(somewhere))
+        .take(MAX_LIGHTS)
+        .collect();
     chosen.sort_by_key(|c| c.in_bake);
     let unbaked_lights = chosen.iter().filter(|c| !c.in_bake).count() as u32;
 

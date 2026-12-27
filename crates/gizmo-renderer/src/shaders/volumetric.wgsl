@@ -203,6 +203,82 @@ fn phase_function(g: f32, cos_theta: f32) -> f32 {
     return (1.0 / (4.0 * 3.14159)) * (num / max(denom, 0.001));
 }
 
+// The most lights a frame may have for each ray to ask them all instead of its clusters.
+const FEW_LIGHTS: u32 = 16u;
+
+// A ray of the march: from the camera, `end` long — `local_end` for a light that casts a shadow — and cut
+// in two `veil` along it.
+struct Ray {
+    origin: vec3<f32>,
+    dir: vec3<f32>,
+    end: f32,
+    local_end: f32,
+    veil: f32,
+};
+
+struct LightAir {
+    front: vec3<f32>,
+    behind: vec3<f32>,
+};
+
+// What light `j` scatters along the whole of `ray`.
+fn light_air(j: u32, ray: Ray) -> LightAir {
+    var air: LightAir;
+    let light = scene.lights[j];
+    let kind = u32(light.params.y);
+    // A directional light other than the sun — a fill, a rim — scatters as the sun does,
+    // through the phase function, without the sun's shadow. Its radius is infinite and its
+    // position means nothing, so the bulb's sphere below is not its shape.
+    if (kind == 2u) {
+        let toward = normalize(-light.direction.xyz);
+        let metre = light.color.rgb * light.position.w * params.sun_scatter
+            * phase_function(params.phase_g, dot(ray.dir, toward));
+        let cut = clamp(ray.veil, 0.0, ray.end);
+        air.front = metre * cut;
+        air.behind = metre * (ray.end - cut);
+        return air;
+    }
+    // Each local light once a ray, over the whole chord its sphere cuts from the ray — however many
+    // of the ray's steps list it, which is most of them for a lamp a ray passes near. Integrated in the
+    // angle the chord spans from the light (`chord_air`): the inverse square exactly, the rest by
+    // quadrature, the same on every frame. Cut at the veil: what is in front of it is the front's. For
+    // a light that casts a shadow, short of the surface the ray ends on by the shadow's bias: the air
+    // there is what its shadow cannot tell from the surface, and a lamp behind a wall lit it as if
+    // the wall were not there.
+    //
+    // Each step integrated its own stretch of every light its cluster listed until 2026-11-20, three
+    // points a stretch: a lamp a ray passed near was integrated once for each step it touched, and a
+    // drive down a lamp-lit street spent 5.7 ms of GPU on the haze (`nfsu2-gizmo`, five steps, 1080p,
+    // AMD 780M). It used to be `(1 - d/r)²` at the sample before that, with no inverse square and no
+    // phase: inside its radius a lamp lit the air nearly as brightly a radius off as at the bulb, and
+    // a street of them filled the frame with fog (`nfsu2-gizmo`'s 2,233 lamps, 2026-11-20).
+    let to_light = light.position.xyz - ray.origin;
+    let along = dot(to_light, ray.dir);
+    // The light's distance from the ray's line, with the inverse square's 10 cm core (`light_falloff`
+    // divides by `d² + 0.01`): a ray from a camera standing in the light — a reflection probe at a
+    // lamp — gathers what the surfaces round it are lit by, not an infinite halo.
+    let off_line = sqrt(max(dot(to_light, to_light) - along * along, 0.0) + 0.01);
+    let radius = light.color.a;
+    if (off_line >= radius) {
+        return air;
+    }
+    let half_chord = sqrt(radius * radius - off_line * off_line);
+    let casts = local_shadow_layer(scene.light_shadows[j / 4u][j % 4u], vec3<f32>(1.0, 0.0, 0.0)) >= 0;
+    let first = max(along - half_chord, 0.0);
+    let last = min(along + half_chord, select(ray.end, ray.local_end, casts));
+    if (last <= first) {
+        return air;
+    }
+    let cut = clamp(ray.veil, first, last);
+    if (cut > first) {
+        air.front = params.bulb_scatter * chord_air(light, j, kind, first, cut, along, off_line, ray.origin, ray.dir);
+    }
+    if (last > cut) {
+        air.behind = params.bulb_scatter * chord_air(light, j, kind, cut, last, along, off_line, ray.origin, ray.dir);
+    }
+    return air;
+}
+
 @fragment
 fn fs_main(in: VertexOutput) -> MarchOut {
     let tex_size = textureDimensions(t_depth);
@@ -279,14 +355,31 @@ fn fs_main(in: VertexOutput) -> MarchOut {
     
     // The local lights already integrated along this ray, one bit each of the frame's 256 (`chord_air`).
     var seen = array<u32, 8>();
+    let ray = Ray(cam_pos, ray_dir, max_dist, local_end, veil_along);
+    // A frame of a few lights asks them all, once: walking the ray to find them in the clusters cost more
+    // than they did (0.4 ms of a 1080p frame with four, RTX 3050).
+    let few = scene.num_lights <= FEW_LIGHTS;
+    if (few) {
+        for (var j = 0u; j < scene.num_lights; j += 1u) {
+            let air = light_air(j, ray);
+            front += air.front;
+            behind += air.behind;
+        }
+    }
+    // Not at all when the sun scatters nothing: a cascade lookup a step for no light (a night whose
+    // sun is there for a car's paint, not for its air).
+    let sunlit = scene.sun_direction.w > 0.5 && params.sun_scatter > 0.0;
+    if (few && !sunlit) {
+        out.front = vec4<f32>(front, surface);
+        out.behind = vec4<f32>(behind, surface);
+        return out;
+    }
     for (var i = 0.0; i < steps; i += 1.0) {
         current_pos += ray_dir * step_size;
         var total_scatter = vec3<f32>(0.0);
         
         // ── 1. Sun God Rays (Directional Cascade Shadows) ──
-        // Not at all when the sun scatters nothing: a cascade lookup a step for no light (a night whose
-        // sun is there for a car's paint, not for its air).
-        if (scene.sun_direction.w > 0.5 && params.sun_scatter > 0.0) {
+        if (sunlit) {
             var reach = sun_reach(current_pos, cam_pos);
 #ifdef CLOUD_CUBES
             reach *= cloud_shadow(current_pos, L_sun, t_clouds, s_clouds, scene.cloud_state);
@@ -306,63 +399,18 @@ fn fs_main(in: VertexOutput) -> MarchOut {
         // array — so the sum is the one the whole array gave, without walking 256 street lamps at every
         // step of every pixel.
         let cluster = gizmo_cluster_index(scene.view_proj, scene.camera_pos.xyz, scene.camera_forward.xyz, scene.cluster_dims, scene.cluster_depth, current_pos);
-        let cluster_range = cluster_table[cluster];
+        let cluster_range = select(cluster_table[cluster], vec2<u32>(0u), few);
         for (var ci = 0u; ci < cluster_range.y; ci += 1u) {
             let j = cluster_light_indices[cluster_range.x + ci];
-            let light = scene.lights[j];
-            let kind = u32(light.params.y);
-            // A directional light other than the sun — a fill, a rim — scatters as the sun does,
-            // through the phase function, without the sun's shadow. Its radius is infinite and its
-            // position means nothing, so the bulb's sphere below is not its shape.
-            if (kind == 2u) {
-                let toward = normalize(-light.direction.xyz);
-                total_scatter += light.color.rgb * light.position.w * params.sun_scatter
-                    * phase_function(params.phase_g, dot(ray_dir, toward)) * step_size;
-                continue;
-            }
-            // Each local light once a ray, over the whole chord its sphere cuts from the ray — however many
-            // of the ray's steps list it, which is most of them for a lamp a ray passes near. Integrated in the
-            // angle the chord spans from the light (`chord_air`): the inverse square exactly, the rest by
-            // quadrature, the same on every frame. Cut at the veil: what is in front of it is the front's. For
-            // a light that casts a shadow, short of the surface the ray ends on by the shadow's bias: the air
-            // there is what its shadow cannot tell from the surface, and a lamp behind a wall lit it as if
-            // the wall were not there.
-            //
-            // Each step integrated its own stretch of every light its cluster listed until 2026-11-20, three
-            // points a stretch: a lamp a ray passed near was integrated once for each step it touched, and a
-            // drive down a lamp-lit street spent 5.7 ms of GPU on the haze (`nfsu2-gizmo`, five steps, 1080p,
-            // AMD 780M). It used to be `(1 - d/r)²` at the sample before that, with no inverse square and no
-            // phase: inside its radius a lamp lit the air nearly as brightly a radius off as at the bulb, and
-            // a street of them filled the frame with fog (`nfsu2-gizmo`'s 2,233 lamps, 2026-11-20).
             let word = j / 32u;
             let bit = 1u << (j % 32u);
             if ((seen[word] & bit) != 0u) {
                 continue;
             }
             seen[word] |= bit;
-            let along = dot(light.position.xyz - cam_pos, ray_dir);
-            // The light's distance from the ray's line, with the inverse square's 10 cm core (`light_falloff`
-            // divides by `d² + 0.01`): a ray from a camera standing in the light — a reflection probe at a
-            // lamp — gathers what the surfaces round it are lit by, not an infinite halo.
-            let off_line = sqrt(max(dot(light.position.xyz - cam_pos, light.position.xyz - cam_pos) - along * along, 0.0) + 0.01);
-            let radius = light.color.a;
-            if (off_line >= radius) {
-                continue;
-            }
-            let half_chord = sqrt(radius * radius - off_line * off_line);
-            let casts = local_shadow_layer(scene.light_shadows[j / 4u][j % 4u], vec3<f32>(1.0, 0.0, 0.0)) >= 0;
-            let first = max(along - half_chord, 0.0);
-            let last = min(along + half_chord, select(max_dist, local_end, casts));
-            if (last <= first) {
-                continue;
-            }
-            let cut = clamp(veil_along, first, last);
-            if (cut > first) {
-                front += params.bulb_scatter * chord_air(light, j, kind, first, cut, along, off_line, cam_pos, ray_dir);
-            }
-            if (last > cut) {
-                behind += params.bulb_scatter * chord_air(light, j, kind, cut, last, along, off_line, cam_pos, ray_dir);
-            }
+            let air = light_air(j, ray);
+            front += air.front;
+            behind += air.behind;
         }
         if (dot(current_pos - cam_pos, fwd) < veil) {
             front += total_scatter;

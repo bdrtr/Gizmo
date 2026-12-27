@@ -1778,6 +1778,47 @@ fn the_shafts_under_water_show_no_weave() {
     assert!(weave < 0.75, "the march's points show: {weave} levels");
 }
 
+/// The sun's haze in the air is the water's to draw once the eye is deep in it: thick enough to whiten the
+/// picture from over the sea, it changes nothing six metres under.
+#[cfg(not(gizmo_forward_only))]
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn the_sun_s_haze_stays_over_the_water() {
+    let seen_from = |height: f32, haze: f32| {
+        draw(move |scene| {
+            let inside = Underwater::new(Vec3::new(0.02, 0.17, 0.24), 30.0);
+            let water = Water::new(Sea::still(0.0)).with_inside(inside);
+            scene.renderer.set_water(water);
+            scene.renderer.enable_volumetric();
+            if let Some(air) = scene.renderer.volumetric.as_mut() {
+                air.enabled = true;
+                air.params.sun_scatter = haze;
+            }
+            let world = &mut *scene.world;
+            water_surface(world, 0.5, 96, 1.0);
+            world.spawn_bundle((
+                Transform::new(Vec3::ZERO)
+                    .with_rotation(Quat::from_rotation_arc(Vec3::NEG_Z, Vec3::NEG_Y)),
+                GlobalTransform::default(),
+                DirectionalLight::new(Vec3::ONE, 5.0, LightRole::Sun),
+            ));
+            let ahead = -std::f32::consts::FRAC_PI_2;
+            camera(world, Vec3::new(0.0, height, 0.0), ahead, 0.0);
+        })
+    };
+    let added = |height: f32| {
+        let (with, without) = (seen_from(height, 0.05)?, seen_from(height, 0.0)?);
+        let all = |f: &[[u8; 3]]| mean(f, (0.0, 1.0), (0.0, 1.0)).iter().sum::<f32>();
+        Some(all(&with) - all(&without))
+    };
+    let (Some(over), Some(under)) = (added(6.0), added(-6.0)) else {
+        return;
+    };
+    eprintln!("haze over the water {over:.4}, under it {under:.4}");
+    assert!(over > 0.05, "no haze over the water: {over}");
+    assert!(under.abs() < 0.002, "the air's haze under water: {under}");
+}
+
 /// From over the water, its inside changes nothing.
 #[test]
 #[ignore = "requires a GPU adapter"]

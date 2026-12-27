@@ -8771,6 +8771,87 @@ async fn air_renderer() -> Renderer {
     renderer
 }
 
+/// **A frame of a few lights has the air a frame of many has.** Up to sixteen lights a ray asks them all;
+/// past that it looks for them in the clusters it goes through (`volumetric.wgsl`, `FEW_LIGHTS`). Two
+/// lamps and a spot, with four lights too faint to see beside them, and with twenty.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_few_lights_light_the_air_as_they_do_among_many() {
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    fn scene(faint: usize, lost: bool) -> World {
+        let mut world = World::new();
+        for (at, intensity) in [
+            (Vec3::new(-1.5, 1.0, 3.0), 40.0),
+            (Vec3::new(2.0, 2.0, 6.0), 20.0),
+        ]
+        .into_iter()
+        .chain((0..faint).map(|i| (Vec3::new(0.1 * i as f32 - 1.0, 0.0, 2.0), 1.0e-6)))
+        {
+            world.spawn_bundle((
+                Transform::new(at),
+                GlobalTransform::default(),
+                PointLight::new(Vec3::ONE, intensity, 6.0),
+            ));
+        }
+        world.spawn_bundle((
+            Transform::new(Vec3::new(0.0, 3.0, 4.0)).with_rotation(
+                gizmo_math::Quat::from_rotation_arc(Vec3::NEG_Z, Vec3::NEG_Y),
+            ),
+            GlobalTransform::default(),
+            SpotLight::new(Vec3::ONE, 60.0, 8.0, 0.2, 0.4),
+        ));
+        // A lamp whose place came out of a division by nothing.
+        if lost {
+            world.spawn_bundle((
+                Transform::new(Vec3::splat(f32::NAN)),
+                GlobalTransform::default(),
+                PointLight::new(Vec3::ONE, 40.0, 6.0),
+            ));
+        }
+        world.spawn_bundle(CameraBundle {
+            position: Vec3::new(0.0, 1.0, -4.0),
+            yaw: std::f32::consts::FRAC_PI_2,
+            pitch: 0.0,
+            primary: true,
+            ..Default::default()
+        });
+        world
+    }
+    pollster::block_on(async {
+        let mut renderer = air_renderer().await;
+        let (few, side) = volumetric_air(&mut renderer, &mut scene(4, false)).await;
+        let (many, _) = volumetric_air(&mut renderer, &mut scene(20, false)).await;
+        let (lost, _) = volumetric_air(&mut renderer, &mut scene(4, true)).await;
+        let total = |air: &[f32]| air_in(air, side, 0..side, 0..side);
+        let brightest = few.iter().copied().fold(0.0_f32, f32::max);
+        let worst = (few.iter().zip(&many))
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0_f32, f32::max);
+        let seen = format!(
+            "{:.3} of air among few, {:.3} among many, {worst:.5} apart at worst, {brightest:.3} at most",
+            total(&few),
+            total(&many)
+        );
+        eprintln!("{seen}");
+        assert!(
+            brightest > 0.05,
+            "the setup: the lamps light the air: {seen}"
+        );
+        assert!(
+            worst <= 0.02 * brightest,
+            "a few lights' air is its own: {seen}"
+        );
+        let unlike = few.iter().zip(&lost).filter(|(a, b)| a != b).count();
+        assert_eq!(unlike, 0, "a lamp that stands nowhere changed the air");
+    });
+}
+
 /// **The air after a pane has gone is the air of a frame that never had one.** The veil's pass is
 /// skipped while nothing blends and its target is clear (`VolumetricState::veil_stale`). After a frame
 /// with a pane, the next one without it has to clear what the pane left: skipped, the march goes on

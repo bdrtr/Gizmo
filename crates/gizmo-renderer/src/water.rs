@@ -562,6 +562,18 @@ impl Water {
         self.inside.is_some() && eye.y < self.sea.height(eye.x, eye.z, time) + INSIDE_MARGIN
     }
 
+    /// How much of the sun's haze in the air an eye here still sees: 1 over the water, none from
+    /// [`SUNK`] metres under it, where the shafts of [`inside`](Self::inside) are the sun's haze and the
+    /// water has taken what the air past it would add.
+    pub(crate) fn sun_in_air(&self, eye: Vec3, time: f32) -> f32 {
+        if self.inside.is_none() {
+            return 1.0;
+        }
+        let depth = self.sea.height(eye.x, eye.z, time) - eye.y;
+        let t = (depth / SUNK).clamp(0.0, 1.0);
+        1.0 - t * t * (3.0 - 2.0 * t)
+    }
+
     /// The same water with ripples `strength` strong.
     #[must_use]
     pub fn with_ripples(mut self, strength: f32) -> Self {
@@ -629,6 +641,9 @@ impl Water {
 /// How far over the waves an eye may stand and still have some of them across its picture, metres:
 /// the reach of a near plane, and what the ships' own waves may add to the sea's.
 const INSIDE_MARGIN: f32 = 0.8;
+
+/// How far under the surface the air's haze is gone from an eye's picture ([`Water::sun_in_air`]), metres.
+const SUNK: f32 = 3.0;
 
 /// How long ago a crest stood where its foam now lies, seconds: what the shader's `CREST_LEFT` is
 /// left of it at.
@@ -1102,6 +1117,27 @@ pub fn ocean_grid_step(cell: f32, rings: u32) -> f32 {
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    /// The sun's haze goes as the eye sinks, all of it there at the surface and none from `SUNK` metres
+    /// down, and only in water that has an inside to take its place.
+    #[test]
+    fn the_air_s_haze_goes_as_the_eye_sinks() {
+        let water = Water::new(Sea::still(2.0));
+        let inside = water.with_inside(Underwater::new(Vec3::new(0.02, 0.17, 0.24), 30.0));
+        let at = |water: &Water, y: f32| water.sun_in_air(Vec3::new(3.0, y, 1.0), 0.0);
+        assert_eq!(at(&water, -10.0), 1.0);
+        assert_eq!(at(&inside, 5.0), 1.0);
+        assert_eq!(at(&inside, 2.0), 1.0);
+        assert_eq!(at(&inside, 2.0 - SUNK), 0.0);
+        assert_eq!(at(&inside, -10.0), 0.0);
+        let down: Vec<f32> = (0..=30)
+            .map(|i| at(&inside, 2.0 - 0.1 * i as f32))
+            .collect();
+        assert!(
+            down.windows(2).all(|w| w[1] <= w[0] && w[0] - w[1] < 0.06),
+            "{down:?}"
+        );
+    }
 
     /// **A sea's grid has no cracks and no gaps**: every edge inside it is shared by exactly two
     /// triangles (a T-junction, where a ring meets a finer one, would leave an edge with one), it

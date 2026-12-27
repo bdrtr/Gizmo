@@ -140,6 +140,9 @@ pub struct VolumetricState {
     /// off, so switching back on costs no rebuild. [`ENABLED_BY_DEFAULT`] as built: off on the
     /// forward-only path.
     pub enabled: bool,
+    /// How much of [`sun_scatter`](VolumetricParams::sun_scatter) the view drawn now has
+    /// ([`set_sun_share`](Self::set_sun_share)).
+    sun_share: f32,
     /// Whether anything in the view drawn now scatters into the air: a sun with
     /// [`sun_scatter`](VolumetricParams::sun_scatter), or a light with either coefficient. Set for each
     /// view by the frame ([`set_frame_scatters`](Self::set_frame_scatters)); without anything to scatter
@@ -242,6 +245,7 @@ impl VolumetricState {
 
         Self {
             enabled: ENABLED_BY_DEFAULT,
+            sun_share: 1.0,
             scatters: true,
             veil_stale: true,
             params,
@@ -284,9 +288,26 @@ impl VolumetricState {
     /// Says whether anything in the view about to be drawn scatters into the air, with these params:
     /// a sun (`sun`), or any light (`lights`). True until a frame says otherwise.
     pub fn set_frame_scatters(&mut self, sun: bool, lights: bool) {
-        let p = &self.params;
+        let p = self.frame_params();
         self.scatters = (sun && p.sun_scatter > 0.0)
             || (lights && (p.bulb_scatter > 0.0 || p.sun_scatter > 0.0));
+    }
+
+    /// How much of the sun's part in the air the view about to be drawn has: 1, and less the deeper its
+    /// camera is in water seen from inside, which draws the sun's shafts itself
+    /// ([`Renderer::sun_in_air`](crate::Renderer::sun_in_air)). Ahead of
+    /// [`set_frame_scatters`](Self::set_frame_scatters), which counts with it.
+    pub fn set_sun_share(&mut self, share: f32) {
+        self.sun_share = share.clamp(0.0, 1.0);
+    }
+
+    /// [`params`](Self::params) as the view drawn now has them: what goes to the GPU.
+    #[must_use]
+    pub fn frame_params(&self) -> VolumetricParams {
+        VolumetricParams {
+            sun_scatter: self.params.sun_scatter * self.sun_share,
+            ..self.params
+        }
     }
 
     /// Whether the veil's target has to be drawn this frame although nothing blends: to clear what an

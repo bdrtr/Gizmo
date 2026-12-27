@@ -50,6 +50,14 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **The volumetric haze costs a quarter of what it did under water.** Found by `dipkent`, 1920 x 1080 on
+  an RTX 3050: 1.85 ms to 0.50. Two thirds of it was sixteen looks a ray into the sun's shadow map for a haze
+  the water's own shafts already stand for: a camera under a water with an inside now loses the air's sun over
+  its first three metres (`Renderer::sun_in_air`, `VolumetricState::set_sun_share`,
+  `the_sun_s_haze_stays_over_the_water`). And a frame of sixteen lights or fewer, above water or under it, asks
+  each once a ray instead of walking the clusters for them; the air is the same
+  (`a_few_lights_light_the_air_as_they_do_among_many`). A light whose position is not finite is left out of the
+  frame's lights.
 - **The water before a camera inside it costs a quarter less.** Found by `dipkent`, 1920 x 1080 on an
   RTX 3050: 3.1 ms to 2.25. Turned off part by part, two thirds of it was not the water's own pass. The
   copies of the frame water reads no longer build the blurred levels only rough glass reads (0.15 ms each,

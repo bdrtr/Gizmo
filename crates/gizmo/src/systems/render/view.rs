@@ -246,7 +246,20 @@ fn draw_camera_view_with(
             renderer.gpu_mark(encoder, "gpu.chop");
         }
     }
-    upload_scene(renderer, &setup, rain_map.is_some(), cam_pos, elapsed_time);
+    // (Under water the sun's haze is the water's. Not in a probe's or a mirror's view, which draws no inside.)
+    let sun_share = if capture.is_some() {
+        1.0
+    } else {
+        renderer.sun_in_air(cam_pos, elapsed_time)
+    };
+    upload_scene(
+        renderer,
+        &setup,
+        rain_map.is_some(),
+        cam_pos,
+        elapsed_time,
+        sun_share,
+    );
     upload_temporal_params(
         renderer,
         frame_jitter,
@@ -793,6 +806,7 @@ fn upload_scene(
     has_rain_map: bool,
     cam_pos: Vec3,
     elapsed_time: f32,
+    sun_share: f32,
 ) {
     let light_view_projs: [[[f32; 4]; 4]; 4] =
         setup.cascade_view_projs.map(|m| m.to_cols_array_2d());
@@ -893,6 +907,7 @@ fn upload_scene(
     // veil's pass draws through the shadow pipelines, from the camera, as the frame is rasterised
     // (`VolumetricState::veil_pass`).
     if let Some(vol) = renderer.volumetric.as_mut() {
+        vol.set_sun_share(sun_share);
         vol.set_frame_scatters(setup.frame.sun.present, setup.frame.num_lights > 0);
         if vol.draws() {
             vol.write_veil_pass(

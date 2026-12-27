@@ -233,7 +233,7 @@ pub fn record_volumetric_march(
     // rebuild, no bind-group churn. 32 bytes.
     renderer
         .queue
-        .write_buffer(&vol.params_buffer, 0, bytemuck::bytes_of(&vol.params));
+        .write_buffer(&vol.params_buffer, 0, bytemuck::bytes_of(&vol.frame_params()));
     {
         let target = |view| {
             Some(wgpu::RenderPassColorAttachment {
