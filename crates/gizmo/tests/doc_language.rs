@@ -58,7 +58,7 @@ const TURKISH_LETTERS: [char; 12] = ['ğ', 'Ğ', 'ş', 'Ş', 'ı', 'İ', 'ç', '
 /// Checked word by word rather than as an exception on the file, because the alternative is
 /// excusing a whole file for one surname. Matched case-insensitively; add to it rather than
 /// stripping the accent out of someone's name.
-const SPELLED_WITH_DIACRITICS: [&str; 9] = [
+const SPELLED_WITH_DIACRITICS: [&str; 10] = [
     "plücker",
     "möller",
     "trumbore",
@@ -68,6 +68,7 @@ const SPELLED_WITH_DIACRITICS: [&str; 9] = [
     "gödel",
     "erdős",
     "müller",
+    "tepiş",
 ];
 
 /// Common Turkish function words, for lines that happen to carry no distinctive letter.

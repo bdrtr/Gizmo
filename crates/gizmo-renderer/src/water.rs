@@ -1119,7 +1119,7 @@ mod tests {
             .collect()
     }
 
-    /// **A hull's waves lie astern of her, inside their wedge, and are hers by her speed.** None
+    /// **A hull's waves lie astern of it, inside their wedge, as high as its speed makes them.** None
     /// ahead of the bow, none far abeam, none from a hull at rest; the bow piles the water up; the
     /// two sides are one another's mirror; along the wedge's arm the surface rises and falls; and
     /// twice the speed is four times the height.
@@ -1207,7 +1207,7 @@ mod tests {
     }
 
     /// The ships' waves are packed a ship to fourteen rows — what she is, the circle that holds
-    /// her waves, her track with how far astern each point is — and a ship that makes none takes
+    /// its waves, its track with how far astern each point is — and a ship that makes none takes
     /// no rows.
     #[test]
     fn ships_waves_are_packed_with_the_circles_that_hold_them() {
