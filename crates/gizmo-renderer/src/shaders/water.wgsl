@@ -1074,6 +1074,42 @@ fn sun_over(p: vec3<f32>) -> f32 {
     return 1.0;
 }
 
+// How wide a texel of the sun's shadow map `c` is, in metres.
+fn sun_texel(c: i32) -> f32 {
+#ifdef SUN_SHADOWS
+#ifndef SUN_SHADOW_PER_VERTEX
+    let m = scene.light_view_proj[c];
+    return 2.0 / (f32(textureDimensions(t_shadow).x) * length(vec3<f32>(m[0].x, m[1].x, m[2].x)));
+#endif
+#endif
+    return 0.0;
+}
+
+// `sun_over`, for one of the points strewn `soft` metres about: in the coarsest map whose texels
+// (`sun_texel`) are no wider than that. Strewn so, neighbouring pixels read a fine map all over, each
+// from memory of its own: 4.5 ms of a 1920 × 1080 frame, where the coarse maps say the same in 1.
+fn sun_over_soft(p: vec3<f32>, soft: f32, texels: vec4<f32>) -> f32 {
+#ifdef SUN_SHADOWS
+#ifndef SUN_SHADOW_PER_VERTEX
+    let view_depth = dot(p - scene.camera_pos.xyz, scene.camera_forward.xyz);
+    if (view_depth > scene.cascade_splits.w) {
+        return 1.0;
+    }
+    for (var c = 3; c > 0; c -= 1) {
+        if (texels[c] > soft) {
+            continue;
+        }
+        let h = scene.light_view_proj[c] * vec4<f32>(p, 1.0);
+        let uv = vec2<f32>(h.x * 0.5 + 0.5, 0.5 - h.y * 0.5);
+        if (all(uv > vec2<f32>(0.01)) && all(uv < vec2<f32>(0.99)) && h.z > 0.0 && h.z < 1.0) {
+            return textureSampleCompareLevel(t_shadow, s_shadow, uv, c, h.z - 0.0005);
+        }
+    }
+#endif
+#endif
+    return sun_over(p);
+}
+
 // Where the frame stands behind `pixel`, by the depth it was captured with; w = 0 where only sky is.
 fn behind_point(pixel: vec2<i32>) -> vec4<f32> {
     let dims = vec2<i32>(textureDimensions(t_behind_depth));
@@ -1233,6 +1269,7 @@ fn fs_inside(in: InsideOutput) -> @location(0) vec4<f32> {
     if (strength > 0.0) {
         let reach = min(dist, 1.4 / loss.g);
         let jitter = fract(52.9829189 * fract(dot(in.position.xy, vec2<f32>(0.06711056, 0.00583715))) + t * 7.0);
+        let texels = vec4<f32>(sun_texel(0), sun_texel(1), sun_texel(2), sun_texel(3));
         var sum = 0.0;
         var weights = 0.0;
         for (var i = 0; i < 8; i += 1) {
@@ -1243,8 +1280,9 @@ fn fs_inside(in: InsideOutput) -> @location(0) vec4<f32> {
             let w = exp(-loss.g * s);
             // What floats on the water shades it with a soft edge, softer the further down.
             let turn = 6.2832 * fract(jitter * 7.0 + f32(i) * 0.618);
-            let stray = vec2<f32>(cos(turn), sin(turn)) * (0.15 + 0.12 * below) * sqrt(fract(jitter * 13.0 + f32(i) * 0.37));
-            sum += w * mix(0.25, 1.0, sun_over(entry + vec3<f32>(stray.x, 0.0, stray.y))) * mix(1.0, light_net(entry.xz * 0.42, t * 0.6), 0.75);
+            let soft = 0.15 + 0.12 * below;
+            let stray = vec2<f32>(cos(turn), sin(turn)) * soft * sqrt(fract(jitter * 13.0 + f32(i) * 0.37));
+            sum += w * mix(0.25, 1.0, sun_over_soft(entry + vec3<f32>(stray.x, 0.0, stray.y), soft, texels)) * mix(1.0, light_net(entry.xz * 0.42, t * 0.6), 0.75);
             weights += w;
         }
         // (Past what is marched, the shafts have run together.)

@@ -50,6 +50,11 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **The shafts of light under water cost a fifth of what they did.** Each of a shaft's points asks the sun's
+  shadow map whether something floats over it, strewn up to metres about to soften the shade, and strewn so
+  neighbouring pixels read the finest map all over: 4.5 ms of a 1920 × 1080 frame. They now read the
+  coarsest map whose texels are no wider than the point is strewn, and `gpu.underwater` goes from 7.2 ms to
+  3.1. Under a hull the picture differs by 0.02 % on average. Found writing `dipkent`.
 - **Models made ready while the game runs on, and given back.** `ModelPreloads`, a resource: `request(path)`
   imports a glTF file on another thread, its upload with it, `is_ready(path)` says when a `GltfModel` of it
   costs nothing to place, and `release(path)` forgets it. A `GltfModel` was imported inside the frame that
