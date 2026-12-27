@@ -1,6 +1,8 @@
 // Screen-Space Ambient Occlusion.
 // Reads world-space normals and positions from the G-buffer, samples a
-// hemisphere oriented along the surface normal, and outputs an AO factor.
+// hemisphere oriented along the surface normal, and outputs an AO factor — in `w`, with the point it is the
+// factor of (camera-relative) in `xyz`, for the two passes that keep to one surface: they read a texel
+// whole where they read a factor from here and its point from the G-buffer, a texture four times the size.
 
 // SceneUniforms shared from gizmo::common (composed by load_shader_composed). SSAO binds
 // the global uniform (scene.global_bind_group) and reads only view_proj / camera_pos.
@@ -36,7 +38,9 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
     // Sky or unlit: fully lit. A baked-lit surface (`.w` above 150, `common.wgsl`'s `BAKED_SURFACE`)
     // too — the apply leaves it alone, its baked light has its occlusion — so its texels cost nothing
     // here; it still occludes the surfaces round it.
-    if (abs(pos_samp.w) < 0.5 || abs(pos_samp.w) > 150.0) { return vec4(1.0); }
+    // (`w` below zero: nothing was drawn here.)
+    if (abs(pos_samp.w) < 0.5) { return vec4(0.0, 0.0, 0.0, -1.0); }
+    if (abs(pos_samp.w) > 150.0) { return vec4(pos_samp.xyz, 1.0); }
 
     // The G-buffer stores position relative to the camera (see gbuffer.wgsl). Everything below
     // — the kernel offset, the `view_proj` projection, the distance comparisons — is world-space
@@ -103,5 +107,5 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
     }
 
     let ao = 1.0 - (occlusion / max(taken, 1.0));
-    return vec4(ao, ao, ao, 1.0);
+    return vec4(pos_samp.xyz, ao);
 }

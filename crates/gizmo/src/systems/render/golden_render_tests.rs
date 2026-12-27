@@ -24697,8 +24697,9 @@ fn write_map_images() -> (String, String) {
 /// of one scene are the same frame.
 async fn desc_quad(
     desc: gizmo_renderer::components::MaterialDesc,
-) -> (Renderer, World, gizmo_core::Entity) {
-    let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+) -> (Box<Renderer>, World, gizmo_core::Entity) {
+    // (On the heap: a test that holds four of these in one body ran over the 2 MB of its thread's stack.)
+    let mut renderer = Box::new(Box::pin(crate::test_gpu::headless_renderer(128, 128)).await);
     renderer.taa = None;
     renderer.auto_exposure = None;
     renderer.ssao = None;

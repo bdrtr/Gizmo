@@ -50,6 +50,12 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Ambient occlusion costs a quarter less, and auto exposure less than half, for the same picture.** Found
+  by `dipkent`, 1920 x 1080 on an RTX 3050: 1.13 ms to 0.83 (1.51 to 1.10 where geometry fills the frame), and
+  0.31 to 0.13. The occlusion's blur and upsample read each neighbour's point from the G-buffer, a texture four
+  times the size, beside its occlusion; the point now stands in the occlusion's own texture, whose red, green
+  and blue only repeated it (`SsaoState::ao_texture`: the occlusion is in alpha). And the frame's luminance is
+  summed by 1024 workgroups where 256 left most of the card waiting. No pixel changed in four scenes.
 - **The volumetric haze costs a quarter of what it did under water.** Found by `dipkent`, 1920 x 1080 on
   an RTX 3050: 1.85 ms to 0.50. Two thirds of it was sixteen looks a ray into the sun's shadow map for a haze
   the water's own shafts already stand for: a camera under a water with an inside now loses the air's sun over

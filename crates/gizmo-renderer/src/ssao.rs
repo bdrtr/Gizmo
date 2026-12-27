@@ -84,11 +84,12 @@ impl Default for SsaoParams {
 /// The blur is a separate texture rather than in-place because a blur that reads what it is writing
 /// smears in one direction.
 pub struct SsaoState {
-    /// The raw, noisy AO term.
+    /// The raw, noisy AO term, in alpha: red, green and blue are the point it is of, camera-relative. Alpha
+    /// is below zero where nothing was drawn.
     pub ao_texture: wgpu::Texture,
     /// Its view.
     pub ao_view: wgpu::TextureView,
-    /// The blurred AO term — what actually multiplies the frame.
+    /// The blurred AO term — what actually multiplies the frame — laid out as [`ao_texture`](Self::ao_texture).
     pub ao_blurred_texture: wgpu::Texture,
     /// Its view.
     pub ao_blurred_view: wgpu::TextureView,
@@ -208,7 +209,6 @@ impl SsaoState {
             &blur_bgl,
             &ao_view,
             &gbuf_sampler,
-            &deferred.world_position_view,
             &deferred.normal_roughness_view,
         );
         let apply_bind_group = mk_apply_bg(
@@ -280,7 +280,6 @@ impl SsaoState {
             &self.blur_bgl,
             &ao_view,
             &self.gbuf_sampler,
-            &deferred.world_position_view,
             &deferred.normal_roughness_view,
         );
         self.apply_bind_group = mk_apply_bg(
@@ -540,20 +539,9 @@ fn mk_blur_bgl(device: &wgpu::Device) -> wgpu::BindGroupLayout {
                 ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                 count: None,
             },
-            // The G-buffer's position: which neighbours are on the same surface.
-            wgpu::BindGroupLayoutEntry {
-                binding: 2,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    multisampled: false,
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                },
-                count: None,
-            },
             // The G-buffer's normal: the plane a neighbour has to lie on.
             wgpu::BindGroupLayoutEntry {
-                binding: 3,
+                binding: 2,
                 visibility: wgpu::ShaderStages::FRAGMENT,
                 ty: wgpu::BindingType::Texture {
                     multisampled: false,
@@ -598,7 +586,7 @@ fn mk_apply_bgl(device: &wgpu::Device) -> wgpu::BindGroupLayout {
                 },
                 count: None,
             },
-            // The G-buffer's position: which neighbours are on the same surface.
+            // The G-buffer's position: this pixel's, to tell which of the AO's points are on its surface.
             wgpu::BindGroupLayoutEntry {
                 binding: 3,
                 visibility: wgpu::ShaderStages::FRAGMENT,
@@ -674,7 +662,6 @@ fn mk_blur_bg(
     layout: &wgpu::BindGroupLayout,
     ao_view: &wgpu::TextureView,
     sampler: &wgpu::Sampler,
-    position_view: &wgpu::TextureView,
     normal_view: &wgpu::TextureView,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -691,10 +678,6 @@ fn mk_blur_bg(
             },
             wgpu::BindGroupEntry {
                 binding: 2,
-                resource: wgpu::BindingResource::TextureView(position_view),
-            },
-            wgpu::BindGroupEntry {
-                binding: 3,
                 resource: wgpu::BindingResource::TextureView(normal_view),
             },
         ],

@@ -10,13 +10,12 @@
 // noise stayed in. And near it as well as on its plane: a plane runs on past the surface, and the
 // side of a pole is in line with the wall three metres behind it.
 
+// `ssao.wgsl`'s: the point (camera-relative) in `xyz`, its AO in `w`, below zero where nothing was drawn.
+// The texel at `h` was computed for the full-resolution pixel `2h`.
 @group(0) @binding(0) var t_ao: texture_2d<f32>;
 @group(0) @binding(1) var s_ao: sampler;
-// The G-buffer's full-resolution position (camera-relative; w = 0 where nothing was drawn). The AO
-// texel at `h` was computed for the full-resolution pixel `2h`.
-@group(0) @binding(2) var t_position_rel_camera: texture_2d<f32>;
-// Its normal, at the same pixels.
-@group(0) @binding(3) var t_normal: texture_2d<f32>;
+// The G-buffer's normal, at full resolution.
+@group(0) @binding(2) var t_normal: texture_2d<f32>;
 
 /// How far off this pixel's plane, as a fraction of its camera distance, a neighbour may lie and
 /// still be on its surface.
@@ -30,18 +29,12 @@ fn vs_main(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {
     return vec4(pos[vi], 0.0, 1.0);
 }
 
-/// The camera-relative position at AO texel `h`; `w` is 0 where nothing was drawn.
-fn position_at(h: vec2<i32>) -> vec4<f32> {
-    let full_last = vec2<i32>(textureDimensions(t_position_rel_camera)) - vec2<i32>(1);
-    return textureLoad(t_position_rel_camera, clamp(h * 2, vec2<i32>(0), full_last), 0);
-}
-
 @fragment
 fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
     let iuv = vec2<i32>(i32(frag_coord.x), i32(frag_coord.y));
-    let centre = position_at(iuv);
-    if (abs(centre.w) < 0.5) {
-        return vec4(1.0);
+    let centre = textureLoad(t_ao, iuv, 0);
+    if (centre.w < 0.0) {
+        return centre;
     }
     let full_last = vec2<i32>(textureDimensions(t_normal)) - vec2<i32>(1);
     let normal = normalize(textureLoad(t_normal, clamp(iuv * 2, vec2<i32>(0), full_last), 0).xyz);
@@ -55,15 +48,14 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
     for (var x = -2; x <= 2; x++) {
         for (var y = -2; y <= 2; y++) {
             let h = clamp(iuv + vec2(x, y), vec2<i32>(0), last);
-            let p = position_at(h);
-            if (abs(p.w) < 0.5 || abs(dot(p.xyz - centre.xyz, normal)) > tolerance || length(p.xyz - centre.xyz) > reach) {
+            let p = textureLoad(t_ao, h, 0);
+            if (p.w < 0.0 || abs(dot(p.xyz - centre.xyz, normal)) > tolerance || length(p.xyz - centre.xyz) > reach) {
                 continue;
             }
-            sum += textureLoad(t_ao, h, 0).r;
+            sum += p.w;
             weight += 1.0;
         }
     }
     // The centre always counts, so `weight` is at least 1.
-    let ao = sum / weight;
-    return vec4(ao, ao, ao, 1.0);
+    return vec4(centre.xyz, sum / weight);
 }

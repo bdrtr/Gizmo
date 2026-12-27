@@ -13,6 +13,7 @@ struct AoParams {
     _pad2: f32,
 };
 
+// `ssao_blur.wgsl`'s: the point (camera-relative) in `xyz`, its AO in `w`, below zero where nothing was drawn.
 @group(0) @binding(0) var t_ao:  texture_2d<f32>;
 @group(0) @binding(1) var s_ao:  sampler;
 @group(0) @binding(2) var<uniform> params: AoParams;
@@ -67,15 +68,17 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     for (var j = 0; j < 4; j++) {
         let o = vec2<i32>(j & 1, j >> 1);
         let h = clamp(base + o, vec2<i32>(0), half_last);
-        let p = textureLoad(t_position_rel_camera, clamp(h * 2, vec2<i32>(0), full_last), 0);
-        let ao = textureLoad(t_ao, h, 0).r;
+        let p = textureLoad(t_ao, h, 0);
+        let drawn = p.w >= 0.0;
+        // (Nothing drawn there: no occlusion.)
+        let ao = select(1.0, p.w, drawn);
         let apart = length(p.xyz - here.xyz);
-        let gap = select(1e30, apart, abs(p.w) >= 0.5);
+        let gap = select(1e30, apart, drawn);
         if (gap < nearest_gap) {
             nearest_gap = gap;
             nearest_ao = ao;
         }
-        if (abs(p.w) >= 0.5 && abs(dot(p.xyz - here.xyz, normal)) <= tolerance && apart <= reach) {
+        if (drawn && abs(dot(p.xyz - here.xyz, normal)) <= tolerance && apart <= reach) {
             let w = select(1.0 - f.x, f.x, o.x == 1) * select(1.0 - f.y, f.y, o.y == 1);
             sum += ao * w;
             weight += w;

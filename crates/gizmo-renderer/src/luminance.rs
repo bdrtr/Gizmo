@@ -38,9 +38,10 @@ use wgpu::util::DeviceExt;
 
 /// How many partial sums the tile pass produces.
 ///
-/// 256 workgroups covers a 4K frame at ~32 k texels each, and keeps the final pass to one workgroup
-/// of 64 walking 256 values. Larger would push more work into the serial pass for no gain.
-const PARTIALS: u32 = 256;
+/// Each walks its share of the frame a texel at a time, waiting for each, so a card is as busy as there are
+/// workgroups: 256 of them left an RTX 3050 mostly idle (0.31 ms of a 1080p frame, 0.13 with 1024, and no
+/// less with 4096). The final pass is one workgroup of 64, sixteen values each.
+const PARTIALS: u32 = 1024;
 
 /// Workgroup size, matching `@workgroup_size(64)` in the shader. Both must agree or the tree
 /// reduction reads uninitialised scratch.
