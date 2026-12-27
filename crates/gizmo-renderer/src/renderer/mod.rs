@@ -1205,7 +1205,7 @@ impl Renderer {
         self.scene.water.set(&self.queue, water);
         #[cfg(not(gizmo_forward_only))]
         if water.inside.is_some() && self.scene.water.inside.is_none() {
-            self.scene.water.inside = Some(crate::water::inside_pipeline(
+            self.scene.water.inside = Some(crate::water::InsidePasses::new(
                 &self.device,
                 &self.scene.global_bind_group_layout,
                 &self.scene.shadow_bind_group_layout,
@@ -1230,30 +1230,20 @@ impl Renderer {
     /// Puts the water before a camera inside it, over the frame as it was last captured
     /// ([`behind`](Self::behind)): the water's surface drawn, what blends over it not yet.
     #[cfg(not(gizmo_forward_only))]
-    pub fn record_inside_water(&self, encoder: &mut wgpu::CommandEncoder) {
-        let Some(pipeline) = self.scene.water.inside.as_ref() else {
+    pub fn record_inside_water(&mut self, encoder: &mut wgpu::CommandEncoder) {
+        // (Taken out while it draws: what it draws with is the rest of the renderer.)
+        let Some(mut inside) = self.scene.water.inside.take() else {
             return;
         };
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("Underwater"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &self.post.hdr_texture_view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
-        pass.set_pipeline(pipeline);
-        pass.set_bind_group(0, self.scene.view_bind_group(), &[]);
-        pass.set_bind_group(2, &self.scene.shadow_bind_group, &[]);
-        pass.draw(0..3, 0..1);
+        let frame = &self.post.hdr_texture;
+        inside.record(
+            &self.device,
+            encoder,
+            (&self.post.hdr_texture_view, (frame.width(), frame.height())),
+            self.scene.view_bind_group(),
+            &self.scene.shadow_bind_group,
+        );
+        self.scene.water.inside = Some(inside);
     }
 
     /// The rooms the sky does not light, from now on (up to

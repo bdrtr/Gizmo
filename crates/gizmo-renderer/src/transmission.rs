@@ -10,7 +10,7 @@
 //! The texture is allocated the first frame that draws glass and dropped on a resize, so a game
 //! without glass pays neither the memory (about 21 MB at 1080p) nor the copy.
 //!
-//! Blended water ([`crate::water`]) reads the copy too, and is itself seen through glass: with both in view
+//! Blended water ([`crate::water`]) reads the copy too, without its mip chain, and is itself seen through glass: with both in view
 //! the frame is copied for the water, the water is drawn, and the frame is copied again for the glass.
 //!
 //! It costs what any screen-space method costs: only what is on screen can show through, one pane
@@ -228,17 +228,21 @@ impl BehindSurface {
     /// [`capture`](Self::capture), of the frame with the air drawn over it.
     pub fn capture_air(&self, encoder: &mut wgpu::CommandEncoder, depth: &wgpu::Texture) {
         if let Some((air, _)) = &self.air {
-            self.capture(encoder, air, depth);
+            self.capture(encoder, air, depth, true);
         }
     }
 
-    /// Copies the frame and its depth as they stand and rebuilds the mip chain. `depth` is the
-    /// frame's depth buffer, the size of `frame`.
+    /// Copies the frame and its depth as they stand and, for `blurred`, rebuilds the mip chain. `depth`
+    /// is the frame's depth buffer, the size of `frame`.
+    ///
+    /// The chain is rough glass's: water reads the frame itself, so a copy made for water alone goes
+    /// without (the smaller levels then hold whatever they held).
     pub fn capture(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         frame: &wgpu::Texture,
         depth: &wgpu::Texture,
+        blurred: bool,
     ) {
         let extent = wgpu::Extent3d {
             width: frame.width(),
@@ -251,6 +255,9 @@ impl BehindSurface {
             extent,
         );
         encoder.copy_texture_to_texture(depth.as_image_copy(), self.depth.as_image_copy(), extent);
+        if !blurred {
+            return;
+        }
         for (target, source) in &self.levels {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("behind glass downsample"),

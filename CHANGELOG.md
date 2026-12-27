@@ -50,6 +50,14 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **The water before a camera inside it costs a quarter less.** Found by `dipkent`, 1920 x 1080 on an
+  RTX 3050: 3.1 ms to 2.25. Turned off part by part, two thirds of it was not the water's own pass. The
+  copies of the frame water reads no longer build the blurred levels only rough glass reads (0.15 ms each,
+  one a frame seen from over the sea, two from under it). The sun's shafts are marched at half the frame's
+  size each way, 128 points between every sixteen texels, and laid together evenly: less grain in open
+  water than the full-size march had (`the_shafts_under_water_show_no_weave`). The surface seen from below
+  no longer works out the sky it does not reflect. `gpu.underwater` is the water's pass alone;
+  `gpu.water`, `gpu.air` and `gpu.behind` are what it held besides.
 - **A model can be built a part a frame, and a subtree is despawned as one.** Found by `dipkent`: the
   frame its next level was built in took 38 to 47 ms, the 1500 entities of a `GltfModel` made, copied for
   the draw and the old level's 1400 taken away. `BuildOverFrames` (`gizmo::renderer::gltf_model`) beside

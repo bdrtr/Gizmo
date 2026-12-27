@@ -1723,6 +1723,61 @@ fn water_under_a_roof_is_lit_only_where_the_sun_gets_in() {
     );
 }
 
+/// The shafts are marched at half the frame's size: none of that shows. In open water, where nothing but
+/// the shafts changes from pixel to pixel, no pixel stands out of its neighbours — a weave of the march's
+/// own points did — while the shafts themselves are there.
+#[cfg(not(gizmo_forward_only))]
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn the_shafts_under_water_show_no_weave() {
+    let open_water = |shafts: f32| {
+        draw(move |scene| {
+            scene.renderer.sky = Some(Sky::uniform([0.4, 0.4, 0.4]));
+            let mut inside = Underwater::new(Vec3::new(0.02, 0.17, 0.24), 30.0);
+            inside.shafts = shafts;
+            scene
+                .renderer
+                .set_water(Water::new(Sea::still(0.0)).with_inside(inside));
+            let world = &mut *scene.world;
+            water_surface(world, 0.5, 96, 1.0);
+            world.spawn_bundle((
+                Transform::new(Vec3::ZERO)
+                    .with_rotation(Quat::from_rotation_arc(Vec3::NEG_Z, Vec3::NEG_Y)),
+                GlobalTransform::default(),
+                DirectionalLight::new(Vec3::ONE, 5.0, LightRole::Sun),
+            ));
+            let ahead = -std::f32::consts::FRAC_PI_2;
+            camera(world, Vec3::new(0.0, -8.0, 0.0), ahead, 0.0);
+        })
+    };
+    let (Some(with), Some(without)) = (open_water(1.0), open_water(0.0)) else {
+        return;
+    };
+    const SIZE: usize = self::SIZE as usize;
+    // What the shafts alone add: the frame's own grain is in both pictures.
+    let added = |i: usize| {
+        (0..3)
+            .map(|c| f32::from(with[i][c]) - f32::from(without[i][c]))
+            .sum::<f32>()
+    };
+    // Below the middle, away from the surface: how far a pixel is from the mean of the four two pixels off
+    // (a texel of the shafts is two wide), and how much the shafts change the picture at all.
+    let (mut weave, mut shown, mut n) = (0.0, 0.0f32, 0.0);
+    for y in SIZE / 2..SIZE - 2 {
+        for x in 2..SIZE - 2 {
+            let i = y * SIZE + x;
+            let round = added(i - 2) + added(i + 2) + added(i - 2 * SIZE) + added(i + 2 * SIZE);
+            weave += (added(i) - 0.25 * round).abs();
+            shown = shown.max(added(i).abs());
+            n += 1.0;
+        }
+    }
+    weave /= n;
+    eprintln!("weave {weave:.3} levels, shafts up to {shown}");
+    assert!(shown > 6.0, "no shafts to look at: {shown} levels");
+    assert!(weave < 0.75, "the march's points show: {weave} levels");
+}
+
 /// From over the water, its inside changes nothing.
 #[test]
 #[ignore = "requires a GPU adapter"]

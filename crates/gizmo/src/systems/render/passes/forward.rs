@@ -176,7 +176,7 @@ pub fn record_forward_and_fluid(
             world_end
         };
         if water_end > world_end {
-            capture_behind(encoder, renderer, None);
+            capture_behind(encoder, renderer, None, false);
             let mut render_pass =
                 begin_forward_pass(encoder, renderer, wgpu::LoadOp::Load, wgpu::LoadOp::Load);
             draw_forward_items(
@@ -191,15 +191,19 @@ pub fn record_forward_and_fluid(
         // bubbles, what drifts — which stands too near for the water to take, and has no depth to tell it by.
         #[cfg(not(gizmo_forward_only))]
         if in_water {
+            // (The surface to a mark of its own: a sea's grid seen from below is not the water before the eye.)
+            renderer.gpu_mark(encoder, "gpu.water");
             // (The air's light first: it stands over the water, and the water takes it with the rest.)
             super::screen_space::record_screen_space_effects(encoder, renderer);
-            capture_behind(encoder, renderer, None);
+            renderer.gpu_mark(encoder, "gpu.air");
+            capture_behind(encoder, renderer, None, false);
+            renderer.gpu_mark(encoder, "gpu.behind");
             renderer.record_inside_water(encoder);
             renderer.gpu_mark(encoder, "gpu.underwater");
         }
         if has_glass || (has_water && !in_water) {
             let air = has_glass && simulations && renderer.air_behind_glass;
-            capture_behind(encoder, renderer, air.then_some((camera, clock)));
+            capture_behind(encoder, renderer, air.then_some((camera, clock)), has_glass);
         }
         if water_end < draw_items.len() {
             let mut render_pass =
@@ -264,13 +268,14 @@ fn capture_behind(
     encoder: &mut wgpu::CommandEncoder,
     renderer: &mut Renderer,
     air: Option<(gizmo_math::Vec3, f32)>,
+    blurred: bool,
 ) {
     let Some(behind) = renderer.behind.as_ref() else {
         return;
     };
     let depth = renderer.depth_texture_view.texture();
     let Some(((camera, clock), target)) = air.zip(behind.air_target()) else {
-        behind.capture(encoder, &renderer.post.hdr_texture, depth);
+        behind.capture(encoder, &renderer.post.hdr_texture, depth, blurred);
         return;
     };
     behind.copy_for_air(encoder, &renderer.post.hdr_texture);

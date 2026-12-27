@@ -732,9 +732,9 @@ pub(crate) struct WaterState {
     pub(crate) chop: crate::chop::Chop,
     /// Whether a game has set its water, which is what draws them.
     pub(crate) set: bool,
-    /// The pass that puts the water before a camera inside it ([`Underwater`]), once a water has one.
+    /// What puts the water before a camera inside it ([`Underwater`]), once a water has one.
     #[cfg(not(gizmo_forward_only))]
-    pub(crate) inside: Option<wgpu::RenderPipeline>,
+    pub(crate) inside: Option<InsidePasses>,
 }
 
 impl WaterState {
@@ -794,51 +794,197 @@ impl WaterState {
     }
 }
 
-/// The full-screen pass that puts the water before a camera inside it: `water.wgsl`'s `fs_inside`, over
-/// the frame as group 0 holds it (`Renderer::behind`), with the sun's shadow in the shadow group.
+/// What puts the water before a camera inside it, three full-screen passes of `water.wgsl` over the frame as
+/// group 0 holds it (`Renderer::behind`), with the sun's shadow in the shadow group: the sun's shafts
+/// (`fs_shafts`), marched at half the frame's size each way, their points laid together evenly
+/// (`fs_shafts_even`), and the water itself (`fs_inside`), which lays them on by how far each pixel's line
+/// goes. The march was the most of it at the frame's own size.
 #[cfg(not(gizmo_forward_only))]
-pub(crate) fn inside_pipeline(
-    device: &wgpu::Device,
-    global: &wgpu::BindGroupLayout,
-    shadow: &wgpu::BindGroupLayout,
-) -> wgpu::RenderPipeline {
-    let shader = crate::pipeline::load_shader_composed(
-        device,
-        "demo/assets/shaders/water.wgsl",
-        include_str!("shaders/water.wgsl"),
-        "Underwater Shader",
-    );
-    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("underwater layout"),
-        bind_group_layouts: &[Some(global), None, Some(shadow)],
-        immediate_size: 0,
-    });
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("underwater"),
-        layout: Some(&layout),
-        vertex: wgpu::VertexState {
-            module: &shader,
-            entry_point: Some("vs_inside"),
-            compilation_options: Default::default(),
-            buffers: &[],
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: &shader,
-            entry_point: Some("fs_inside"),
-            compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: wgpu::TextureFormat::Rgba16Float,
-                blend: None,
+pub(crate) struct InsidePasses {
+    shafts: wgpu::RenderPipeline,
+    even: wgpu::RenderPipeline,
+    water: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
+    /// The shafts of a frame this size, as marched and evened: each a target, and it as group 1.
+    targets: Option<((u32, u32), [(wgpu::TextureView, wgpu::BindGroup); 2])>,
+}
+
+/// How much sun, and how long the line was: a length in metres wants the range, not the bits.
+#[cfg(not(gizmo_forward_only))]
+const SHAFTS_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
+
+#[cfg(not(gizmo_forward_only))]
+impl InsidePasses {
+    pub(crate) fn new(
+        device: &wgpu::Device,
+        global: &wgpu::BindGroupLayout,
+        shadow: &wgpu::BindGroupLayout,
+    ) -> Self {
+        let shader = crate::pipeline::load_shader_composed(
+            device,
+            "demo/assets/shaders/water.wgsl",
+            include_str!("shaders/water.wgsl"),
+            "Underwater Shader",
+        );
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("underwater shafts"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 9,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    multisampled: false,
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                },
+                count: None,
+            }],
+        });
+        let pipeline = |label, entry, own, format, write_mask| {
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some(label),
+                bind_group_layouts: &[Some(global), own, Some(shadow)],
+                immediate_size: 0,
+            });
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_inside"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(entry),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: None,
+                        write_mask,
+                    })],
+                }),
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        Self {
+            shafts: pipeline(
+                "underwater shafts",
+                "fs_shafts",
+                None,
+                SHAFTS_FORMAT,
+                wgpu::ColorWrites::ALL,
+            ),
+            even: pipeline(
+                "underwater shafts, evened",
+                "fs_shafts_even",
+                Some(&layout),
+                SHAFTS_FORMAT,
+                wgpu::ColorWrites::ALL,
+            ),
+            water: pipeline(
+                "underwater",
+                "fs_inside",
+                Some(&layout),
+                wgpu::TextureFormat::Rgba16Float,
                 // The HDR target's alpha is the fog of war's weight, which this keeps.
-                write_mask: wgpu::ColorWrites::COLOR,
-            })],
-        }),
-        primitive: wgpu::PrimitiveState::default(),
-        depth_stencil: None,
-        multisample: wgpu::MultisampleState::default(),
-        multiview_mask: None,
-        cache: None,
-    })
+                wgpu::ColorWrites::COLOR,
+            ),
+            layout,
+            targets: None,
+        }
+    }
+
+    /// Draws them over `frame`, whose size is `size`.
+    pub(crate) fn record(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        (frame, size): (&wgpu::TextureView, (u32, u32)),
+        global: &wgpu::BindGroup,
+        shadow: &wgpu::BindGroup,
+    ) {
+        if self.targets.as_ref().is_none_or(|t| t.0 != size) {
+            let target = || {
+                let view = device
+                    .create_texture(&wgpu::TextureDescriptor {
+                        label: Some("underwater shafts"),
+                        size: wgpu::Extent3d {
+                            width: size.0.div_ceil(2).max(1),
+                            height: size.1.div_ceil(2).max(1),
+                            depth_or_array_layers: 1,
+                        },
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format: SHAFTS_FORMAT,
+                        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                            | wgpu::TextureUsages::TEXTURE_BINDING,
+                        view_formats: &[],
+                    })
+                    .create_view(&wgpu::TextureViewDescriptor::default());
+                let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("underwater shafts"),
+                    layout: &self.layout,
+                    entries: &[wgpu::BindGroupEntry {
+                        binding: 9,
+                        resource: wgpu::BindingResource::TextureView(&view),
+                    }],
+                });
+                (view, group)
+            };
+            self.targets = Some((size, [target(), target()]));
+        }
+        let Some((_, [(marched, marched_group), (even, even_group)])) = &self.targets else {
+            return;
+        };
+        let clear = wgpu::LoadOp::Clear(wgpu::Color::BLACK);
+        for (label, pipeline, view, load, own) in [
+            ("Underwater shafts", &self.shafts, marched, clear, None),
+            (
+                "Underwater shafts, evened",
+                &self.even,
+                even,
+                clear,
+                Some(marched_group),
+            ),
+            (
+                "Underwater",
+                &self.water,
+                frame,
+                wgpu::LoadOp::Load,
+                Some(even_group),
+            ),
+        ] {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some(label),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, global, &[]);
+            if let Some(own) = own {
+                pass.set_bind_group(1, own, &[]);
+            }
+            pass.set_bind_group(2, shadow, &[]);
+            pass.draw(0..3, 0..1);
+        }
+    }
 }
 
 /// A flat grid for a sea that reaches the horizon: fine round its centre and coarser ring by ring,

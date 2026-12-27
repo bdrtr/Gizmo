@@ -875,13 +875,17 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
     let reflected = mix(clear_sky(R, rough), captured, standing);
     let f = in.reflectance + (1.0 - in.reflectance) * fresnel;
 #else
-    var reflected = sky(R, rough);
+    var reflected = vec3<f32>(0.0);
+    // (Seen from below it reflects no sky, and the sky's clouds are the dearest thing here.)
+    if (front) {
+        reflected = sky(R, rough);
 #ifdef CLOUD_CUBES
-    reflected = clouds_over(
-        reflected, R, rough, t_clouds, s_behind, scene.cloud_moved, scene.cloud_state, scene.sky_zenith.a,
-        vec2<f32>(scene.sky_horizon.w, scene.sky_ground.w),
-    );
+        reflected = clouds_over(
+            reflected, R, rough, t_clouds, s_behind, scene.cloud_moved, scene.cloud_state, scene.sky_zenith.a,
+            vec2<f32>(scene.sky_horizon.w, scene.sky_ground.w),
+        );
 #endif
+    }
     let f = fresnel;
 #endif
 
@@ -1210,6 +1214,118 @@ fn vs_inside(@builtin(vertex_index) vi: u32) -> InsideOutput {
     return out;
 }
 
+// The sun's shafts in the water, marched ahead of the pass that puts the water before the eye and at half
+// its resolution each way: r = how much of the sun comes down to the line of sight, 1 about its mean in
+// open water, g = how far the line went, by which `shafts_here` tells whose they are.
+@group(1) @binding(9)
+var t_shafts: texture_2d<f32>;
+
+// How far along a line `dist` long the shafts are marched: past it the water has taken them.
+fn shaft_reach(dist: f32) -> f32 {
+    return min(dist, 1.4 / water.extinction.g);
+}
+
+// The sun through the waves, and past what floats on them, at points along the line.
+@fragment
+fn fs_shafts(in: InsideOutput) -> @location(0) vec2<f32> {
+    if (water.extinction.a * scene.sun_direction.w <= 0.0) {
+        return vec2<f32>(water.open.x, 0.0);
+    }
+    let eye = scene.camera_pos.xyz;
+    let t = scene.cascade_params.z;
+    // The frame's pixel nearest this texel's middle.
+    let dims = vec2<f32>(textureDimensions(t_behind_depth));
+    let pixel = vec2<i32>(in.position.xy * 2.0);
+    let uv = (vec2<f32>(pixel) + 0.5) / dims;
+    let far = scene.inv_view_proj * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0, 1.0);
+    let ray = normalize(far.xyz / far.w - eye);
+    let there = behind_point(pixel);
+    var dist = 1.0e4;
+    if (there.w > 0.0) {
+        dist = distance(there.xyz, eye);
+    }
+    // In the open what is shaded still has the light of the water around it; under a roof, none.
+    let open = water.open.x;
+    let to_sun = sun_in_water();
+    let reach = shaft_reach(dist);
+    // Every four by four texels ask for 128 points between them, each texel for eight of its own, and
+    // `fs_shafts_even` lays them together evenly: none of it is left to see. (Strewn by a noise it showed
+    // as a weave in open water, which TAA did not take out; and 32 points were too few for the net's
+    // bright threads, which stood in the shafts as ribbons.)
+    let texel = vec2<u32>(in.position.xy) & vec2<u32>(3u);
+    let order = (texel.x ^ texel.y) * 2u + texel.y;
+    let own = f32((order & 3u) * 4u + ((((texel.x ^ texel.y) >> 1u) * 2u) + (texel.y >> 1u)));
+    let texels = vec4<f32>(sun_texel(0), sun_texel(1), sun_texel(2), sun_texel(3));
+    var sum = 0.0;
+    var weights = 0.0;
+    for (var i = 0; i < 8; i += 1) {
+        let point = f32(i) * 16.0 + own;
+        let s = reach * (point + 0.5) / 128.0;
+        let p = eye + ray * s;
+        let below = max(water.shape.y - p.y, 0.0);
+        let entry = p + to_sun * (below / to_sun.y);
+        let w = exp(-water.extinction.g * s);
+        // What floats on the water shades it with a soft edge, softer the further down.
+        let turn = 6.2832 * fract(point * 0.618034);
+        // Under a roof what shades it is in the water with it, and the shadow is asked for where it stands.
+        let soft = mix(0.25, 0.15 + 0.12 * below, open);
+        let asked = mix(p, entry, open);
+        let stray = vec2<f32>(cos(turn), sin(turn)) * soft * sqrt(fract((point + 0.5) * 0.754878));
+        sum += w * mix(0.25 * open, 1.0, sun_over_soft(asked + vec3<f32>(stray.x, 0.0, stray.y), soft, texels)) * mix(1.0, light_net(entry.xz * 0.42, t * 0.6), 0.75);
+        weights += w;
+    }
+    return vec2<f32>(sum / max(weights, 1.0e-4), dist);
+}
+
+// How much a texel of the shafts whose line is `dist` long counts for a line whose own reach is `here`: by
+// how near the two are, so that the shafts marched past a wall do not lie on it. (Lengths past the reach
+// are one: both lines were marched whole.)
+fn shaft_likeness(dist: f32, here: f32) -> f32 {
+    return 1.0 / (0.01 + abs(shaft_reach(dist) - here) / max(here, 0.1));
+}
+
+// The mean of the four by four texels round this one's far corner: one of each kind `fs_shafts` makes,
+// wherever the sixteen begin.
+@fragment
+fn fs_shafts_even(in: InsideOutput) -> @location(0) vec2<f32> {
+    let last = vec2<i32>(textureDimensions(t_shafts)) - 1;
+    let pixel = vec2<i32>(in.position.xy);
+    let dist = textureLoad(t_shafts, pixel, 0).g;
+    let here = shaft_reach(dist);
+    var sum = 0.0;
+    var weight = 0.0;
+    for (var y = -1; y < 3; y += 1) {
+        for (var x = -1; x < 3; x += 1) {
+            let texel = textureLoad(t_shafts, clamp(pixel + vec2<i32>(x, y), vec2<i32>(0), last), 0).rg;
+            let w = shaft_likeness(texel.g, here);
+            sum += texel.r * w;
+            weight += w;
+        }
+    }
+    return vec2<f32>(sum / weight, dist);
+}
+
+// The shafts before the frame's pixel at `at`, whose line is `dist` long: the four texels round it.
+fn shafts_here(at: vec2<f32>, dist: f32) -> f32 {
+    let last = vec2<i32>(textureDimensions(t_shafts)) - 1;
+    // (Each stands for its far corner, half a texel on: `fs_shafts_even`.)
+    let p = at * 0.5 - 1.0;
+    let base = vec2<i32>(floor(p));
+    let f = p - floor(p);
+    let here = shaft_reach(dist);
+    var sum = 0.0;
+    var weight = 0.0;
+    for (var k = 0; k < 4; k += 1) {
+        let corner = vec2<i32>(k & 1, k >> 1);
+        let texel = textureLoad(t_shafts, clamp(base + corner, vec2<i32>(0), last), 0).rg;
+        let bilinear = select(1.0 - f.x, f.x, corner.x == 1) * select(1.0 - f.y, f.y, corner.y == 1);
+        let w = bilinear * shaft_likeness(texel.g, here);
+        sum += texel.r * w;
+        weight += w;
+    }
+    return sum / max(weight, 1.0e-6);
+}
+
 @fragment
 fn fs_inside(in: InsideOutput) -> @location(0) vec4<f32> {
     let pixel = vec2<i32>(in.position.xy);
@@ -1264,36 +1380,16 @@ fn fs_inside(in: InsideOutput) -> @location(0) vec4<f32> {
     let rate = loss - down_loss() * ray.y;
     let at_eye = exp(-down_loss() * depth);
     let gathered = loss / rate * at_eye * (vec3<f32>(1.0) - exp(-rate * dist));
-    // The sun's part in shafts: how much of it comes down through the waves, and past what floats on
-    // them, at points along the line.
+    // The sun's part in shafts (`fs_shafts`).
     // In the open what is shaded still has the light of the water around it; under a roof, none.
     let open = water.open.x;
     var shafts = open;
     let strength = water.extinction.a * has_sun;
     if (strength > 0.0) {
-        let reach = min(dist, 1.4 / loss.g);
-        let jitter = fract(52.9829189 * fract(dot(in.position.xy, vec2<f32>(0.06711056, 0.00583715))) + t * 7.0);
-        let texels = vec4<f32>(sun_texel(0), sun_texel(1), sun_texel(2), sun_texel(3));
-        var sum = 0.0;
-        var weights = 0.0;
-        for (var i = 0; i < 8; i += 1) {
-            let s = reach * (f32(i) + jitter) / 8.0;
-            let p = eye + ray * s;
-            let below = max(water.shape.y - p.y, 0.0);
-            let entry = p + to_sun * (below / to_sun.y);
-            let w = exp(-loss.g * s);
-            // What floats on the water shades it with a soft edge, softer the further down.
-            let turn = 6.2832 * fract(jitter * 7.0 + f32(i) * 0.618);
-            // Under a roof what shades it is in the water with it, and the shadow is asked for where it stands.
-            let soft = mix(0.25, 0.15 + 0.12 * below, open);
-            let asked = mix(p, entry, open);
-            let stray = vec2<f32>(cos(turn), sin(turn)) * soft * sqrt(fract(jitter * 13.0 + f32(i) * 0.37));
-            sum += w * mix(0.25 * open, 1.0, sun_over_soft(asked + vec3<f32>(stray.x, 0.0, stray.y), soft, texels)) * mix(1.0, light_net(entry.xz * 0.42, t * 0.6), 0.75);
-            weights += w;
-        }
+        let reach = shaft_reach(dist);
         // (Past what is marched, the shafts have run together.)
         let marched = (1.0 - exp(-loss.g * reach)) / max(1.0 - exp(-loss.g * dist), 1.0e-4);
-        shafts = mix(open, sum / max(weights, 1.0e-4), clamp(marched, 0.0, 1.0) * strength);
+        shafts = mix(open, shafts_here(in.position.xy, dist), clamp(marched, 0.0, 1.0) * strength);
     }
     colour = colour * exp(-loss * dist)
         + (water_glow(ray, in.sky_light) + water_sunglow(ray) * shafts) * gathered;
