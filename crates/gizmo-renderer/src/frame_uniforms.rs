@@ -859,9 +859,13 @@ impl SceneUniforms {
             sky_ground: environment.sky.map_or([0.0; 4], |s| {
                 [s.ground[0], s.ground[1], s.ground[2], flash[1]]
             }),
-            wetness: environment.wetness.map_or([0.0; 4], |w| {
-                w.uniform(environment.rainfall.map_or(0.0, |r| r.ripples))
-            }),
+            wetness: {
+                // (The rain rings a sea or a lake whether or not it has wetted the ground.)
+                let ripples = environment.rainfall.map_or(0.0, |r| r.ripples);
+                environment
+                    .wetness
+                    .map_or([0.0, 0.0, 0.0, ripples.max(0.0)], |w| w.uniform(ripples))
+            },
             rain_view_proj: environment
                 .rain_map
                 .map_or(Mat4::IDENTITY, |(m, _)| m)

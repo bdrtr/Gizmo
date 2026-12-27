@@ -1551,8 +1551,9 @@ fn through_a_pane(pane: bool, rain: Option<bool>) -> Option<Vec<[u8; 3]>> {
             DirectionalLight::new(Vec3::ONE, 3.0, gizmo::renderer::components::LightRole::Sun),
         );
         if pane {
+            // All of the view, and no more of a roof than that: it keeps the rain off what is under it.
             world.spawn_bundle((
-                Transform::new(Vec3::new(0.0, 9.0, 0.0)).with_scale(Vec3::new(8.0, 0.01, 8.0)),
+                Transform::new(Vec3::new(0.0, 9.0, 0.0)).with_scale(Vec3::new(0.8, 0.01, 0.8)),
                 GlobalTransform::default(),
                 MeshSource("standard_cube".into()),
                 MaterialDesc::new()
@@ -1836,4 +1837,48 @@ fn an_inside_is_not_seen_from_over_the_water() {
         .flat_map(|(a, b)| (0..3).map(move |i| a[i].abs_diff(b[i])))
         .max();
     assert!(worst <= Some(3), "a pixel is {worst:?} levels off");
+}
+
+/// **Falling rain rings the water it reaches.** A flat sea under rain that draws no drops, over ground
+/// that was never wetted: seen from low over it the rings are in its picture; under a wide roof the
+/// water is as it is with no rain. (No rain map on the forward-only path: nothing keeps the rain off.)
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn rain_rings_the_sea_and_not_under_a_roof() {
+    let seen = |rings: f32, roof: bool| {
+        draw(move |scene| {
+            let mut rain = gizmo::renderer::rain::Rainfall::default();
+            (rain.drops, rain.splash_cells, rain.ripples) = (0, 0, rings);
+            scene.renderer.rainfall = Some(rain);
+            scene
+                .renderer
+                .set_water(Water::new(Sea::still(0.0)).with_ripples(0.0));
+            scene.renderer.sky = Some(Sky::gradient([0.1, 0.3, 0.9], [1.0; 3], [0.0; 3]));
+            let world = &mut *scene.world;
+            water_surface(world, 0.25, 64, 1.0);
+            world.spawn_bundle(DirectionalLightBundle::default());
+            if roof {
+                world.spawn_bundle((
+                    Transform::new(Vec3::new(0.0, 6.0, 0.0)).with_scale(Vec3::new(60.0, 0.2, 60.0)),
+                    GlobalTransform::default(),
+                    MeshSource("standard_cube".into()),
+                    MaterialDesc::new().with_pbr(Vec4::ONE, 0.8, 0.0),
+                    MeshRenderer::new(),
+                ));
+            }
+            camera(world, Vec3::new(0.0, 0.7, 0.0), 0.0, -0.35);
+        })
+    };
+    let changed = |roof: bool| {
+        let (dry, rain) = (seen(0.0, roof)?, seen(90.0, roof)?);
+        let far = |(a, b): (&[u8; 3], &[u8; 3])| (0..3).any(|i| a[i].abs_diff(b[i]) > 3);
+        Some(dry.iter().zip(&rain).filter(|p| far(*p)).count())
+    };
+    let (Some(open), Some(under)) = (changed(false), changed(true)) else {
+        return;
+    };
+    println!("{open} pixels ringed in the open, {under} under the roof");
+    assert!(open > 250, "{open} pixels ringed");
+    #[cfg(not(gizmo_forward_only))]
+    assert_eq!(under, 0, "{under} pixels ringed under a roof");
 }

@@ -746,17 +746,17 @@ fn scene_setup(
     #[cfg(not(target_arch = "wasm32"))]
     renderer.sync_light_cookies(world);
     // The rain map (`gizmo_renderer::rain_map`): the scene's depth from straight above, around this
-    // camera, so that what is under cover stays dry. Drawn every frame the scene is wet — what covers
-    // moves, and what streams in arrives — on the desktop, by a view that draws shadow maps.
-    let rain_map =
-        (!cfg!(gizmo_forward_only) && !simple && renderer.wetness.is_some_and(|w| w.level > 0.0))
-            .then(|| {
-                let res = renderer.shadow_settings.resolution.max(1);
-                (
-                    crate::renderer::rain_map::RainMap::view_proj(cam_pos, res),
-                    res,
-                )
-            });
+    // camera, so that what is under cover stays dry, and what falls stops at it. Drawn every frame the scene
+    // is wet or it rains — what covers moves, and what streams in arrives — on the desktop, by a view that
+    // draws shadow maps.
+    let wet = renderer.wetness.is_some_and(|w| w.level > 0.0) || renderer.rainfall.is_some();
+    let rain_map = (!cfg!(gizmo_forward_only) && !simple && wet).then(|| {
+        let res = renderer.shadow_settings.resolution.max(1);
+        (
+            crate::renderer::rain_map::RainMap::view_proj(cam_pos, res),
+            res,
+        )
+    });
     let setup = collect_scene_setup(
         world,
         &SceneSetupInputs {

@@ -50,6 +50,11 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Falling rain rings a sea or a lake, and stops at a roof over dry ground.** `Rainfall::ripples` rang puddles
+  only: a storm at sea fell on water that took no notice. The water shader now has the same rings, riding with the
+  waves, as roughness where a pixel is wider than they are, and none under a roof. For that the rain map is drawn
+  whenever it rains, no longer only when `Renderer::wetness` is set; without it rain fell through what covers it,
+  a glass roof included.
 - **`DrawDistance` can dissolve instead of switching: `with_crossfade(metres)`.** A model and its stand-in changed
   places in one frame, an island's trees all at once. Over a band about the edge the two are now drawn together,
   each with its share of the pixels, by the pattern a `LodGroup`'s levels split them by; shadows are split the same

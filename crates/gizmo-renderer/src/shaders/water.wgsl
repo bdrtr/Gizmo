@@ -13,6 +13,10 @@
 #endif
 #endif
 #import gizmo::fog::height_fog
+#import gizmo::surface::{rain_ripples}
+#ifdef RAIN_MAP
+#import gizmo::common::{rain_exposure}
+#endif
 
 @group(0) @binding(0)
 var<uniform> scene: SceneUniforms;
@@ -766,6 +770,19 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
         let flat = surface.normal / max(surface.normal.y, 0.05);
         let lean = clamp(slope, vec2<f32>(-1.0), vec2<f32>(1.0)) * seen;
         surface.normal = normalize(vec3<f32>(flat.x - lean.x, 1.0, flat.z - lean.y));
+    }
+    // The rings falling rain leaves, as on a puddle (`rain_ripples`), where nothing keeps it off: on the
+    // water, so that they ride with it.
+    if (scene.wetness.w > 0.0) {
+        var open = 1.0;
+#ifdef RAIN_MAP
+        open = rain_exposure(t_shadow, s_shadow, i32(#{RAIN_LAYER}), scene.rain_view_proj, scene.rain_params, in.world_position);
+#endif
+        let resting = vec3<f32>(in.rest.x, 0.0, in.rest.y);
+        let rings = rain_ripples(scene.wetness, resting, time, footprint, vec3<f32>(0.0, open, 0.0));
+        let flat = surface.normal / max(surface.normal.y, 0.05);
+        surface.normal = normalize(vec3<f32>(flat.x - rings.x, 1.0, flat.z - rings.y));
+        surface.unresolved += rings.z;
     }
     // Seen from below, the surface faces down.
     let N = select(-surface.normal, surface.normal, front);

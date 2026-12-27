@@ -55,7 +55,8 @@ pub struct Rainfall {
     /// How long a splash lasts, seconds.
     pub splash_life: f32,
     /// The rings the rain leaves on standing water, per square metre per second: a puddle's rippling, and a
-    /// soaked surface's film's, less ([`Wetness`](crate::frame_uniforms::Wetness) says where water lies).
+    /// soaked surface's film's, less ([`Wetness`](crate::frame_uniforms::Wetness) says where water lies);
+    /// and a sea's or a lake's ([`Water`](crate::water::Water)), wet ground or none.
     /// 0 for none; at most 99 (`RIPPLE_LAYERS` in `surface.wgsl`), past which they saturate. Every drop of a
     /// real rain rings the water — a moderate rain's 5 mm an hour is some 300 drops a square metre a second
     /// —, most of them too small to see.
