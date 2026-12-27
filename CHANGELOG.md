@@ -50,6 +50,10 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A game can save without holding up a frame**: `SaveData::save_in_background`. A save waits for the disk,
+  6 ms of a 16 ms frame on a fast one; now a thread writes it, as atomically, the newest of a burst.
+  Dropping the `SaveData` (or `flush`) waits for the last write, and `take_failure` tells one that failed.
+  Found writing `dipkent`.
 - **Water can have a roof over it**: `Underwater::under_roof`. In the open sea what stands in a shadow still
   glows with the light of the water around it, and the sun is asked for where it comes through the surface;
   so a flooded cistern shone right through its vault. Under a roof the sky's light is gone and the shafts

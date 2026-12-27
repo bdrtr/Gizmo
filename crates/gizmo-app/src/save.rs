@@ -22,6 +22,11 @@
 //! - **A file it cannot read is moved aside, never overwritten.** A corrupt or hand-broken save is
 //!   renamed to `save.json.bad` (then `.bad.1`, …) and the game starts empty, so the next save
 //!   does not destroy a player's progress that someone could still recover.
+//! - **It need not hold up a frame.** A save waits for the disk — 6 ms on a fast one, and a frame is 16 —
+//!   so a game that saves while it is played calls
+//!   [`save_in_background`](crate::save::SaveData::save_in_background): the last write is waited for when the
+//!   `SaveData` is dropped, and one that failed is told by
+//!   [`take_failure`](crate::save::SaveData::take_failure).
 //! - Values are anything `serde` can write: numbers, strings, `Vec`s, your own structs.
 //!
 //! **A shape that changes between releases** is kept with its version
@@ -114,11 +119,75 @@ pub enum Versioned<T> {
     },
 }
 
+/// The writes under way behind the game's back ([`SaveData::save_in_background`]), shared by a save and
+/// its clones: they are one file's.
+#[derive(Debug, Default)]
+struct Background {
+    state: std::sync::Mutex<Writing>,
+    idle: std::sync::Condvar,
+}
+
+#[derive(Debug, Default)]
+struct Writing {
+    /// What is to be written next; a newer save takes an older one's place.
+    #[cfg(not(target_arch = "wasm32"))]
+    next: Option<String>,
+    /// A thread is writing.
+    running: bool,
+    failure: Option<SaveError>,
+}
+
+impl Background {
+    fn state(&self) -> std::sync::MutexGuard<'_, Writing> {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Returns once nothing is being written.
+    fn wait(&self) {
+        let mut state = self.state();
+        while state.running {
+            state = self
+                .idle
+                .wait(state)
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+        }
+    }
+
+    /// Writes what is next until there is nothing.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn work(&self, path: &Path) {
+        loop {
+            let text = {
+                let mut state = self.state();
+                let Some(text) = state.next.take() else {
+                    state.running = false;
+                    self.idle.notify_all();
+                    return;
+                };
+                text
+            };
+            // (A later write that succeeds holds all that the failed one would have.)
+            let failure = write_file(path, &text).err();
+            self.state().failure = failure;
+        }
+    }
+}
+
 /// A game's saved values — see the [module docs](self).
 #[derive(Debug, Clone)]
 pub struct SaveData {
     values: BTreeMap<String, serde_json::Value>,
     location: Location,
+    background: std::sync::Arc<Background>,
+}
+
+/// Waits for what is being written in the background, so that the last save is not lost with the game.
+impl Drop for SaveData {
+    fn drop(&mut self) {
+        self.background.wait();
+    }
 }
 
 /// `game` as one safe path segment / storage key: letters, digits, `-` and `_`; anything else
@@ -169,6 +238,7 @@ impl SaveData {
             Self {
                 values,
                 location: Location::Browser(key),
+                background: Default::default(),
             }
         }
     }
@@ -198,6 +268,7 @@ impl SaveData {
         Self {
             values,
             location: Location::File(path),
+            background: Default::default(),
         }
     }
 
@@ -207,6 +278,7 @@ impl SaveData {
         Self {
             values: BTreeMap::new(),
             location: Location::Memory,
+            background: Default::default(),
         }
     }
 
@@ -329,17 +401,9 @@ impl SaveData {
         match &self.location {
             #[cfg(not(target_arch = "wasm32"))]
             Location::File(path) => {
-                if let Some(dir) = path.parent() {
-                    std::fs::create_dir_all(dir).map_err(SaveError::Io)?;
-                }
-                let tmp = path.with_extension("json.tmp");
-                {
-                    use std::io::Write;
-                    let mut f = std::fs::File::create(&tmp).map_err(SaveError::Io)?;
-                    f.write_all(text.as_bytes()).map_err(SaveError::Io)?;
-                    f.sync_all().map_err(SaveError::Io)?;
-                }
-                std::fs::rename(&tmp, path).map_err(SaveError::Io)
+                // (After one in the background: it is older, and would land on top.)
+                self.background.wait();
+                write_file(path, &text)
             }
             #[cfg(target_arch = "wasm32")]
             Location::Browser(key) => web_storage()
@@ -348,6 +412,64 @@ impl SaveData {
                 .map_err(|e| SaveError::Storage(format!("{e:?}"))),
             Location::Memory => Ok(()),
         }
+    }
+
+    /// [`save`](Self::save), without waiting for the disk: what the values are now is written by a thread
+    /// of its own, as atomically. For a save made while the game is played.
+    ///
+    /// Saves made faster than the disk takes them are not queued: the newest is written. Dropping the
+    /// `SaveData` waits for the last one, and [`flush`](Self::flush) does so before that; a process that ends
+    /// without either (`std::process::exit`, a kill) may lose it, and still has the save before it whole.
+    ///
+    /// In the browser, where storage does not wait, it is [`save`](Self::save).
+    ///
+    /// # Errors
+    ///
+    /// [`SaveError::Value`]. A write that fails is told by [`take_failure`](Self::take_failure).
+    pub fn save_in_background(&self) -> Result<(), SaveError> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Location::File(path) = &self.location {
+            let text = serde_json::to_string_pretty(&self.values)
+                .map_err(|e| SaveError::Value(e.to_string()))?;
+            let mut state = self.background.state();
+            state.next = Some(text);
+            if state.running {
+                return Ok(());
+            }
+            state.running = true;
+            drop(state);
+            let (background, to) = (self.background.clone(), path.clone());
+            let spawned = std::thread::Builder::new()
+                .name("gizmo-save".into())
+                .spawn(move || background.work(&to));
+            if spawned.is_err() {
+                // No thread to be had: written here.
+                self.background.work(path);
+            }
+            return Ok(());
+        }
+        match self.save() {
+            Err(e @ SaveError::Value(_)) => return Err(e),
+            Err(e) => self.background.state().failure = Some(e),
+            Ok(()) => {}
+        }
+        Ok(())
+    }
+
+    /// Why the last background write failed, once; `None` when it did not, or is still under way.
+    #[must_use]
+    pub fn take_failure(&self) -> Option<SaveError> {
+        self.background.state().failure.take()
+    }
+
+    /// Waits until what [`save_in_background`](Self::save_in_background) was given is written.
+    ///
+    /// # Errors
+    ///
+    /// What [`take_failure`](Self::take_failure) would tell.
+    pub fn flush(&self) -> Result<(), SaveError> {
+        self.background.wait();
+        self.take_failure().map_or(Ok(()), Err)
     }
 
     /// The file this save lives in, on the desktop.
@@ -359,6 +481,22 @@ impl SaveData {
             Location::Memory => None,
         }
     }
+}
+
+/// `text` in place of what is at `path`, whole or not at all.
+#[cfg(not(target_arch = "wasm32"))]
+fn write_file(path: &Path, text: &str) -> Result<(), SaveError> {
+    use std::io::Write;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(SaveError::Io)?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    {
+        let mut f = std::fs::File::create(&tmp).map_err(SaveError::Io)?;
+        f.write_all(text.as_bytes()).map_err(SaveError::Io)?;
+        f.sync_all().map_err(SaveError::Io)?;
+    }
+    std::fs::rename(&tmp, path).map_err(SaveError::Io)
 }
 
 /// A stored value's version and the value itself: `{"version": n, "value": v}` as
@@ -492,6 +630,49 @@ mod tests {
             PathBuf::from(format!("{}.1", bad.display())).exists(),
             "the second one overwrote the first"
         );
+    }
+
+    /// **A save in the background loses nothing**: the newest of a burst is what the file holds once the save
+    /// is dropped, one made at once after it lands on top, and a clone writes the same file in turn.
+    #[test]
+    fn the_newest_background_save_is_in_the_file() {
+        let dir = Dir::new("background");
+        let path = dir.0.join("save.json");
+        for round in 0..20u32 {
+            let mut save = SaveData::at(&path);
+            for n in 0..10 {
+                save.set("n", &(round * 100 + n)).unwrap();
+                save.save_in_background().unwrap();
+            }
+            drop(save);
+            let save = SaveData::at(&path);
+            assert_eq!(save.get::<u32>("n"), Some(round * 100 + 9));
+            save.save_in_background().unwrap();
+            let mut other = save.clone();
+            other.set("n", &7u32).unwrap();
+            other.save().unwrap();
+            assert_eq!(SaveData::at(&path).get::<u32>("n"), Some(7));
+        }
+        assert!(!path.with_extension("json.tmp").exists());
+    }
+
+    /// A background write that fails is told, once; and a later one that succeeds takes it back.
+    #[test]
+    fn a_failed_background_save_is_told() {
+        let dir = Dir::new("background-failure");
+        std::fs::create_dir_all(&dir.0).unwrap();
+        let blocker = dir.0.join("a-file");
+        std::fs::write(&blocker, "").unwrap();
+        let save = SaveData::at(blocker.join("save.json"));
+        save.save_in_background().unwrap();
+        assert!(matches!(save.flush(), Err(SaveError::Io(_))));
+        assert!(save.take_failure().is_none(), "told once");
+        save.save_in_background().unwrap();
+        save.background.wait();
+        std::fs::remove_file(&blocker).unwrap();
+        save.save_in_background().unwrap();
+        save.flush().unwrap();
+        assert!(save.path().unwrap().exists());
     }
 
     #[test]
