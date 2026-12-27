@@ -50,6 +50,7 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A scene keeps a model's `DrawDistance`**: it was not registered, so a reopened scene drew both of a pair.
 - **One of a crowd can step out of it and back**: `PosedLive` on a crowd model's root poses it live — layers,
   reaching hands, a state machine — and taken off puts it back among the baked. Nobody sees either: a frame
   differs by a ninth of what the stillest frame of a walk changes. 240 knights cost 0.37 ms of posing, 0.67
