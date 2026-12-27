@@ -286,6 +286,7 @@ pub fn render_extractor() -> Extractor {
         .component::<Parent>()
         .component::<IsHidden>()
         .component::<crate::renderer::components::OutOfDrawDistance>()
+        .component::<crate::renderer::components::DrawDistanceFade>()
         .component::<crate::renderer::components::DrawDistance>()
         .component::<EditorOnly>()
         .component::<crate::core::pool::Pooled>()

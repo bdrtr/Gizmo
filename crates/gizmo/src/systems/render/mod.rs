@@ -2115,6 +2115,9 @@ mod impostor_cull_render_tests;
 mod impostor_render_tests;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
+mod draw_distance_render_tests;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod shadow_indices_render_tests;
 
 #[cfg(test)]

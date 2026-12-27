@@ -927,7 +927,8 @@ fn build_occlusion(
     world: &World,
     view_proj: &Mat4,
     size: winit::dpi::PhysicalSize<u32>,
-    hidden: &std::collections::HashSet<Entity>,
+    // What is not there to hide anything: not drawn, or drawn with holes.
+    unseen: impl Fn(Entity) -> bool,
 ) -> Option<crate::renderer::occlusion::OcclusionBuffer> {
     let occluders = world.query::<&crate::renderer::components::Occluder>();
     occluders.iter().next()?;
@@ -956,7 +957,7 @@ fn build_occlusion(
             continue;
         };
         if !shown.shadows.visible()
-            || hidden.contains(&e)
+            || unseen(e)
             || pooled.get(e).is_some()
             || editor_only.get(e).is_some()
         {
@@ -1040,6 +1041,12 @@ pub(super) fn collect_draw_items(
         &world.query::<&crate::core::component::Children>(),
         renderer.capture_detail.map(|detail| (cam_pos, detail)),
     );
+    // What is in a `DrawDistance`'s crossfade, drawn with its share of the pixels.
+    let dissolving = super::hidden::collect_dissolving(
+        world,
+        &world.query::<&crate::core::component::Children>(),
+        renderer.capture_detail.map(|detail| (cam_pos, detail)),
+    );
     // **Editor furniture only in an editor's view** (`Renderer::draws_editor_furniture`, which
     // `draw_camera_into` sets for the editor's Scene panel). A game has none, so for a game this is a
     // no-op. Every other view leaves it out: since 2026-11-01 the studio captures reflection probes
@@ -1049,7 +1056,9 @@ pub(super) fn collect_draw_items(
 
     // What this view's occluders hide. Built before the walk, from this frame's transforms; `None`
     // for a scene with no `Occluder`, which then tests nothing.
-    let occlusion = build_occlusion(world, &unjittered_view_proj, renderer.size, &hidden);
+    let occlusion = build_occlusion(world, &unjittered_view_proj, renderer.size, |e| {
+        hidden.contains(&e) || dissolving.contains_key(&e)
+    });
     let occluders = world.query::<&crate::renderer::components::Occluder>();
     // Who has lines. Asked per entity only when some entity or the frame's flag wants them.
     let wire_on = world.query::<&crate::renderer::components::Wireframe>();
@@ -1089,6 +1098,7 @@ pub(super) fn collect_draw_items(
         let mut walk = Walk {
             hidden: &hidden,
             hidden_any,
+            dissolving: &dissolving,
             frustum,
             shadow_frusta: &shadow_frusta,
             sun,
@@ -1208,11 +1218,7 @@ pub(super) fn collect_draw_items(
                         {
                             continue;
                         }
-                        let picks = crate::renderer::components::LodGroup::pick_faded(
-                            lod_groups.get(e),
-                            mesh,
-                            cam_pos.distance(trans.matrix.w_axis.truncate()),
-                        );
+                        let picks = walk.picks(e, lod_groups.get(e), mesh, trans, mat);
                         for (mesh, fade) in picks.into_iter().flatten() {
                             let obj = Object {
                                 e,
@@ -1259,6 +1265,8 @@ pub(super) fn collect_draw_items(
 struct Walk<'a> {
     hidden: &'a std::collections::HashSet<Entity>,
     hidden_any: bool,
+    /// What is in a `DrawDistance`'s crossfade (`hidden::collect_dissolving`).
+    dissolving: &'a std::collections::HashMap<Entity, crate::renderer::components::LodFade>,
     frustum: crate::math::Frustum,
     shadow_frusta: &'a [crate::math::Frustum],
     /// `collect_draw_items`'s `sun`.
@@ -1348,6 +1356,45 @@ type Walked<'q> = (
 );
 
 impl Walk<'_> {
+    /// Whether `e`, which no pattern can dissolve, is left out: past the middle of its
+    /// `DrawDistance`'s crossfade.
+    fn switched_off(&self, e: Entity) -> bool {
+        self.dissolving.get(&e).is_some_and(|fade| {
+            // The pair's far one at the very middle, so that one of them is there.
+            fade.share() < 0.5 || (fade.below && fade.share() == 0.5)
+        })
+    }
+
+    /// The meshes `e` draws and the share of the pixels each does: `LodGroup::pick_faded`, unless it
+    /// is in a `DrawDistance`'s crossfade. Its group then switches between its levels: the pattern
+    /// is one, and cannot split a share again.
+    #[allow(clippy::type_complexity)]
+    fn picks<'m>(
+        &self,
+        e: Entity,
+        group: Option<&'m crate::renderer::components::LodGroup>,
+        mesh: &'m Mesh,
+        trans: &gizmo_physics_core::components::GlobalTransform,
+        mat: &Material,
+    ) -> [Option<(&'m Mesh, Option<crate::renderer::components::LodFade>)>; 2] {
+        use crate::renderer::components::LodGroup;
+        let distance = self.cam_pos.distance(trans.matrix.w_axis.truncate());
+        let Some(&fade) = self.dissolving.get(&e) else {
+            return LodGroup::pick_faded(group, mesh, distance);
+        };
+        let of = crate::renderer::routing::route(mat.material_type);
+        let patterned =
+            !(of.is_water || of.is_skybox || of.is_backdrop || of.is_grid || of.custom.is_some());
+        if patterned {
+            let level = LodGroup::pick(group, mesh, distance);
+            return [level.map(|mesh| (mesh, Some(fade))), None];
+        }
+        if self.switched_off(e) {
+            return [None, None];
+        }
+        LodGroup::pick_faded(group, mesh, distance)
+    }
+
     /// One entity of the component form, with what decides how it is walked fetched in the same
     /// query rather than looked up — the lookups, one per component per object, were a good part
     /// of the walk in a large scene.
@@ -1376,16 +1423,15 @@ impl Walk<'_> {
         }
         // Kept only while nothing about it is decided per frame: a skeleton is posed for its
         // drawn size, and a `LodGroup` picks its mesh by distance.
-        let keepable = self.keeping && skeleton.is_none() && lod_group.is_none();
+        let keepable = self.keeping
+            && skeleton.is_none()
+            && lod_group.is_none()
+            && (self.dissolving.is_empty() || !self.dissolving.contains_key(&e));
         if keepable && self.kept_draw(cache, renderer, e, reflection.is_some(), occluder.is_some())
         {
             return;
         }
-        let picks = crate::renderer::components::LodGroup::pick_faded(
-            lod_group,
-            mesh,
-            self.cam_pos.distance(trans.matrix.w_axis.truncate()),
-        );
+        let picks = self.picks(e, lod_group, mesh, trans, mat);
         for (mesh, fade) in picks.into_iter().flatten() {
             let obj = Object {
                 e,

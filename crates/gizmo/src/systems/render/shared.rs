@@ -185,6 +185,11 @@ pub fn collect_scene_lights(
             world,
             &world.query::<&gizmo_core::component::Children>(),
         ),
+        dissolving: super::hidden::collect_dissolving(
+            world,
+            &world.query::<&gizmo_core::component::Children>(),
+            None,
+        ),
     };
 
     // Every light in the scene, not just the first MAX_LIGHTS: the cap is applied by the ranking
@@ -223,9 +228,16 @@ struct LightView<'w> {
     locals: gizmo_core::Query<'w, &'w Transform>,
     /// The entities not drawn this frame, which do not light it either.
     hidden: std::collections::HashSet<Entity>,
+    /// Those in a `DrawDistance`'s crossfade, which light it by their share.
+    dissolving: std::collections::HashMap<Entity, crate::renderer::components::LodFade>,
 }
 
 impl LightView<'_> {
+    /// `intensity` of `e`'s light, less what it loses in a `DrawDistance`'s crossfade.
+    fn lit(&self, e: Entity, intensity: f32) -> f32 {
+        intensity * self.dissolving.get(&e).map_or(1.0, |fade| fade.share())
+    }
+
     /// (position, rotation) in world space, GlobalTransform-preferred, Transform-fallback; `None`
     /// for a light that is hidden, which lights nothing.
     fn world_tf(&self, e: Entity) -> Option<(Vec3, gizmo_math::Quat)> {
@@ -276,7 +288,7 @@ fn point_lights(world: &World, view: &LightView, out: &mut Vec<Candidate>) {
         let axis = rot.mul_vec3(Vec3::X).normalize_or_zero();
         out.push(Candidate {
             data: LightData {
-                position: [pos.x, pos.y, pos.z, light.intensity],
+                position: [pos.x, pos.y, pos.z, view.lit(e, light.intensity)],
                 color: [light.color.x, light.color.y, light.color.z, light.radius],
                 direction: if light.source_length > 0.0 {
                     [axis.x, axis.y, axis.z, 0.0]
@@ -333,7 +345,7 @@ fn spot_lights(
         let reach = light.intensity * light.radius;
         out.push(Candidate {
             data: LightData {
-                position: [pos.x, pos.y, pos.z, light.intensity],
+                position: [pos.x, pos.y, pos.z, view.lit(e, light.intensity)],
                 color: [light.color.x, light.color.y, light.color.z, light.radius],
                 direction: [dir.x, dir.y, dir.z, light.inner_angle.cos()],
                 // params.y = 1 → SpotLight; params.z = source radius (0 = a point);
@@ -377,7 +389,7 @@ fn rect_lights(world: &World, view: &LightView, out: &mut Vec<Candidate>) {
         let rot = rot.normalize();
         out.push(Candidate {
             data: LightData {
-                position: [pos.x, pos.y, pos.z, light.intensity],
+                position: [pos.x, pos.y, pos.z, view.lit(e, light.intensity)],
                 color: [light.color.x, light.color.y, light.color.z, light.radius],
                 // The orientation as a quaternion: the shader rebuilds the rectangle's two
                 // axes from it, which one vec4 could not carry as vectors.
@@ -432,7 +444,7 @@ fn fill_lights(world: &World, view: &LightView, out: &mut Vec<Candidate>) {
         }
         out.push(Candidate {
             data: LightData {
-                position: [0.0, 0.0, 0.0, light.intensity],
+                position: [0.0, 0.0, 0.0, view.lit(e, light.intensity)],
                 color: [light.color.x, light.color.y, light.color.z, f32::INFINITY],
                 direction: [dir.x, dir.y, dir.z, 0.0],
                 // params.y = 2 → directional.
@@ -534,7 +546,12 @@ fn find_sun(world: &World, view: &LightView) -> Sun {
             if let Some((_, rot)) = view.world_tf(e) {
                 // Light convention: points along its local -Z.
                 sun_dir = rot.mul_vec3(Vec3::new(0.0, 0.0, -1.0)).normalize();
-                sun_col = Vec4::new(light.color.x, light.color.y, light.color.z, light.intensity);
+                sun_col = Vec4::new(
+                    light.color.x,
+                    light.color.y,
+                    light.color.z,
+                    view.lit(e, light.intensity),
+                );
                 has_sun = true;
                 sun_angular_radius = light.angular_radius;
                 sun_contact_shadow_length = light.contact_shadow_length;

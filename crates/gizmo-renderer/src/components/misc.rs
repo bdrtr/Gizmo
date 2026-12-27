@@ -71,6 +71,18 @@ pub struct LodFade {
     pub below: bool,
 }
 
+impl LodFade {
+    /// The share of the pixels it keeps, in `(0, 1)`.
+    #[must_use]
+    pub fn share(&self) -> f32 {
+        if self.below {
+            self.edge
+        } else {
+            1.0 - self.edge
+        }
+    }
+}
+
 /// One level of a [`LodGroup`]: a mesh, and the distance out to which it is used.
 #[derive(Clone)]
 pub struct LodLevel {
@@ -463,13 +475,18 @@ mod lod_tests {
 ///
 /// The switch is a hard one, with a band about each edge (three hundredths of it either way) in
 /// which the entity stays as it was: a camera idling on the edge does not flick it, and a pair
-/// sharing an edge change places at once.
+/// sharing an edge change places at once. With [`Self::with_crossfade`] the two dissolve into each
+/// other instead.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct DrawDistance {
     /// Drawn from this far, metres. 0: from the camera's own place.
     pub nearest: f32,
     /// Drawn out to this far, metres. Infinity: however far.
     pub farthest: f32,
+    /// How wide the band about each edge is, metres, over which the entity dissolves. 0 is a hard
+    /// switch. See [`Self::with_crossfade`].
+    #[serde(default)]
+    pub crossfade: f32,
 }
 
 impl DrawDistance {
@@ -482,6 +499,7 @@ impl DrawDistance {
         Self {
             nearest: 0.0,
             farthest: metres.max(0.0),
+            crossfade: 0.0,
         }
     }
 
@@ -491,6 +509,7 @@ impl DrawDistance {
         Self {
             nearest: metres.max(0.0),
             farthest: f32::INFINITY,
+            crossfade: 0.0,
         }
     }
 
@@ -500,14 +519,57 @@ impl DrawDistance {
         Self {
             nearest: nearest.max(0.0),
             farthest: farthest.max(nearest.max(0.0)),
+            crossfade: 0.0,
         }
+    }
+
+    /// Builder: dissolve over a band this wide (metres) about each edge instead of switching, as
+    /// [`LodGroup::with_crossfade`] does for one mesh. A pair sharing an edge and a width split the
+    /// pixels between them all the way across, so give both the same; their lights share the light
+    /// the same way. Both are drawn while in the band. What draws no such pattern — water, a game's
+    /// own pipeline, a `MeshInstances` set — changes places in the band's middle.
+    #[must_use]
+    pub fn with_crossfade(mut self, metres: f32) -> Self {
+        self.crossfade = metres.max(0.0);
+        self
+    }
+
+    /// Half the crossfade's band about `edge`: no further than the edge is from the camera, so an
+    /// edge at 0 has none.
+    fn half_band(&self, edge: f32) -> f32 {
+        (self.crossfade * 0.5).min(edge)
+    }
+
+    /// Which of the pixels the entity keeps with the camera `distance` away: `None` where it keeps
+    /// them all, or has none to keep ([`Self::shows`]).
+    #[must_use]
+    pub fn fade(&self, distance: f32) -> Option<LodFade> {
+        let at = |edge: f32, below: bool| {
+            let half = self.half_band(edge);
+            if half <= 0.0 || (distance - edge).abs() >= half {
+                return None;
+            }
+            // What the near one of a pair has left: all at the band's near side, none at its far one.
+            let left = 1.0 - (distance - (edge - half)) / (2.0 * half);
+            let edge = left.clamp(1.0 / 256.0, 255.0 / 256.0);
+            Some(LodFade { edge, below })
+        };
+        at(self.nearest, false)
+            .into_iter()
+            .chain(at(self.farthest, true))
+            .min_by(|a, b| a.share().total_cmp(&b.share()))
     }
 
     /// Whether the entity is drawn with the camera `distance` away, having been `shown` or not the
     /// frame before: inside the range less the band it is, outside the range and the band it is
-    /// not, and in a band it stays as it was.
+    /// not, and in a band it stays as it was. With a crossfade it is drawn to the far side of that
+    /// band, whatever it was.
     #[must_use]
     pub fn shows(&self, distance: f32, shown: bool) -> bool {
+        if self.crossfade > 0.0 {
+            return distance >= self.nearest - self.half_band(self.nearest)
+                && distance <= self.farthest + self.half_band(self.farthest);
+        }
         let slack = if shown {
             1.0 + Self::BAND
         } else {
@@ -526,6 +588,11 @@ impl DrawDistance {
 /// as an `IsHidden` one is. Kept by the frame's preparation; a game does not set it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct OutOfDrawDistance;
+
+/// The share of its pixels an entity in its [`DrawDistance`]'s crossfade is drawn with, it and all
+/// below it. Kept by the frame's preparation; a game does not set it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DrawDistanceFade(pub LodFade);
 
 /// A particle emitter: how fast to spawn, and what each particle starts and ends as. The frame's
 /// preparation turns what it owes into particles of the GPU particle system

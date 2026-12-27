@@ -395,6 +395,7 @@ impl Walk<'_> {
                 || pooled.is_some()
                 || (editor_only.is_some() && !self.furniture)
                 || (self.hidden_any && self.hidden.contains(&e))
+                || self.switched_off(e)
             {
                 continue;
             }

@@ -86,6 +86,7 @@ gizmo_core::impl_component!(
     LodGroupDesc,
     DrawDistance,
     OutOfDrawDistance,
+    DrawDistanceFade,
     ParticleEmitter,
     EditorRenderTarget,
     GameRenderTarget,

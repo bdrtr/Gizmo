@@ -35,40 +35,55 @@
 //! anything is hidden or not.
 
 use gizmo_core::Entity;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use gizmo_core::component::{Children, IsHidden};
 use gizmo_core::world::World;
 use gizmo_core::Query;
-use gizmo_renderer::components::{DrawDistance, OutOfDrawDistance};
+use gizmo_renderer::components::{DrawDistance, DrawDistanceFade, LodFade, OutOfDrawDistance};
 
 /// Marks every entity with a [`DrawDistance`] that `camera` is out of the range of
 /// (`OutOfDrawDistance`), and unmarks those it is back in range of: the distance is from the camera
 /// to the entity's origin as its `GlobalTransform` has it, its own `Transform` failing that. Called
 /// by the frame's preparation, after the transforms are settled; [`collect_hidden`] then hides the
-/// marked ones with all below them.
+/// marked ones with all below them. One in its crossfade gets its share (`DrawDistanceFade`), and
+/// one out of it loses it.
 pub fn keep_draw_distances(world: &mut World, camera: gizmo_math::Vec3) {
-    let changes: Vec<(Entity, bool)> = judge_draw_distances(world, camera, 1.0)
-        .into_iter()
-        .filter(|(_, shown, shows)| shown != shows)
-        .map(|(entity, _, shows)| (entity, shows))
-        .collect();
-    for (entity, shows) in changes {
-        if shows {
-            world.remove_component::<OutOfDrawDistance>(entity);
+    let changes: Vec<Judged> = {
+        let fades = world.query::<&DrawDistanceFade>();
+        judge_draw_distances(world, camera, 1.0)
+            .into_iter()
+            .filter(|j| j.shown != j.shows || fades.get(j.entity).map(|f| f.0) != j.fade)
+            .collect()
+    };
+    for j in changes {
+        if j.shows {
+            world.remove_component::<OutOfDrawDistance>(j.entity);
         } else {
-            world.add_component(entity, OutOfDrawDistance);
+            world.add_component(j.entity, OutOfDrawDistance);
+        }
+        match j.fade {
+            Some(fade) => world.add_component(j.entity, DrawDistanceFade(fade)),
+            None => {
+                world.remove_component::<DrawDistanceFade>(j.entity);
+            }
         }
     }
 }
 
-/// Every entity with a [`DrawDistance`]: whether the frame's marks have it shown, and whether it shows
-/// from `eye` with everything `times` as far off as it is.
-fn judge_draw_distances(
-    world: &World,
-    eye: gizmo_math::Vec3,
-    times: f32,
-) -> Vec<(Entity, bool, bool)> {
+/// What a view makes of one entity with a [`DrawDistance`].
+struct Judged {
+    entity: Entity,
+    /// Whether the frame's marks have it shown.
+    shown: bool,
+    /// Whether it shows in the view.
+    shows: bool,
+    /// The share of its pixels, in its crossfade.
+    fade: Option<LodFade>,
+}
+
+/// Every entity with a [`DrawDistance`], seen from `eye` with everything `times` as far off as it is.
+fn judge_draw_distances(world: &World, eye: gizmo_math::Vec3, times: f32) -> Vec<Judged> {
     let placed = world.query::<&gizmo_physics_core::components::GlobalTransform>();
     let local = world.query::<&gizmo_physics_core::components::Transform>();
     let out = world.query::<&OutOfDrawDistance>();
@@ -81,11 +96,14 @@ fn judge_draw_distances(
                 .map(|g| g.matrix.w_axis.truncate())
                 .or_else(|| local.get(entity).map(|t| t.position))?;
             let shown = out.get(entity).is_none();
-            Some((
+            let distance = (at - eye).length() * times;
+            let shows = range.shows(distance, shown);
+            Some(Judged {
                 entity,
                 shown,
-                range.shows((at - eye).length() * times, shown),
-            ))
+                shows,
+                fade: range.fade(distance).filter(|_| shows),
+            })
         })
         .collect()
 }
@@ -124,8 +142,8 @@ pub(super) fn collect_hidden_seen(
         stack.extend(
             judge_draw_distances(world, eye, 1.0 / detail)
                 .into_iter()
-                .filter(|(_, _, shows)| !shows)
-                .map(|(entity, ..)| entity),
+                .filter(|j| !j.shows)
+                .map(|j| j.entity),
         );
     } else {
         stack.extend(
@@ -144,6 +162,40 @@ pub(super) fn collect_hidden_seen(
         }
         if let Some(kids) = children.get(id) {
             stack.extend(kids.0.iter().filter(|k| world.is_alive(**k)).copied());
+        }
+    }
+    out
+}
+
+/// Everything drawn with a share of its pixels: what is in its [`DrawDistance`]'s crossfade, as the
+/// frame's marks have it or as `seen` does ([`collect_hidden_seen`]), and all below it. Where one in
+/// its crossfade is below another in its own, the smaller share counts.
+pub(super) fn collect_dissolving(
+    world: &World,
+    children: &Query<'_, &Children>,
+    seen: Option<(gizmo_math::Vec3, f32)>,
+) -> HashMap<Entity, LodFade> {
+    let mut stack: Vec<(Entity, LodFade)> = match seen {
+        Some((eye, detail)) => judge_draw_distances(world, eye, 1.0 / detail)
+            .into_iter()
+            .filter_map(|j| Some((j.entity, j.fade?)))
+            .collect(),
+        None => world
+            .query::<(gizmo_core::Entity, &DrawDistanceFade)>()
+            .iter()
+            .map(|(entity, fade)| (entity, fade.0))
+            .collect(),
+    };
+    let mut out: HashMap<Entity, LodFade> = HashMap::new();
+    // As in `collect_hidden_seen`, a cycle ends: an entity is gone below again only with less than it had.
+    while let Some((id, fade)) = stack.pop() {
+        if out.get(&id).is_some_and(|had| had.share() <= fade.share()) {
+            continue;
+        }
+        out.insert(id, fade);
+        if let Some(kids) = children.get(id) {
+            let alive = kids.0.iter().filter(|k| world.is_alive(**k));
+            stack.extend(alive.map(|k| (*k, fade)));
         }
     }
     out
@@ -197,6 +249,53 @@ mod draw_distance_tests {
         assert!(ring.shows(30.0, false) && !ring.shows(5.0, true) && !ring.shows(80.0, true));
         assert!(DrawDistance::beyond(10.0).shows(1.0e9, false));
         assert!(DrawDistance::within(10.0).shows(0.0, false));
+    }
+
+    /// **Across a crossfade the two are drawn together and split the pixels**, with all below them:
+    /// one's share is what the other's leaves, falling steadily from all to none; outside the band
+    /// each is alone and whole, whichever way the camera came. So too in a view of less detail.
+    #[test]
+    fn a_model_and_its_stand_in_split_the_pixels_of_a_crossfade() {
+        let mut world = World::new();
+        let within = DrawDistance::within(100.0).with_crossfade(20.0);
+        let beyond = DrawDistance::beyond(100.0).with_crossfade(20.0);
+        let near = world.spawn_bundle((Transform::new(Vec3::ZERO), within));
+        let far = world.spawn_bundle((Transform::new(Vec3::ZERO), beyond));
+        let leaf = world.spawn();
+        world.add_child(near, leaf);
+        let mut last = 1.0;
+        for step in (0..150).chain((0..150).rev()) {
+            let eye = Vec3::new(step as f32, 0.0, 0.0);
+            keep_draw_distances(&mut world, eye);
+            let children = world.query::<&Children>();
+            // A mirror of half the detail sees at 50 m what the frame does at 100.
+            let half = Some((eye / 2.0, 0.5));
+            for seen in [None, half] {
+                let hidden = collect_hidden_seen(&world, &children, seen);
+                let shares = collect_dissolving(&world, &children, seen);
+                assert_eq!(hidden.contains(&near), step > 110, "{step} m");
+                assert_eq!(hidden.contains(&far), step < 90, "{step} m");
+                assert_eq!(shares.get(&leaf), shares.get(&near), "{step} m");
+                match (shares.get(&near), shares.get(&far)) {
+                    (Some(n), Some(f)) => {
+                        assert!((91..110).contains(&step), "{step} m");
+                        assert!(n.below && !f.below && n.edge == f.edge, "{step} m");
+                        assert!((n.share() - (110 - step) as f32 / 20.0).abs() < 0.01);
+                    }
+                    (None, None) => assert!(!(91..110).contains(&step), "{step} m"),
+                    one => panic!("{step} m: {one:?}"),
+                }
+            }
+            last = shares_sum(&world).min(last);
+        }
+        assert_eq!(last, 0.0, "no share is left behind outside the band");
+        // An edge at the camera's own place has no band.
+        assert_eq!(within.fade(0.0), None);
+    }
+
+    fn shares_sum(world: &World) -> f32 {
+        let q = world.query::<(Entity, &DrawDistanceFade)>();
+        q.iter().map(|(_, f)| f.0.share()).sum()
     }
 
     /// **A view that keeps less of the detail has the stand-in sooner, and never both.** The camera

@@ -50,6 +50,13 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`DrawDistance` can dissolve instead of switching: `with_crossfade(metres)`.** A model and its stand-in changed
+  places in one frame, an island's trees all at once. Over a band about the edge the two are now drawn together,
+  each with its share of the pixels, by the pattern a `LodGroup`'s levels split them by; shadows are split the same
+  way, and the lamps below each light by its share. Every view of a frame has the camera's shares
+  (`DrawDistanceFade`), a mirror of less detail its own. What draws no pattern (water, a game's own pipeline, a
+  `MeshInstances` set) changes places in the band's middle. `DrawDistance` has a field more, 0 in a scene saved
+  before.
 - **An unlit object with `ShadowCasting::Only` casts its shadow.** An unlit material casts none, and that came before
   what the object asked for: one there for its shadow alone was neither drawn nor cast. It now casts what a lit one
   in its place would. One that is drawn casts none, as before.
