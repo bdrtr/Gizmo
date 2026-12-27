@@ -713,31 +713,48 @@ impl World {
         }
     }
 
+    /// Despawns every one of `doomed`, in this order, knowing that they go together: a link between two
+    /// of them is not mended one entity at a time. Each `despawn` of a level's 700 nodes searched the
+    /// list of the 700 for itself.
+    ///
+    /// What a hook sees of a doomed entity's [`Children`](crate::component::Children) is those that are
+    /// not doomed; its [`Parent`](crate::component::Parent) is still there.
+    pub(crate) fn despawn_together(&mut self, doomed: &[Entity]) {
+        use crate::component::Children;
+        if doomed.len() > 1 {
+            let going: std::collections::HashSet<Entity> = doomed.iter().copied().collect();
+            let mut lists = self.query_mut::<&mut Children>();
+            for &e in doomed {
+                if let Some(mut children) = lists.get_mut(e).filter(|c| !c.0.is_empty()) {
+                    children.0.retain(|child| !going.contains(child));
+                }
+            }
+        }
+        for &e in doomed {
+            self.despawn(e);
+        }
+    }
+
     /// Removes `e` from its parent's [`Children`](crate::component::Children) and takes the
     /// [`Parent`](crate::component::Parent) link off each of its direct children whose link
     /// names it. Part of every despawn.
     fn unlink_from_hierarchy(&mut self, e: Entity) {
         use crate::component::{Children, Parent};
-        let parent = self.query::<&Parent>().get(e).map(|p| p.0);
-        if let Some(parent) = parent.filter(|p| *p != e) {
-            {
-                let mut q = self.query_mut::<&mut Children>();
-                if let Some(mut children) = q.get_mut(parent) {
-                    children.0.retain(|&c| c != e);
-                }
+        // (Looked at before it is written: a list that does not name `e` is not marked as changed.)
+        let parent = self.get::<Parent>(e).map(|p| p.0).filter(|p| *p != e);
+        let listed = |p: &Entity| self.get::<Children>(*p).is_some_and(|c| c.0.contains(&e));
+        if let Some(parent) = parent.filter(listed) {
+            let mut q = self.query_mut::<&mut Children>();
+            if let Some(mut children) = q.get_mut(parent) {
+                children.0.retain(|&c| c != e);
             }
         }
         let children: Vec<Entity> = self
-            .query::<&Children>()
-            .get(e)
+            .get::<Children>(e)
             .map(|c| c.0.clone())
             .unwrap_or_default();
         for child in children {
-            let points_here = self
-                .query::<&Parent>()
-                .get(child)
-                .map(|p| p.0 == e)
-                .unwrap_or(false);
+            let points_here = self.get::<Parent>(child).is_some_and(|p| p.0 == e);
             if points_here && child != e && self.is_alive(child) {
                 self.remove_component::<Parent>(child);
             }

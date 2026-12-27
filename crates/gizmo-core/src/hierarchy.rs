@@ -75,10 +75,10 @@ pub trait HierarchyExt {
 
 impl HierarchyExt for World {
     fn despawn_recursive(&mut self, entity: Entity) {
-        // A `visited` set breaks `Children` cycles (e.g. reparenting an entity onto
-        // its own descendant): without it a cycle recurses forever → stack overflow.
-        let mut visited = std::collections::HashSet::new();
-        despawn_recursive_inner(self, entity, &mut visited);
+        if self.is_alive(entity) {
+            let doomed = leaves_first(self, entity);
+            self.despawn_together(&doomed);
+        }
     }
 
     fn add_child(&mut self, parent: Entity, child: Entity) {
@@ -185,48 +185,24 @@ impl HierarchyExt for World {
     }
 }
 
-/// Recursive worker for [`HierarchyExt::despawn_recursive`]. `visited` tracks
-/// entity ids already handled so a `Children` cycle can't recurse forever.
-fn despawn_recursive_inner(
-    world: &mut World,
-    entity: Entity,
-    visited: &mut std::collections::HashSet<u32>,
-) {
-    if !visited.insert(entity.id()) {
-        return; // already in-flight — a cycle led back here; stop.
-    }
-
-    let mut children_to_despawn = Vec::new();
-    if let Some(children_ptr) =
-        world.get_component_ptr(entity, crate::component_key::ComponentKey::of::<Children>())
-    {
-        // SAFETY: keyed by `TypeId::of::<Children>()`, so the type is right. The list is only
-        // READ here (the ids are copied into `children_to_despawn`) and the despawns happen
-        // after this borrow ends — reading it while despawning would be the dangling case.
-        let children = unsafe { &*(children_ptr as *const Children) };
-        for &child in &children.0 {
-            if world.is_alive(child) {
-                children_to_despawn.push(child);
-            }
+/// `root` and everything under it, each after everything under *it* — the order a subtree is
+/// despawned in. Cycle-safe, and without recursion: a chain as long as you like is a longer list, not
+/// a deeper stack.
+fn leaves_first(world: &World, root: Entity) -> Vec<Entity> {
+    let children = world.query::<&Children>();
+    let mut seen = std::collections::HashSet::from([root]);
+    let mut stack = vec![root];
+    let mut out = Vec::new();
+    // Parent before child, last child first; read backwards, that is what is wanted.
+    while let Some(e) = stack.pop() {
+        out.push(e);
+        if let Some(list) = children.get(e) {
+            let alive = list.0.iter().copied().filter(|c| world.is_alive(*c));
+            stack.extend(alive.filter(|c| seen.insert(*c)));
         }
     }
-
-    // Detach from the (surviving) parent's Children list.
-    if let Some(parent_ptr) =
-        world.get_component_ptr(entity, crate::component_key::ComponentKey::of::<Parent>())
-    {
-        // SAFETY: right type by construction; the id is copied out before anything moves the row.
-        let parent = unsafe { (*(parent_ptr as *const Parent)).0 };
-        if world.is_alive(parent) {
-            world.remove_child(parent, entity);
-        }
-    }
-
-    for child in children_to_despawn {
-        despawn_recursive_inner(world, child, visited);
-    }
-
-    world.despawn(entity);
+    out.reverse();
+    out
 }
 
 #[cfg(test)]
@@ -635,5 +611,60 @@ mod tests {
         world.despawn_recursive(root);
         assert!(!world.is_alive(root) && !world.is_alive(mid) && !world.is_alive(leaf));
         assert!(world.is_alive(other));
+    }
+
+    /// A subtree goes leaves first, each child in its order; a hook still finds an entity's `Parent`,
+    /// the surviving parent forgets the root and only it, and a chain deeper than any stack is only long.
+    #[test]
+    fn a_subtree_goes_leaves_first_and_its_hooks_see_the_parent() {
+        use std::sync::{Arc, Mutex};
+        let mut world = World::new();
+        let [top, stays, root, a, b, leaf] = std::array::from_fn(|_| world.spawn());
+        for (parent, child) in [(top, stays), (top, root), (root, a), (root, b), (a, leaf)] {
+            world.add_child(parent, child);
+        }
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
+        world.register_despawn_hook(move |world, e| {
+            let parent = world.get::<Parent>(e).map(|p| p.0);
+            log.lock().unwrap().push((e, parent));
+        });
+        world.despawn_recursive(root);
+        assert_eq!(
+            *seen.lock().unwrap(),
+            [
+                (leaf, Some(a)),
+                (a, Some(root)),
+                (b, Some(root)),
+                (root, Some(top))
+            ]
+        );
+        assert_eq!(world.get::<Children>(top).unwrap().0, [stays]);
+
+        let first = world.spawn();
+        let mut last = first;
+        for _ in 0..200_000 {
+            let next = world.spawn();
+            world.add_component(next, Parent(last));
+            world.add_component(last, Children(vec![next]));
+            last = next;
+        }
+        world.despawn_recursive(first);
+        assert!(!world.is_alive(first) && !world.is_alive(last));
+        assert_eq!(world.entity_count(), 2);
+    }
+
+    /// Despawned together, an entity that is not going loses the link to one that is, both ways.
+    #[test]
+    fn what_is_not_going_is_unlinked_from_what_is() {
+        let mut world = World::new();
+        let [top, gone, too, orphan] = std::array::from_fn(|_| world.spawn());
+        for (parent, child) in [(top, gone), (gone, too), (gone, orphan)] {
+            world.add_child(parent, child);
+        }
+        world.despawn_together(&[gone, too]);
+        assert!(world.get::<Children>(top).unwrap().0.is_empty());
+        assert!(world.is_alive(orphan) && world.get::<Parent>(orphan).is_none());
+        assert_eq!(world.entity_count(), 2);
     }
 }

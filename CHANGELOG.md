@@ -50,6 +50,15 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A model can be built a part a frame, and a subtree is despawned as one.** Found by `dipkent`: the
+  frame its next level was built in took 38 to 47 ms, the 1500 entities of a `GltfModel` made, copied for
+  the draw and the old level's 1400 taken away. `BuildOverFrames` (`gizmo::renderer::gltf_model`) beside
+  a `GltfModel` builds it at least that many entities at a time, hidden until it is whole;
+  `GltfModelResolved` says when. `despawn_recursive` no longer unhooks every node from a parent that is
+  going too (each was moved to another archetype and searched for among its siblings), and does not
+  recurse: a chain of 200 000 is taken away without a stack to overflow. The draw's copy despawns the
+  same way. A despawn hook now finds the entity's `Parent` still on it. That frame: 21 to 25 ms, of
+  which the game and its preparation 7 to 10 (it was 21).
 - **A shadow map draws a mesh by one vertex a place**: a hard edge or a texture's seam is several vertices in one
   place, and a shadow map shaded each. A mesh now keeps a second index list for them
   (`Mesh::shadow_first_index`): the same triangles, by vertices that differ in where they are or which joints

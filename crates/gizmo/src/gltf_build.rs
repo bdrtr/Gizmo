@@ -5,11 +5,14 @@
 //!
 //! [`Commands::spawn_gltf`]: crate::spawner::Commands::spawn_gltf
 
+use gizmo_core::component::IsHidden;
 use gizmo_core::{Entity, EntityName, World};
 use gizmo_math::{Quat, Vec3};
 use gizmo_physics_core::Transform;
 use gizmo_renderer::components::{Material, MeshRenderer};
+use gizmo_renderer::gltf_model::{BuildOverFrames, GltfModel};
 use gizmo_renderer::Renderer;
+use std::sync::Arc;
 
 /// The joints of a model's first skin — the one its root's `Skeleton` is — by glTF node index:
 /// which nodes are bones, and which bone each is.
@@ -50,6 +53,7 @@ fn bare_bones(node: &gizmo_renderer::asset::GltfNodeData, joints: &Joints) -> bo
         && node.children.iter().all(|c| bare_bones(c, joints))
 }
 
+/// `node` and everything under it.
 pub(crate) fn spawn_gltf_node_flat(
     world: &mut World,
     node: &gizmo_renderer::asset::GltfNodeData,
@@ -60,10 +64,48 @@ pub(crate) fn spawn_gltf_node_flat(
     attach_colliders: bool,
     skeletons: &[gizmo_renderer::components::Skeleton],
 ) {
+    let Some((entity, below)) = spawn_one_node(
+        world,
+        node,
+        parent_id,
+        place,
+        joints,
+        &default_mat,
+        attach_colliders,
+        skeletons,
+    ) else {
+        return;
+    };
+    for child_node in &node.children {
+        spawn_gltf_node_flat(
+            world,
+            child_node,
+            entity,
+            below,
+            joints,
+            default_mat.clone(),
+            attach_colliders,
+            skeletons,
+        );
+    }
+}
+
+/// `node` and its primitives, without its children: its entity, and the place they go. `None` for a
+/// chain of bare bones, which becomes no entities.
+fn spawn_one_node(
+    world: &mut World,
+    node: &gizmo_renderer::asset::GltfNodeData,
+    parent_id: Entity,
+    place: Place,
+    joints: &Joints,
+    default_mat: &Material,
+    attach_colliders: bool,
+    skeletons: &[gizmo_renderer::components::Skeleton],
+) -> Option<(Entity, Place)> {
     use gizmo_core::component::{Children, Parent};
     // A chain of bare bones becomes no entities: the skeleton poses it.
     if bare_bones(node, joints) {
-        return;
+        return None;
     }
     // A mesh hung on a bone without being skinned to it — a helmet on the head, a cape on the
     // chest, a sword in a hand — follows that bone's animated pose: the bone entities the file's
@@ -252,18 +294,110 @@ pub(crate) fn spawn_gltf_node_flat(
         }
     }
 
-    for child_node in &node.children {
-        spawn_gltf_node_flat(
-            world,
-            child_node,
-            entity,
-            below,
-            joints,
-            default_mat.clone(),
-            attach_colliders,
-            skeletons,
-        );
+    Some((entity, below))
+}
+
+/// A model being built a part a frame ([`BuildOverFrames`]): on its root until the last part is in.
+#[derive(Clone)]
+struct GltfBuilding {
+    scene: Arc<gizmo_renderer::asset::loaders::GltfSceneAsset>,
+    joints: Arc<Joints>,
+    default_mat: Material,
+    /// The nodes still to build, the next one last: the way to it down the file's tree (its root's
+    /// index, then a child's at each level), and where it hangs.
+    left: Vec<(Vec<u32>, Entity, Place)>,
+    /// The root was hidden by the build, which shows it again.
+    hid: bool,
+}
+
+gizmo_core::impl_component!(GltfBuilding);
+
+impl GltfBuilding {
+    /// Builds nodes until at least `entities` entities are made; whether that was the last of them.
+    fn step(&mut self, world: &mut World, entities: usize) -> bool {
+        let mut made = 0;
+        while made < entities.max(1) {
+            let Some((way, parent, place)) = self.left.pop() else {
+                return true;
+            };
+            let mut nodes = &self.scene.roots;
+            for &down in &way[..way.len() - 1] {
+                nodes = &nodes[down as usize].children;
+            }
+            let node = &nodes[way[way.len() - 1] as usize];
+            // (What the game took away from a model half built takes what hung from it along.)
+            if !world.is_alive(parent) {
+                continue;
+            }
+            let Some((entity, below)) = spawn_one_node(
+                world,
+                node,
+                parent,
+                place,
+                &self.joints,
+                &self.default_mat,
+                false,
+                &[],
+            ) else {
+                continue;
+            };
+            made += 1 + node.primitives.len();
+            // Last child first: they are taken from the end, and built in the file's order.
+            for child in (0..node.children.len() as u32).rev() {
+                let mut way = way.clone();
+                way.push(child);
+                self.left.push((way, entity, below));
+            }
+        }
+        self.left.is_empty()
     }
+}
+
+/// The next part of every model that is built over frames. Whether anything was built.
+fn step_building(world: &mut World) -> bool {
+    let building: Vec<(Entity, usize)> = {
+        let pace = world.query::<&BuildOverFrames>();
+        world
+            .query::<(Entity, &GltfBuilding)>()
+            .iter()
+            // (The pace taken off half way: the rest at once.)
+            .map(|(e, _)| (e, pace.get(e).map_or(usize::MAX, |p| p.entities as usize)))
+            .collect()
+    };
+    for &(root, entities) in &building {
+        let taken = (world.query_mut::<&mut GltfBuilding>().get_mut(root)).map(|mut b| {
+            let left = std::mem::take(&mut b.left);
+            GltfBuilding { left, ..b.clone() }
+        });
+        let Some(mut work) = taken else { continue };
+        if work.step(world, entities) {
+            world.remove_component::<GltfBuilding>(root);
+            world.remove_component::<BuildOverFrames>(root);
+            if work.hid {
+                world.remove_component::<IsHidden>(root);
+            }
+        } else {
+            world.add_component(root, work);
+        }
+    }
+    // A pace with nothing to pace — a model that had its nodes already, or whose file would not load —
+    // is taken off: the resolver waits for as long as it is there.
+    let idle: Vec<Entity> = {
+        let working = world.query::<&GltfBuilding>();
+        world
+            .query::<(Entity, &GltfModel, &BuildOverFrames)>()
+            .iter()
+            .filter(|(e, m, _)| {
+                working.get(*e).is_none()
+                    && !gizmo_renderer::asset::preload::on_its_way(world, &m.path)
+            })
+            .map(|(e, ..)| e)
+            .collect()
+    };
+    for root in idle {
+        world.remove_component::<BuildOverFrames>(root);
+    }
+    !building.is_empty()
 }
 
 /// Builds every glTF model asked for by name: a root carrying a
@@ -279,9 +413,21 @@ pub(crate) fn spawn_gltf_node_flat(
 /// a model: the file is imported once per path and every later instance is built from the cache,
 /// each with its own skeleton. A file that will not load is warned about and the root is left
 /// empty (and marked, so it is not tried every frame).
+///
+/// A root with a [`BuildOverFrames`] gets its nodes a part a frame, hidden until it has them all.
 pub(crate) fn build_requested_gltf_models(world: &mut World, renderer: &Renderer) {
+    let placed = place_requested_models(world, renderer);
+    if step_building(world) || placed {
+        // Placed this frame: the new nodes' world matrices from their root's, before anything draws
+        // them — otherwise a model's first frame is drawn at the origin.
+        crate::systems::render::ensure_global_transforms(world);
+    }
+}
+
+/// Builds the models just asked for, or readies them to be built over frames. Whether there were any.
+fn place_requested_models(world: &mut World, renderer: &Renderer) -> bool {
     use gizmo_core::component::Children;
-    use gizmo_renderer::gltf_model::{GltfModel, GltfModelResolved};
+    use gizmo_renderer::gltf_model::GltfModelResolved;
     let pending: Vec<(Entity, String)> = {
         let resolved = world.query::<&GltfModelResolved>();
         let children = world.query::<&Children>();
@@ -297,7 +443,7 @@ pub(crate) fn build_requested_gltf_models(world: &mut World, renderer: &Renderer
             .collect()
     };
     if pending.is_empty() {
-        return;
+        return false;
     }
     let (scenes, default_mat) = {
         let mut assets = renderer
@@ -336,6 +482,28 @@ pub(crate) fn build_requested_gltf_models(world: &mut World, renderer: &Renderer
         }
         // No skeletons here: the resolver gives each skinned mesh its own, found by its source.
         let joints = Joints::of(&scene.skeletons);
+        if world.get::<BuildOverFrames>(root).is_some() {
+            let hid = world.get::<IsHidden>(root).is_none();
+            if hid {
+                world.add_component(root, IsHidden);
+            }
+            let left = (0..scene.roots.len() as u32)
+                .rev()
+                .map(|i| (vec![i], root, Place { root, bone: None }))
+                .collect();
+            let default_mat = default_mat.clone();
+            world.add_component(
+                root,
+                GltfBuilding {
+                    scene,
+                    joints: Arc::new(joints),
+                    default_mat,
+                    left,
+                    hid,
+                },
+            );
+            continue;
+        }
         for node in &scene.roots {
             spawn_gltf_node_flat(
                 world,
@@ -350,9 +518,7 @@ pub(crate) fn build_requested_gltf_models(world: &mut World, renderer: &Renderer
         }
         tracing::debug!(path, entity = root.id(), "[GltfModel] built from its file");
     }
-    // Placed this frame: the new nodes' world matrices from their root's, before anything draws
-    // them — otherwise a model's first frame is drawn at the origin.
-    crate::systems::render::ensure_global_transforms(world);
+    true
 }
 
 #[cfg(test)]

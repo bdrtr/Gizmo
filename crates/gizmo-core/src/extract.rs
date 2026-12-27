@@ -370,11 +370,8 @@ impl Extractor {
         }
         self.epoch = Some(epoch);
 
-        for entity in drain(&self.despawned) {
-            if render.is_alive(entity) {
-                render.despawn(entity);
-            }
-        }
+        // (A dead one, or one the copy never had, is passed over.)
+        render.despawn_together(&drain(&self.despawned));
         for step in &mut self.steps {
             step.run(main, render);
         }

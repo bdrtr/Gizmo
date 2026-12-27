@@ -54,6 +54,30 @@ impl GltfModel {
     }
 }
 
+/// Beside a [`GltfModel`] placed by name: build it a part a frame, at least `entities` entities (nodes
+/// and their primitives) at a time, instead of all of it in the frame it is placed.
+///
+/// For a big one brought in while the game runs — the next level, behind a door. A model of 1500
+/// entities took its frame 5 ms to build and 4 ms more to copy for the draw; at 100 a frame it is there
+/// sixteen frames later and no frame is long. **It is hidden (`IsHidden` on its root) until it is
+/// whole**, unless the game had hidden it already, in which case it stays so. Both this and the hiding
+/// are gone when it is done, and [`GltfModelResolved`] is there: wait for that before opening the door.
+///
+/// Taken off half way, the rest is built at once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BuildOverFrames {
+    /// How many entities a frame, at least; a node and its primitives are not split.
+    pub entities: u32,
+}
+
+impl BuildOverFrames {
+    /// `entities` a frame.
+    #[must_use]
+    pub fn new(entities: u32) -> Self {
+        Self { entities }
+    }
+}
+
 /// The model has its skeletons and clips: the spawner gave them, or [`resolve_gltf_models`] has
 /// looked. Not saved, so a model read from a file is looked at once.
 #[derive(Clone, Copy, Debug, Default)]
@@ -80,6 +104,7 @@ struct SyncedClips(Arc<[AnimationClip]>);
 gizmo_core::impl_component!(
     GltfModel,
     GltfModelResolved,
+    BuildOverFrames,
     GltfClipEdits,
     FileClips,
     SyncedClips
@@ -158,11 +183,15 @@ pub fn sync_clip_edits(world: &mut World) {
 pub fn resolve_gltf_models(world: &mut World, renderer: &crate::Renderer) {
     let pending: Vec<(Entity, String)> = {
         let resolved = world.query::<&GltfModelResolved>();
+        // (Still being built: its meshes are looked at once they are all there.)
+        let unfinished = world.query::<&BuildOverFrames>();
         world
             .query::<(Entity, &GltfModel)>()
             .iter()
             .filter(|(e, m)| {
-                resolved.get(*e).is_none() && !crate::asset::preload::on_its_way(world, &m.path)
+                resolved.get(*e).is_none()
+                    && unfinished.get(*e).is_none()
+                    && !crate::asset::preload::on_its_way(world, &m.path)
             })
             .map(|(e, m)| (e, m.path.clone()))
             .collect()
