@@ -111,6 +111,9 @@ pub(super) struct MeshRange {
     pub(super) first: u32,
     pub(super) count: u32,
     pub(super) base_vertex: i32,
+    /// Where a shadow map draws it from, where nothing but the vertices' places decides its shadow:
+    /// `Mesh::shadow_first_index`, or `first` for a mesh without one or an instance not drawn by it.
+    pub(super) shadow_first: u32,
 }
 
 /// `range` of a flat per-batch array: a batch's `(start, len)` run.
@@ -603,6 +606,33 @@ impl DrawItem {
         plan: &mut super::passes::plan::PassPlan<'a>,
         instances: std::ops::Range<u32>,
     ) {
+        self.plan_draw_of(plan, instances, |range| range);
+    }
+
+    /// [`plan_draw`](Self::plan_draw) into a shadow map: by the mesh's shadow indices, where it has them
+    /// and no fragment stage reads what they leave out.
+    pub(super) fn plan_shadow_draw<'a>(
+        &'a self,
+        plan: &mut super::passes::plan::PassPlan<'a>,
+        instances: std::ops::Range<u32>,
+    ) {
+        let cuts = self.discards || self.surface.is_some();
+        self.plan_draw_of(plan, instances, |range| MeshRange {
+            first: if cuts {
+                range.first
+            } else {
+                range.shadow_first
+            },
+            ..range
+        });
+    }
+
+    fn plan_draw_of<'a>(
+        &'a self,
+        plan: &mut super::passes::plan::PassPlan<'a>,
+        instances: std::ops::Range<u32>,
+        of: impl Fn(MeshRange) -> MeshRange,
+    ) {
         if instances.is_empty() {
             return;
         }
@@ -617,7 +647,7 @@ impl DrawItem {
         // view's.
         if let Some(set) = &self.set {
             if plan.bind_set(&set.group) {
-                self.plan_range(plan, set.range, instances);
+                self.plan_range(plan, of(set.range), instances);
                 plan.unbind_set();
             }
             return;
@@ -629,7 +659,7 @@ impl DrawItem {
             while end < instances.end && self.ranges[end as usize] == range {
                 end += 1;
             }
-            self.plan_range(plan, range, at..end);
+            self.plan_range(plan, of(range), at..end);
             at = end;
         }
     }

@@ -50,6 +50,10 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A shadow map draws a mesh by one vertex a place**: a hard edge or a texture's seam is several vertices in one
+  place, and a shadow map shaded each. A mesh now keeps a second index list for them
+  (`Mesh::shadow_first_index`): the same triangles, by vertices that differ in where they are or which joints
+  they follow. Of three lamps over 240 people: 4.1 ms of the GPU's frame, now 2.4, and the same picture to the byte.
 - **A route that does not exist is searched for once**: a search that runs out of cells leaves its `NavGrid` where
   its start can get to, and until the grid changes a route out of there is refused without looking. 240 agents
   after a target walking about a closed room: 3.5 ms a frame, now 0.4. And the log is told of failed routes at

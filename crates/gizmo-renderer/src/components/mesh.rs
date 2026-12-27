@@ -4,6 +4,8 @@ use std::sync::Arc;
 use wgpu::util::DeviceExt;
 
 mod prepared;
+#[cfg(not(target_arch = "wasm32"))]
+mod shadow_indices;
 pub(crate) use prepared::PreparedMesh;
 
 /// Geometry on the GPU, plus the CPU-side facts the renderer needs about it: its bounds, a
@@ -37,7 +39,8 @@ pub struct Mesh {
     /// `ibuf` holds them **twice**: the triangles as given, then, straight after, the same
     /// triangles wound the other way ([`mirrored_indices`](Self::mirrored_indices)) — what an
     /// instance whose transform mirrors the mesh is drawn from, so that its front faces are still
-    /// the counter-clockwise ones the pipelines cull and light by.
+    /// the counter-clockwise ones the pipelines cull and light by. After both, in a mesh that has one,
+    /// the shadow maps' list ([`shadow_first_index`](Self::shadow_first_index)).
     pub index_count: u32,
     /// `ibuf`'s element width. Whatever format the buffer was WRITTEN in must be what
     /// `set_index_buffer` is given — binding a 16-bit buffer as 32-bit does not crash, it
@@ -96,6 +99,12 @@ pub struct Mesh {
     pub first_index: u32,
     /// [`Self::first_vertex`] for each of [`Self::lod_vbufs`].
     pub lod_first_vertices: Vec<u32>,
+    /// Where, in [`Self::ibuf`], a shadow map draws this mesh from, if not from its own indices: the same
+    /// [`Self::index_count`] of them, the same triangles, but by one vertex wherever several differ only
+    /// in what a shadow does not read (a normal, a UV). For an instance whose surface is neither cut nor
+    /// swayed, which reads those, nor mirrored. `None` where it would save little, for a mesh without
+    /// indices or a compact or changing one, and in a browser, which has no meshopt to make it.
+    pub shadow_first_index: Option<u32>,
     /// The `MeshArena` ranges this mesh draws from, held by every clone and given back with the
     /// last. `None` for a mesh with buffers of its own.
     leases: Option<Arc<[crate::mesh_arena::Lease]>>,
@@ -316,6 +325,7 @@ impl Mesh {
             closed,
             first_vertex: 0,
             first_index: 0,
+            shadow_first_index: None,
             leases: None,
         }
     }
@@ -395,6 +405,7 @@ impl Mesh {
             first_vertex: 0,
             first_index: 0,
             lod_first_vertices: Vec::new(),
+            shadow_first_index: None,
             leases: None,
         }
     }
@@ -495,7 +506,11 @@ impl Mesh {
             }
             let placed_vertices = arena.place_vertices(&unique_vertices);
             // Both windings in one piece of the arena: the mirrored copy follows the mesh's own.
-            let placed_indices = arena.place_indices(&wound_both_ways(&indices));
+            // The shadow maps' list after them.
+            let shadow = shadow_indices::shadow_indices(&unique_vertices, &indices);
+            let mut all = wound_both_ways(&indices);
+            all.extend(shadow.iter().flatten());
+            let placed_indices = arena.place_indices(&all);
             let mut mesh = Self::assemble(
                 placed_vertices.buffer,
                 &unique_vertices,
@@ -507,6 +522,7 @@ impl Mesh {
             mesh.ibuf = Some(placed_indices.buffer);
             mesh.first_index = placed_indices.first;
             mesh.index_count = indices.len() as u32;
+            mesh.shadow_first_index = shadow.map(|_| mesh.first_index + 2 * mesh.index_count);
             mesh.index_format = wgpu::IndexFormat::Uint32;
             let mut leases = vec![placed_vertices.lease, placed_indices.lease];
             if indices.len() > LOD_MIN_CORNERS {
@@ -558,6 +574,7 @@ impl Mesh {
             lod_first_vertices: Vec::new(),
             first_vertex: 0,
             first_index: 0,
+            shadow_first_index: None,
             leases: None,
         }
     }

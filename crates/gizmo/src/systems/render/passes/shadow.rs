@@ -189,7 +189,7 @@ fn record_caster_pass(
         }
         for range in ranges {
             drawn += range.end - range.start;
-            item.plan_draw(&mut plan, range);
+            item.plan_shadow_draw(&mut plan, range);
         }
     }
     plan.replay(&mut pass, renderer);

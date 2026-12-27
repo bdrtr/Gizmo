@@ -145,7 +145,7 @@ pub(super) fn prepare(
     // Whether the transform mirrors the mesh, and so which winding of its triangles is drawn.
     let mirrored = upload_model.determinant() < 0.0;
     let has_lod1 = !mesh.lod_vbufs.is_empty();
-    let ranges = ranges(mesh, mirrored);
+    let ranges = ranges(mesh, mirrored, mesh_renderer.sway > 0.0);
 
     Prepared {
         routing,
@@ -175,28 +175,40 @@ pub(super) fn prepare(
 /// surface's normal. Such an instance is drawn from the same triangles wound back: an indexed
 /// mesh's second copy of its indices (`Mesh::mirrored_indices`), and a triangle list through the
 /// arena's reversed indices (`Prepared::reversed`), from its first vertex.
-pub(super) fn ranges(mesh: &Mesh, mirrored: bool) -> [MeshRange; 2] {
+///
+/// `sways`: the wind moves a vertex along its normal, which the shadow maps' indices do not keep
+/// (`Mesh::shadow_first_index`), so such an instance casts by the mesh's own.
+pub(super) fn ranges(mesh: &Mesh, mirrored: bool, sways: bool) -> [MeshRange; 2] {
     let flat = |first: u32, count: u32| match mirrored {
         false => MeshRange {
             first,
             count,
             base_vertex: 0,
+            shadow_first: first,
         },
         true => MeshRange {
             first: 0,
             count,
             base_vertex: first as i32,
+            shadow_first: 0,
         },
     };
     let full = match mesh.ibuf {
-        Some(_) => MeshRange {
-            first: match mirrored {
+        Some(_) => {
+            let first = match mirrored {
                 false => mesh.first_index,
                 true => mesh.mirrored_indices(),
-            },
-            count: mesh.index_count,
-            base_vertex: mesh.first_vertex as i32,
-        },
+            };
+            MeshRange {
+                first,
+                count: mesh.index_count,
+                base_vertex: mesh.first_vertex as i32,
+                shadow_first: mesh
+                    .shadow_first_index
+                    .filter(|_| !mirrored && !sways)
+                    .unwrap_or(first),
+            }
+        }
         None => flat(mesh.first_vertex, mesh.vertex_count),
     };
     let lod1 = if mesh.lod_vbufs.is_empty() {

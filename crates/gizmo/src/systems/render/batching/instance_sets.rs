@@ -448,7 +448,7 @@ impl Walk<'_> {
                 // The mirrored hand is drawn from the mesh's triangles wound back, as `process_mesh`
                 // draws a mirrored instance.
                 prepared.mirrored = mirrored;
-                prepared.ranges = kept::ranges(mesh, mirrored);
+                prepared.ranges = kept::ranges(mesh, mirrored, mesh_renderer.sway > 0.0);
                 let reversed = prepared.reversed(renderer, 0, mesh.ibuf.is_some());
                 let (ibuf, index_format) = match &reversed {
                     Some(reversed) => (Some(reversed), wgpu::IndexFormat::Uint32),

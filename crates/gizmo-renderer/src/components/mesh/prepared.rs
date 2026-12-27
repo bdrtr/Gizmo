@@ -24,6 +24,8 @@ pub(crate) struct PreparedMesh {
     cpu_lightmap: Option<Arc<[LightmapCorner]>>,
     /// LOD1, flat, if one was made.
     lod: Option<Vec<GpuVertex>>,
+    /// The shadow maps' index list, if one was made ([`Mesh::shadow_first_index`]).
+    shadow_indices: Option<Vec<u32>>,
 }
 
 #[derive(Debug)]
@@ -82,6 +84,7 @@ impl PreparedMesh {
             cpu_vertices: Arc::default(),
             cpu_lightmap: None,
             lod: None,
+            shadow_indices: None,
         }
     }
 
@@ -97,6 +100,7 @@ impl PreparedMesh {
             cpu_vertices: Arc::new(cpu_vertices),
             cpu_lightmap: lightmap_corners(vertices),
             lod: None,
+            shadow_indices: None,
         }
     }
 
@@ -133,8 +137,12 @@ impl PreparedMesh {
             .then(|| super::lod1_vertices(vertices, &indices))
             .flatten()
             .map(|lod| pack_vertices(&lod));
+        #[cfg(not(target_arch = "wasm32"))]
+        let shadow_indices = analysed
+            .then(|| super::shadow_indices::shadow_indices(vertices, &indices))
+            .flatten();
         #[cfg(target_arch = "wasm32")]
-        let lod = None;
+        let (lod, shadow_indices) = (None, None);
         Self {
             vertices: Vertices::Full(pack_vertices(vertices)),
             bounds: Aabb::from_points(vertices.iter().map(|v| v.position)),
@@ -142,6 +150,7 @@ impl PreparedMesh {
             cpu_vertices: Arc::new(cpu_vertices),
             cpu_lightmap: lightmap_corners(corners),
             lod,
+            shadow_indices,
             indices: Some(Indices::of(indices, vertices.len())),
         }
     }
@@ -164,17 +173,27 @@ impl PreparedMesh {
             Vertices::Full(list) => (bytemuck::cast_slice(list), list.len(), false),
             Vertices::Compact(list) => (bytemuck::cast_slice(list), list.len(), true),
         };
+        let shadow = self.shadow_indices.as_deref().unwrap_or_default();
         let indices = |bytes| buffer("IBuf", bytes, wgpu::BufferUsages::INDEX);
         let (ibuf, index_count, index_format) = match &self.indices {
             None => (None, 0, wgpu::IndexFormat::Uint32),
-            // Both windings, the mirrored copy after the mesh's own (`Mesh::index_count`).
+            // Both windings, the mirrored copy after the mesh's own (`Mesh::index_count`), and the shadow
+            // maps' list after them.
             Some(Indices::Narrow(list)) => (
-                Some(indices(bytemuck::cast_slice(&super::wound_both_ways(list)))),
+                Some(indices(bytemuck::cast_slice(&{
+                    let mut all = super::wound_both_ways(list);
+                    all.extend(shadow.iter().map(|&i| i as u16));
+                    all
+                }))),
                 list.len() as u32,
                 wgpu::IndexFormat::Uint16,
             ),
             Some(Indices::Wide(list)) => (
-                Some(indices(bytemuck::cast_slice(&super::wound_both_ways(list)))),
+                Some(indices(bytemuck::cast_slice(&{
+                    let mut all = super::wound_both_ways(list);
+                    all.extend_from_slice(shadow);
+                    all
+                }))),
                 list.len() as u32,
                 wgpu::IndexFormat::Uint32,
             ),
@@ -200,6 +219,7 @@ impl PreparedMesh {
             closed: self.closed,
             first_vertex: 0,
             first_index: 0,
+            shadow_first_index: self.shadow_indices.map(|_| 2 * index_count),
             leases: None,
             source,
         }
