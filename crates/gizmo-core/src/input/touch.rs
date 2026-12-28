@@ -5,7 +5,7 @@
 //! and the **first finger down drives the mouse**: it moves the cursor and holds the left button,
 //! so `Clicked`, `pointer_over_ui`, `gizmo::pointer` and every game written against the mouse
 //! work under a finger without a line changed. A game that wants several fingers — two-finger
-//! pan, a virtual stick and a fire button at once — reads [`Input::touches`].
+//! pan, a virtual stick and a fire button at once — reads [`Input::touches`](crate::input::Input::touches).
 
 use serde::{Deserialize, Serialize};
 
