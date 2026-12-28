@@ -40,7 +40,8 @@ pub struct VolumetricParams {
     /// `ShadowSettings::depth_bias`), so that a march step landing on a surface is not shadowed by
     /// it: for the sun's cascades and the local lights' layers alike. Shader default **0.16**.
     pub shadow_bias: f32,
-    /// Padding to a 32-byte uniform. Not a knob.
+    /// Padding to a 32-byte uniform, whose first float is the frame's own
+    /// ([`VolumetricState::set_turn`]). Not a knob.
     pub _pad: [f32; 2],
 }
 
@@ -143,6 +144,8 @@ pub struct VolumetricState {
     /// How much of [`sun_scatter`](VolumetricParams::sun_scatter) the view drawn now has
     /// ([`set_sun_share`](Self::set_sun_share)).
     sun_share: f32,
+    /// How far this frame's samples are moved along their steps ([`set_turn`](Self::set_turn)).
+    turn: f32,
     /// Whether anything in the view drawn now scatters into the air: a sun with
     /// [`sun_scatter`](VolumetricParams::sun_scatter), or a light with either coefficient. Set for each
     /// view by the frame ([`set_frame_scatters`](Self::set_frame_scatters)); without anything to scatter
@@ -246,6 +249,7 @@ impl VolumetricState {
         Self {
             enabled: ENABLED_BY_DEFAULT,
             sun_share: 1.0,
+            turn: 0.0,
             scatters: true,
             veil_stale: true,
             params,
@@ -301,11 +305,19 @@ impl VolumetricState {
         self.sun_share = share.clamp(0.0, 1.0);
     }
 
+    /// Moves the march's samples along their steps for the view about to be drawn, by its place in TAA's
+    /// run of frames, so that the frames TAA lays together sample the air in different places and what
+    /// grain one has goes. `None` where no TAA runs: there the samples stay put, or the air would shimmer.
+    pub fn set_turn(&mut self, frame: Option<u32>) {
+        self.turn = frame.map_or(0.0, |n| (f64::from(n) * 0.618_033_988_75).fract() as f32);
+    }
+
     /// [`params`](Self::params) as the view drawn now has them: what goes to the GPU.
     #[must_use]
     pub fn frame_params(&self) -> VolumetricParams {
         VolumetricParams {
             sun_scatter: self.params.sun_scatter * self.sun_share,
+            _pad: [self.turn, 0.0],
             ..self.params
         }
     }
