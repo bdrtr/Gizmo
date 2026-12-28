@@ -199,6 +199,7 @@ fn import(renderer: &crate::Renderer, path: String, slot: Finished) {
         *slot
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(made);
+        gizmo_core::heap::trim();
     };
     #[cfg(target_arch = "wasm32")]
     work();

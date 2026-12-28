@@ -252,6 +252,7 @@ pub fn setup_panic_hook() {
         // feature hands every event to the host's `log` logger (`android_logger`, to logcat).
         #[cfg(not(target_os = "android"))]
         gizmo_core::logger::install_console_subscriber();
+        gizmo_core::heap::return_large_blocks();
         std::panic::set_hook(Box::new(|panic_info| {
             let message = if let Some(s) = panic_info.payload().downcast_ref::<&str>() {
                 *s
