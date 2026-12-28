@@ -92,6 +92,20 @@ pub const NAMED_KEYS: &[(&str, u32)] = &[
     ("f12", 170),      // KeyCode::F12
     // A strategy game's "next idle worker" (Sovereignty, 2026-11-29).
     ("period", 46), // KeyCode::Period
+    // The rest of a keyboard's letters' part, where other languages have letters: the key a Turkish
+    // player finds under Ş is `semicolon`. A player binds what is under their finger.
+    ("backquote", 0),     // KeyCode::Backquote
+    ("backslash", 1),     // KeyCode::Backslash
+    ("bracket_left", 2),  // KeyCode::BracketLeft
+    ("bracket_right", 3), // KeyCode::BracketRight
+    ("comma", 4),         // KeyCode::Comma
+    ("equal", 15),        // KeyCode::Equal
+    ("intl", 16),         // KeyCode::IntlBackslash
+    ("minus", 45),        // KeyCode::Minus
+    ("quote", 47),        // KeyCode::Quote
+    ("semicolon", 48),    // KeyCode::Semicolon
+    ("slash", 49),        // KeyCode::Slash
+    ("caps_lock", 53),    // KeyCode::CapsLock
 ];
 
 /// The desktop key code for a key name, case-insensitively. `None` for a name not in

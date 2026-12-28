@@ -101,6 +101,27 @@ impl Locale {
             .insert(key.to_string(), text.to_string());
     }
 
+    /// Adds one string where `language` has none under `key`: what a part of the engine says when the
+    /// game has not said it. It makes no language the fallback.
+    pub fn insert_default(&mut self, language: &str, key: &str, text: &str) {
+        self.tables
+            .entry(normalise(language))
+            .or_default()
+            .entry(key.to_string())
+            .or_insert_with(|| text.to_string());
+    }
+
+    /// `key` in the current language or the fallback, `None` where neither has it. Asking is not
+    /// [missing](Self::missing) it.
+    #[must_use]
+    pub fn find(&self, key: &str) -> Option<&str> {
+        [Some(&self.language), self.fallback.as_ref()]
+            .into_iter()
+            .flatten()
+            .find_map(|l| self.tables.get(l)?.get(key))
+            .map(String::as_str)
+    }
+
     /// Switches language; every [`LocalizedText`] follows on the next frame drawn.
     pub fn set_language(&mut self, language: &str) {
         self.language = normalise(language);
