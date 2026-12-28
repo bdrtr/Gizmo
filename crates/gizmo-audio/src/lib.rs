@@ -1204,6 +1204,20 @@ impl AudioManager {
         self.apply_mix(id);
     }
 
+    /// Muffles one sound by what stands between it and the listener: 0 is nothing (untouched, bit for
+    /// bit), 1 a thick wall — its highs gone and its level down. It composes with everything else that
+    /// decides a sound's level: volume, distance, bus, fade and water leave it as it is.
+    ///
+    /// An `AudioSource`'s is measured and written each frame by the engine when the world has a
+    /// `SoundOcclusion` resource. A sound a game started itself it muffles itself. Moved in small steps
+    /// it is not heard to step.
+    pub fn set_occlusion(&mut self, id: u64, occlusion: f32) {
+        if self.mixer.sink_occlusion(id) != occlusion {
+            self.mixer.set_sink_occlusion(id, occlusion);
+            self.apply_mix(id);
+        }
+    }
+
     /// Sets the volume this sink was *asked* to play at. What reaches the device is that value
     /// times its bus, the master and the environment — so this survives a dive and a surface, and
     /// a bus gain applies on top of it rather than replacing it. See [`Mixer`].
