@@ -44,3 +44,7 @@ gizmo-physics-rigid = { version = "0.15.0", path = "../gizmo-physics-rigid", opt
 [[example]]
 name = "p2p_rollback_test"
 required-features = ["rollback"]
+
+[[bin]]
+name = "gizmo-relay"
+required-features = ["client-server"]

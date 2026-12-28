@@ -11,6 +11,9 @@
 //! - The host keeps [`Seats`]: a player who is lost has their seat held, and is told apart from a
 //!   newcomer on return.
 //!
+//! Between two homes, where nobody knows an address, [`invite`](super::invite) makes the one text the
+//! friend needs.
+//!
 //! ```no_run
 //! use gizmo_net::client_server::server::{NetworkServer, ServerOptions};
 //! use gizmo_net::client_server::session::{JoinCode, Rejoin, SeatEvent, Seats};
@@ -48,13 +51,26 @@
 
 use super::client::NetworkClient;
 use super::error::NetError;
+use super::invite::Invite;
+use super::relay::Knock;
 use super::server::NetworkServer;
 use renet_netcode::{generate_random_bytes, NetcodeDisconnectReason, NETCODE_KEY_BYTES};
 
 /// Letters and digits that are not mistaken for each other when read aloud or typed (Crockford's
 /// base 32): no I, L, O or U.
-const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-const CODE_LENGTH: usize = 12;
+pub(super) const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+pub(super) const CODE_LENGTH: usize = 12;
+
+/// The letter of [`ALPHABET`] a person meant by `c`, `None` where there is none.
+pub(super) fn letter(c: char) -> Option<u8> {
+    // A Turkish keyboard's small and capital I are neither of ASCII's.
+    let c = match c.to_ascii_uppercase() {
+        'O' => '0',
+        'I' | 'L' | 'ı' | 'İ' => '1',
+        c => c,
+    };
+    u8::try_from(c).ok().filter(|c| ALPHABET.contains(c))
+}
 
 /// What lets a player into a session: twelve letters and digits, shown as `K7QM-2XRT-9HPA`.
 ///
@@ -119,14 +135,7 @@ impl std::str::FromStr for JoinCode {
         let mut code = [0; CODE_LENGTH];
         let mut length = 0;
         for c in typed.chars().filter(|c| !c.is_whitespace() && *c != '-') {
-            // A Turkish keyboard's small and capital I are neither of ASCII's.
-            let c = match c.to_ascii_uppercase() {
-                'O' => '0',
-                'I' | 'L' | 'ı' | 'İ' => '1',
-                c => c,
-            };
-            let known = u8::try_from(c).ok().filter(|c| ALPHABET.contains(c));
-            *code.get_mut(length).ok_or(NotAJoinCode)? = known.ok_or(NotAJoinCode)?;
+            *code.get_mut(length).ok_or(NotAJoinCode)? = letter(c).ok_or(NotAJoinCode)?;
             length += 1;
         }
         if length == CODE_LENGTH {
@@ -291,6 +300,45 @@ impl Seats {
     }
 }
 
+/// Where a session is.
+enum Place {
+    Server(String, Option<JoinCode>),
+    Invite(Invite),
+}
+
+impl Place {
+    /// A client for each way there, the likeliest first.
+    fn connect(
+        &self,
+        id: u64,
+    ) -> Result<(NetworkClient, Vec<NetworkClient>, Option<Knock>), NetError> {
+        let invite = match self {
+            Self::Server(server, None) => {
+                return Ok((NetworkClient::new(server, id)?, Vec::new(), None))
+            }
+            Self::Server(server, Some(code)) => {
+                let client = NetworkClient::with_code(server, id, code)?;
+                return Ok((client, Vec::new(), None));
+            }
+            Self::Invite(invite) => invite,
+        };
+        let mut knock = None;
+        let mut clients = Vec::new();
+        for address in invite.addresses() {
+            let socket = std::net::UdpSocket::bind("0.0.0.0:0")?;
+            if let Some((relay, room)) = invite.relay().filter(|(relay, _)| *relay == address) {
+                knock = Some(Knock::new(socket.try_clone()?, relay, room));
+            }
+            let code = invite.code();
+            clients.push(NetworkClient::coded(address, id, code, socket)?);
+        }
+        if clients.is_empty() {
+            return Err(NetError::Io(std::io::ErrorKind::AddrNotAvailable.into()));
+        }
+        Ok((clients.remove(0), clients, knock))
+    }
+}
+
 /// Seconds between one try to connect ending and the next beginning.
 const RETRY_EVERY: f64 = 1.0;
 
@@ -305,9 +353,12 @@ const RETRY_EVERY: f64 = 1.0;
 pub struct Rejoin {
     /// The connection now: send and receive with it, and flush it once a frame.
     pub client: NetworkClient,
-    server: String,
+    /// The same player at the session's other addresses, until one of them answers.
+    rivals: Vec<NetworkClient>,
+    /// The relay's, among those: it is told whom the datagrams are for.
+    knock: Option<Knock>,
+    place: Place,
     id: u64,
-    code: Option<JoinCode>,
     window: f64,
     /// Seconds without a connection.
     lost: f64,
@@ -328,11 +379,24 @@ impl Rejoin {
         code: Option<JoinCode>,
         window_secs: f64,
     ) -> Result<Self, NetError> {
+        let place = Place::Server(server.to_owned(), code);
+        Self::at(place, id, window_secs)
+    }
+
+    /// Joins the session `invite` is to, by whichever of its ways answers first: the host's own
+    /// network, the internet, or the relay. Otherwise as [`new`](Self::new).
+    pub fn invited(invite: &Invite, id: u64, window_secs: f64) -> Result<Self, NetError> {
+        Self::at(Place::Invite(invite.clone()), id, window_secs)
+    }
+
+    fn at(place: Place, id: u64, window_secs: f64) -> Result<Self, NetError> {
+        let (client, rivals, knock) = place.connect(id)?;
         Ok(Self {
-            client: Self::connect(server, id, code.as_ref())?,
-            server: server.to_owned(),
+            client,
+            rivals,
+            knock,
+            place,
             id,
-            code,
             window: window_secs,
             lost: 0.0,
             wait: RETRY_EVERY,
@@ -342,18 +406,31 @@ impl Rejoin {
         })
     }
 
-    fn connect(server: &str, id: u64, code: Option<&JoinCode>) -> Result<NetworkClient, NetError> {
-        match code {
-            Some(code) => NetworkClient::with_code(server, id, code),
-            None => NetworkClient::new(server, id),
-        }
-    }
-
     /// Drives the connection, and makes another when it has ended. Call once a frame in place of
     /// [`NetworkClient::update`].
     pub fn update(&mut self, dt_secs: f64) {
         self.client.update(dt_secs);
+        for rival in &mut self.rivals {
+            rival.update(dt_secs);
+        }
+        if !self.client.is_connected() {
+            // The first to answer; else one still trying in place of one that has given up.
+            let better = self
+                .rivals
+                .iter()
+                .position(NetworkClient::is_connected)
+                .or_else(|| {
+                    let over = self.client.is_disconnected();
+                    let trying = || self.rivals.iter().position(|r| !r.is_disconnected());
+                    over.then(trying).flatten()
+                });
+            if let Some(i) = better {
+                std::mem::swap(&mut self.client, &mut self.rivals[i]);
+            }
+        }
         if self.client.is_connected() {
+            self.rivals.clear();
+            self.knock = None;
             if !self.was_connected {
                 self.connections += 1;
             }
@@ -371,14 +448,23 @@ impl Rejoin {
             return;
         }
         self.lost += dt_secs;
+        if let Some(knock) = &mut self.knock {
+            knock.update(dt_secs);
+        }
         if self.is_over() {
             self.client.disconnect();
+            self.rivals.clear();
+            self.knock = None;
         } else if self.client.is_disconnected() {
             self.wait -= dt_secs;
             if self.wait <= 0.0 {
                 self.wait = RETRY_EVERY;
-                match Self::connect(&self.server, self.id, self.code.as_ref()) {
-                    Ok(client) => self.client = client,
+                match self.place.connect(self.id) {
+                    Ok((client, rivals, knock)) => {
+                        self.client = client;
+                        self.rivals = rivals;
+                        self.knock = knock;
+                    }
                     // The machine's own network is down, perhaps; the next try may find it up.
                     Err(e) => tracing::debug!(error = %e, "reconnecting failed"),
                 }

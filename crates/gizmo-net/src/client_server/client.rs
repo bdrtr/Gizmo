@@ -5,7 +5,10 @@ use super::protocol::{
 use super::server::CODED_ADDRESS;
 use super::session::JoinCode;
 use renet::RenetClient;
-use renet_netcode::{ClientAuthentication, ConnectToken, NetcodeClientTransport};
+use renet_netcode::{
+    ClientAuthentication, ConnectToken, NetcodeClientTransport, NetcodeTransportError,
+};
+use std::io::ErrorKind;
 use std::net::UdpSocket;
 use std::time::{Duration, SystemTime};
 
@@ -34,7 +37,8 @@ impl NetworkClient {
             server_addr,
             user_data: None,
         };
-        Self::open(server_addr, client_id, authentication)
+        let socket = UdpSocket::bind("0.0.0.0:0")?;
+        Self::open(server_addr, client_id, authentication, socket)
     }
 
     /// [`new`](Self::new) for a server opened with a [`JoinCode`]
@@ -45,11 +49,20 @@ impl NetworkClient {
     /// server frees a lost player's id sooner, for [`Rejoin`](super::session::Rejoin) to come back
     /// under.
     pub fn with_code(server_addr: &str, client_id: u64, code: &JoinCode) -> Result<Self, NetError> {
+        let socket = UdpSocket::bind("0.0.0.0:0")?;
+        Self::coded(server_addr.parse()?, client_id, code, socket)
+    }
+
+    pub(super) fn coded(
+        server_addr: std::net::SocketAddr,
+        client_id: u64,
+        code: &JoinCode,
+        socket: UdpSocket,
+    ) -> Result<Self, NetError> {
         /// The netcode's own clocks differ by at most this between two players' machines: a token is
         /// refused once it has expired by the server's clock.
         const EXPIRES_SECS: u64 = 24 * 60 * 60;
         const TIMEOUT_SECS: i32 = 8;
-        let server_addr: std::net::SocketAddr = server_addr.parse()?;
         let connect_token = ConnectToken::generate(
             SystemTime::now().duration_since(SystemTime::UNIX_EPOCH)?,
             PROTOCOL_ID,
@@ -62,16 +75,16 @@ impl NetworkClient {
         )
         .map_err(|e| NetError::Transport(Box::new(e)))?;
         let authentication = ClientAuthentication::Secure { connect_token };
-        Self::open(server_addr, client_id, authentication)
+        Self::open(server_addr, client_id, authentication, socket)
     }
 
     fn open(
         server_addr: std::net::SocketAddr,
         client_id: u64,
         authentication: ClientAuthentication,
+        socket: UdpSocket,
     ) -> Result<Self, NetError> {
         let client = RenetClient::new(connection_config());
-        let socket = UdpSocket::bind("0.0.0.0:0")?;
         let current_time = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH)?;
         let transport = NetcodeClientTransport::new(current_time, authentication, socket)
             .map_err(|e| NetError::Transport(Box::new(e)))?;
@@ -98,6 +111,11 @@ impl NetworkClient {
         // Connection clock first, then the netcode transport — the order renet's own examples use.
         self.client.update(dt);
         if let Err(e) = self.transport.update(dt, &mut self.client) {
+            // Windows says so when nobody is at the address yet, for every datagram sent there.
+            if matches!(&e, NetcodeTransportError::IO(e) if e.kind() == ErrorKind::ConnectionReset)
+            {
+                return;
+            }
             if !self.ended(&e) {
                 tracing::warn!(error = %e, "İstemci taşıma güncellemesi başarısız");
             }
