@@ -50,9 +50,15 @@ pub struct PlanarReflection {
     /// frame draws; [`with_detail`](Self::with_detail) sets it.
     #[serde(default = "whole")]
     pub detail: f32,
+    /// How large the capture is drawn, `0.1..=1` of the frame's width and of its height: at 0.5 a
+    /// quarter of its pixels, in screen targets of that size of its own. Stretched over the surface it
+    /// is softer: nothing a sea's waves would show, and seen at once in a looking-glass. 1 (the
+    /// default) is the frame's size; [`with_resolution`](Self::with_resolution) sets it.
+    #[serde(default = "whole")]
+    pub resolution: f32,
 }
 
-/// What a mirror saved before it had a `detail` keeps: all of it.
+/// What a mirror saved before it had a `detail` or a `resolution` keeps: all of it.
 fn whole() -> f32 {
     1.0
 }
@@ -66,6 +72,7 @@ impl Default for PlanarReflection {
             plain: false,
             shadowless: false,
             detail: whole(),
+            resolution: whole(),
         }
     }
 }
@@ -116,6 +123,14 @@ impl PlanarReflection {
     #[must_use]
     pub fn with_detail(mut self, detail: f32) -> Self {
         self.detail = detail.clamp(0.01, 1.0);
+        self
+    }
+
+    /// The same mirror with a capture drawn at [`resolution`](Self::resolution) of the frame's width
+    /// and height, clamped to `0.1..=1`.
+    #[must_use]
+    pub fn with_resolution(mut self, resolution: f32) -> Self {
+        self.resolution = resolution.clamp(0.1, 1.0);
         self
     }
 

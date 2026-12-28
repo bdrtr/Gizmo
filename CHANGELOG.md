@@ -50,6 +50,10 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`PlanarReflection::with_resolution`**: a mirror's capture drawn at a share of the frame's width and height, in
+  screen targets of that size. At a half a sea reflects the same picture to the eye; Karayel's frame is 0.2–0.3 ms
+  shorter on an RTX 3050 Laptop at sunset, and no shorter in its cargo ship. The capture's hand-over is timed in two
+  laps, `render.mirrors.finish` and `render.mirrors.submit`.
 - **Thin foam costs less.** Where a breaking crest's, a surf's or a wake's foam is so thin that its streaks alone
   leave none of it, its lace is not worked out: 0.19 ms of a 1080p sea on an RTX 3050 Laptop, the same picture.
 - **Water takes the sun's shadow on the forward-only path** (a phone's, a browser's), one tap of its one cascade: a

@@ -52,11 +52,10 @@ struct Mirror {
     captured: bool,
 }
 
-/// Every mirror's texture. One per mirror, at the frame's size; rebuilt when that changes.
+/// Every mirror's texture. One per mirror, at its capture's size; rebuilt when that changes.
 #[derive(Default)]
 pub struct PlanarReflections {
     mirrors: HashMap<u32, Mirror>,
-    size: (u32, u32),
     /// How many mirrors drew the scene again this frame: what they cost.
     pub captures: u32,
 }
@@ -91,13 +90,16 @@ impl PlanarReflections {
         self.mirrors.retain(|id, _| owners.contains(id));
     }
 
-    /// Whether `owner` has a texture of `size`; a different size drops them all.
+    /// Whether `owner` has a texture of `size`; one of another size is dropped.
     pub fn prepare(&mut self, owner: u32, size: (u32, u32)) -> bool {
-        if self.size != size {
-            self.mirrors.clear();
-            self.size = size;
+        let fits = self
+            .mirrors
+            .get(&owner)
+            .is_some_and(|m| (m.texture.width(), m.texture.height()) == size);
+        if !fits {
+            self.mirrors.remove(&owner);
         }
-        self.mirrors.contains_key(&owner)
+        fits
     }
 
     /// Adds `owner`'s texture and the bind group that shows it.
@@ -130,11 +132,7 @@ impl PlanarReflections {
         encoder.copy_texture_to_texture(
             source.as_image_copy(),
             mirror.texture.as_image_copy(),
-            wgpu::Extent3d {
-                width: self.size.0,
-                height: self.size.1,
-                depth_or_array_layers: 1,
-            },
+            mirror.texture.size(),
         );
         mirror.captured = true;
         self.captures += 1;
@@ -193,6 +191,25 @@ mod tests {
         let mut saved = serde_json::to_value(PlanarReflection::water().with_detail(0.4))
             .expect("a mirror serialises");
         saved.as_object_mut().expect("as a map").remove("detail");
+        let old: PlanarReflection = serde_json::from_value(saved).expect("an old mirror loads");
+        assert_eq!(old, PlanarReflection::water());
+    }
+
+    /// A mirror's capture is the frame's size until it is asked for less, never none of it, and one
+    /// saved before it could be asked loads whole.
+    #[test]
+    fn a_mirror_s_capture_is_the_frame_s_size_until_it_is_asked_for_less() {
+        use crate::components::PlanarReflection;
+        assert_eq!(PlanarReflection::water().resolution, 1.0);
+        assert_eq!(PlanarReflection::new().with_resolution(0.5).resolution, 0.5);
+        assert_eq!(PlanarReflection::new().with_resolution(7.0).resolution, 1.0);
+        assert!(PlanarReflection::new().with_resolution(0.0).resolution > 0.0);
+        let mut saved = serde_json::to_value(PlanarReflection::water().with_resolution(0.5))
+            .expect("a mirror serialises");
+        saved
+            .as_object_mut()
+            .expect("as a map")
+            .remove("resolution");
         let old: PlanarReflection = serde_json::from_value(saved).expect("an old mirror loads");
         assert_eq!(old, PlanarReflection::water());
     }

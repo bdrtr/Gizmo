@@ -393,3 +393,95 @@ fn a_mirror_seen_from_high_up_is_not_whited_out_by_the_fog_under_it() {
         "the block is {direct} red seen directly and {mirrored} in the glass"
     );
 }
+
+/// A looking-glass floor and a red block standing over it, through `mirror`: the frame's pixels.
+fn block_in_the_glass(mirror: PlanarReflection) -> Option<Vec<[u8; 4]>> {
+    let built = GpuFrames::new(SIZE, SIZE, move |scene, _state| {
+        let world = &mut *scene.world;
+        world.spawn_bundle((
+            Transform::new(Vec3::new(4.0, -0.05, 0.0)).with_scale(Vec3::new(12.0, 0.05, 12.0)),
+            GlobalTransform::default(),
+            MeshSource("standard_cube".into()),
+            MaterialDesc::new().with_unlit(Vec4::new(0.0, 0.0, 0.0, 1.0)),
+            MeshRenderer::new(),
+            mirror.facing(Vec3::Y, 1.0),
+        ));
+        world.spawn_bundle((
+            Transform::new(Vec3::new(5.0, 1.6, 0.0)).with_scale(Vec3::splat(0.6)),
+            GlobalTransform::default(),
+            MeshSource("standard_cube".into()),
+            MaterialDesc::new().with_unlit(Vec4::new(1.0, 0.0, 0.0, 1.0)),
+            MeshRenderer::new(),
+        ));
+        let camera = world.spawn_bundle(CameraBundle {
+            position: Vec3::new(-3.0, 2.2, 0.0),
+            yaw: 0.0,
+            pitch: -0.3,
+            primary: true,
+            ..Default::default()
+        });
+        if let Some(mut c) = world.query_mut::<&mut Camera>().get_mut(camera) {
+            c.clear_color = Some(Vec3::ZERO);
+        }
+    });
+    let mut run = match built {
+        Ok(run) => run,
+        Err(e) => {
+            eprintln!("skipping: no usable GPU adapter ({e})");
+            return None;
+        }
+    };
+    for _ in 0..4 {
+        run.frame(0.0, idle);
+    }
+    Some(run.capture().as_chunks::<4>().0.to_vec())
+}
+
+/// **A capture of less resolution shows the same thing, softer.** At a quarter of the frame's width
+/// the block stands in the glass where it stood, as large, and its edge there is wider; the frame's
+/// own view, drawn after it, is the same picture to the pixel.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_capture_of_less_resolution_is_the_same_picture_softer() {
+    let (Some(whole), Some(small)) = (
+        block_in_the_glass(PlanarReflection::new()),
+        block_in_the_glass(PlanarReflection::new().with_resolution(0.25)),
+    ) else {
+        return;
+    };
+    let half = whole.len() * 9 / 20;
+    assert!(
+        whole[..half] == small[..half],
+        "the frame's own view changed with the size of a mirror's capture"
+    );
+    // The block in the glass: its pixels, their middle, and how many pixels are neither it nor not.
+    let block = |frame: &[[u8; 4]]| {
+        let red = |p: &[u8; 4]| i32::from(p[0]) - i32::from(p[1]);
+        let most = frame[half..].iter().map(red).max().unwrap_or(0);
+        let (mut n, mut x, mut y, mut edge) = (0usize, 0usize, 0usize, 0usize);
+        for (i, p) in frame.iter().enumerate().skip(half) {
+            if red(p) * 2 > most {
+                n += 1;
+                x += i % SIZE as usize;
+                y += i / SIZE as usize;
+            }
+            edge += usize::from((most / 10..most * 9 / 10).contains(&red(p)));
+        }
+        let mean = |sum: usize| sum as f32 / n.max(1) as f32;
+        (n, mean(x), mean(y), edge)
+    };
+    let (a, b) = (block(&whole), block(&small));
+    // (A soft edge's middle shows brighter than half: the block is a pixel or two larger all round.)
+    assert!(
+        a.0 > 200 && b.0 * 10 > a.0 * 9 && b.0 * 10 < a.0 * 14,
+        "the block in the glass is {a:?} whole and {b:?} at a quarter"
+    );
+    assert!(
+        (a.1 - b.1).abs() < 1.5 && (a.2 - b.2).abs() < 1.5,
+        "the block in the glass moved: {a:?} whole, {b:?} at a quarter"
+    );
+    assert!(
+        b.3 > a.3 * 2,
+        "a quarter's edge is no softer: {a:?} whole, {b:?} at a quarter"
+    );
+}
