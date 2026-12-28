@@ -43,8 +43,11 @@ impl JointSolver {
             Some(rot) => rot,
         };
 
-        // Rotation of B away from its initial orientation, in A's frame.
-        let deviation = initial_rot.inverse() * relative_rot;
+        // Rotation of B away from its initial orientation, in A's frame: `relative = away · initial`.
+        // Until 2026-12-29 this was `initial⁻¹ · relative`, the same turn in the frame B began in:
+        // right while the two bodies begin turned alike, and about the wrong axis otherwise — a limit
+        // that pushed sideways, and a ragdoll born in a bent pose that never lay still.
+        let deviation = relative_rot * initial_rot.inverse();
         // Canonicalise to w ≥ 0 once — a quaternion and its negation are the same rotation,
         // and all three blocks below assumed it separately before.
         let q = if deviation.w < 0.0 {

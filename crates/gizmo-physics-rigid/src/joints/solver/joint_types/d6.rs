@@ -79,7 +79,7 @@ impl JointSolver {
             }
             Some(rot) => rot,
         };
-        let swing = initial.inverse() * relative_rot;
+        let swing = relative_rot * initial.inverse();
         let q = if swing.w < 0.0 { -swing } else { swing };
         // `rvec` is the quaternion vector part doubled: `2·sin(θ/2)` along the rotation axis.
         // The two modes below need DIFFERENT things from it, which is why only one of them
@@ -228,7 +228,7 @@ impl JointSolver {
             return;
         };
         let relative_rot = rot_a.inverse() * transforms[idx_b].rotation;
-        let swing = initial.inverse() * relative_rot;
+        let swing = relative_rot * initial.inverse();
         let q = if swing.w < 0.0 { -swing } else { swing };
         let rvec = 2.0 * Vec3::new(q.x, q.y, q.z);
         for (i, dr) in data.angular_drives.iter().enumerate() {

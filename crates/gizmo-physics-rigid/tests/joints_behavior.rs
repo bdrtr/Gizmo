@@ -1110,3 +1110,45 @@ fn d6_angular_limit_engages_at_the_angle_it_is_written_in() {
         "…and must still allow rotation up to it, got {peak}"
     );
 }
+
+/// **A rest pose in which the two bodies are turned differently is a rest pose like any other.** The
+/// deviation from it was taken in the frame B began in and pushed back about axes of A's: with the
+/// bodies a quarter turn apart a cone stopped nothing, or pushed sideways, and a lock turned the
+/// slider's rail instead of holding it. Every other test here begins with both unrotated, where the
+/// two frames are one.
+#[test]
+fn a_rest_pose_a_quarter_turn_apart_limits_and_locks_as_any() {
+    let apart = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2) * Quat::from_rotation_y(0.7);
+    // The most B turns away from how it began, and how far it is off at the end.
+    let run = |joint: Joint, spin: Vec3| {
+        let mut world = PhysicsWorld::new().with_gravity(Vec3::ZERO);
+        anchor(&mut world, 1, Vec3::ZERO);
+        dyn_box(&mut world, 2, Vec3::ZERO, Vec3::ZERO, spin, false);
+        world.transforms[1].rotation = apart;
+        world.joints.push(joint);
+        let mut most = 0.0f32;
+        let mut away = 0.0;
+        for _ in 0..240 {
+            world.step(1.0 / 60.0).expect("a step");
+            away = quat_angle(world.transforms[1].rotation * apart.inverse());
+            most = most.max(away);
+        }
+        (most, away)
+    };
+    let (a, b) = (BodyHandle::from_id(1), BodyHandle::from_id(2));
+    for spin in [Vec3::X, Vec3::Y, Vec3::Z] {
+        let mut socket = Joint::ball_socket(a, b, Vec3::ZERO, Vec3::ZERO);
+        if let JointData::BallSocket(data) = &mut socket.data {
+            data.use_cone_limit = true;
+            data.cone_limit_angle = 0.5;
+            data.use_twist_limit = true;
+            (data.twist_lower, data.twist_upper) = (-0.5, 0.5);
+        }
+        let (most, _) = run(socket, spin * 2.0);
+        assert!((0.45..0.65).contains(&most), "socket, {spin:?}: {most}");
+
+        let slider = Joint::slider(a, b, Vec3::ZERO, Vec3::ZERO, Vec3::X);
+        let (most, end) = run(slider, spin * 2.0);
+        assert!(most < 0.1 && end < 0.01, "slider, {spin:?}: {most}, {end}");
+    }
+}

@@ -200,7 +200,7 @@ impl JointSolver {
         // 2. Angular lock — full 3-DOF rotation constraint using quaternion error
         let relative_rot = transforms[idx_a].rotation.inverse() * transforms[idx_b].rotation;
         if let Some(initial_rot) = data.initial_relative_rotation {
-            let err_quat = initial_rot.inverse() * relative_rot;
+            let err_quat = relative_rot * initial_rot.inverse();
             let ang_err_local = if err_quat.w >= 0.0 {
                 Vec3::new(err_quat.x, err_quat.y, err_quat.z) * 2.0
             } else {
