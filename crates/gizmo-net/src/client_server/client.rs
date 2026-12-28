@@ -2,8 +2,10 @@ use super::error::NetError;
 use super::protocol::{
     connection_config, ClientChannel, ClientMessage, ServerChannel, ServerMessage, PROTOCOL_ID,
 };
+use super::server::CODED_ADDRESS;
+use super::session::JoinCode;
 use renet::RenetClient;
-use renet_netcode::{ClientAuthentication, NetcodeClientTransport};
+use renet_netcode::{ClientAuthentication, ConnectToken, NetcodeClientTransport};
 use std::net::UdpSocket;
 use std::time::{Duration, SystemTime};
 
@@ -25,19 +27,52 @@ impl NetworkClient {
     /// Returns an error rather than panicking if address parsing, socket binding or transport
     /// setup fails.
     pub fn new(server_addr: &str, client_id: u64) -> Result<Self, NetError> {
-        let client = RenetClient::new(connection_config());
-
         let server_addr: std::net::SocketAddr = server_addr.parse()?;
-        let socket = UdpSocket::bind("0.0.0.0:0")?;
-        let current_time = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH)?;
-
         let authentication = ClientAuthentication::Unsecure {
             client_id,
             protocol_id: PROTOCOL_ID,
             server_addr,
             user_data: None,
         };
+        Self::open(server_addr, client_id, authentication)
+    }
 
+    /// [`new`](Self::new) for a server opened with a [`JoinCode`]
+    /// ([`ServerOptions::code`](super::server::ServerOptions::code)): what the two send each other is
+    /// encrypted, and with another code the server does not answer at all.
+    ///
+    /// Such a connection is given up after eight seconds of silence, on both ends, not fifteen: the
+    /// server frees a lost player's id sooner, for [`Rejoin`](super::session::Rejoin) to come back
+    /// under.
+    pub fn with_code(server_addr: &str, client_id: u64, code: &JoinCode) -> Result<Self, NetError> {
+        /// The netcode's own clocks differ by at most this between two players' machines: a token is
+        /// refused once it has expired by the server's clock.
+        const EXPIRES_SECS: u64 = 24 * 60 * 60;
+        const TIMEOUT_SECS: i32 = 8;
+        let server_addr: std::net::SocketAddr = server_addr.parse()?;
+        let connect_token = ConnectToken::generate(
+            SystemTime::now().duration_since(SystemTime::UNIX_EPOCH)?,
+            PROTOCOL_ID,
+            EXPIRES_SECS,
+            client_id,
+            TIMEOUT_SECS,
+            vec![server_addr, CODED_ADDRESS],
+            None,
+            &code.key(),
+        )
+        .map_err(|e| NetError::Transport(Box::new(e)))?;
+        let authentication = ClientAuthentication::Secure { connect_token };
+        Self::open(server_addr, client_id, authentication)
+    }
+
+    fn open(
+        server_addr: std::net::SocketAddr,
+        client_id: u64,
+        authentication: ClientAuthentication,
+    ) -> Result<Self, NetError> {
+        let client = RenetClient::new(connection_config());
+        let socket = UdpSocket::bind("0.0.0.0:0")?;
+        let current_time = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH)?;
         let transport = NetcodeClientTransport::new(current_time, authentication, socket)
             .map_err(|e| NetError::Transport(Box::new(e)))?;
 
