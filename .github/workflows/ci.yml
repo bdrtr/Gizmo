@@ -30,6 +30,9 @@ jobs:
     # (2026-12-12). The variable names the Windows target, so ubuntu does not read it.
     env:
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
+      # No debug info: what the job builds outgrew the ubuntu runner's disk again on 2026-12-28, with
+      # eleven more test binaries. A panic still names its file and line; a backtrace names functions.
+      CARGO_PROFILE_DEV_DEBUG: "0"
     strategy:
       fail-fast: false
       matrix:

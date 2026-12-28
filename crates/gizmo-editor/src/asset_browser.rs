@@ -1043,6 +1043,7 @@ mod tests {
     }
 
     /// The texts a browser frame painted.
+    #[cfg(unix)]
     fn painted_texts(state: &mut crate::EditorState) -> Vec<String> {
         let ctx = egui::Context::default();
         let output = ctx.run_ui(egui::RawInput::default(), |ui| {

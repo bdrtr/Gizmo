@@ -600,76 +600,6 @@ impl Bundle for RigidBodyBundle {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ergonomic_collider_and_bundle_builders() {
-        // Collider zıplaklık/sürtünme kısayolları — tam PhysicsMaterial kurmadan.
-        let c = Collider::sphere(0.5)
-            .with_restitution(0.9)
-            .with_friction(0.3);
-        assert_eq!(c.material.restitution, 0.9);
-        assert_eq!(c.material.static_friction, 0.3);
-        assert_eq!(c.material.dynamic_friction, 0.3);
-
-        // Bundle: collider + hava direnci + zıplaklık TEK zincirde.
-        let b = RigidBodyBundle::dynamic(2.0)
-            .with_collider(Collider::sphere(0.5))
-            .with_air_drag(0.47, 0.8)
-            .with_restitution(0.85);
-        assert_eq!(b.rigid_body.drag_coefficient, 0.47);
-        assert_eq!(b.rigid_body.drag_area, 0.8);
-        assert_eq!(b.collider.material.restitution, 0.85);
-
-        // Genişletilmiş akıcı set: damping + gravity + lock + COM + açısal hız tek zincirde.
-        let b2 = RigidBodyBundle::dynamic(1.0)
-            .with_damping(0.1, 0.2)
-            .with_gravity(false)
-            .lock_rotation()
-            .with_center_of_mass(Vec3::new(0.0, 0.5, 0.0))
-            .with_angular_velocity(Vec3::new(0.0, 3.0, 0.0));
-        assert_eq!(b2.rigid_body.linear_damping, 0.1);
-        assert!(!b2.rigid_body.use_gravity);
-        assert!(b2.rigid_body.lock_rotation_x);
-        assert_eq!(b2.rigid_body.center_of_mass, Vec3::new(0.0, 0.5, 0.0));
-        assert_eq!(b2.velocity.angular, Vec3::new(0.0, 3.0, 0.0));
-    }
-
-    #[test]
-    fn rigid_body_bundle_derives_inertia_from_collider() {
-        // Spawn purely via the bundle — no manual calculate_*_inertia.
-        let mut world = World::new();
-        let e =
-            world.spawn_bundle(RigidBodyBundle::dynamic(2.0).with_collider(Collider::sphere(0.5)));
-
-        let rbs = world.query::<&RigidBody>();
-        let rb = rbs.get(e).expect("rigid body spawned");
-
-        // Solid sphere: I = 0.4·m·r² = 0.4·2·0.25 = 0.2 per axis (calculate_sphere_inertia).
-        assert!(
-            (rb.local_inertia - Vec3::splat(0.2)).length() < 1e-6,
-            "bundle must derive sphere inertia from the collider, got {:?}",
-            rb.local_inertia
-        );
-        // Regression: must NOT be the un-derived default Vec3::splat(1.0).
-        assert!(
-            (rb.local_inertia - Vec3::splat(1.0)).length() > 1e-3,
-            "inertia must be derived, not left at the default"
-        );
-    }
-
-    #[test]
-    fn rigid_body_bundle_static_body_inertia_derivation_is_noop() {
-        // Static bodies must spawn fine; inertia derivation is a no-op for them.
-        let mut world = World::new();
-        let e =
-            world.spawn_bundle(RigidBodyBundle::static_body().with_collider(Collider::sphere(0.5)));
-        assert!(world.query::<&RigidBody>().get(e).is_some());
-    }
-}
-
 // ============================================================
 //  Prefab — reusable spawn blueprint
 // ============================================================
@@ -796,5 +726,75 @@ impl Prefab {
             world.add_bundle(e, body);
         }
         e
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ergonomic_collider_and_bundle_builders() {
+        // Collider zıplaklık/sürtünme kısayolları — tam PhysicsMaterial kurmadan.
+        let c = Collider::sphere(0.5)
+            .with_restitution(0.9)
+            .with_friction(0.3);
+        assert_eq!(c.material.restitution, 0.9);
+        assert_eq!(c.material.static_friction, 0.3);
+        assert_eq!(c.material.dynamic_friction, 0.3);
+
+        // Bundle: collider + hava direnci + zıplaklık TEK zincirde.
+        let b = RigidBodyBundle::dynamic(2.0)
+            .with_collider(Collider::sphere(0.5))
+            .with_air_drag(0.47, 0.8)
+            .with_restitution(0.85);
+        assert_eq!(b.rigid_body.drag_coefficient, 0.47);
+        assert_eq!(b.rigid_body.drag_area, 0.8);
+        assert_eq!(b.collider.material.restitution, 0.85);
+
+        // Genişletilmiş akıcı set: damping + gravity + lock + COM + açısal hız tek zincirde.
+        let b2 = RigidBodyBundle::dynamic(1.0)
+            .with_damping(0.1, 0.2)
+            .with_gravity(false)
+            .lock_rotation()
+            .with_center_of_mass(Vec3::new(0.0, 0.5, 0.0))
+            .with_angular_velocity(Vec3::new(0.0, 3.0, 0.0));
+        assert_eq!(b2.rigid_body.linear_damping, 0.1);
+        assert!(!b2.rigid_body.use_gravity);
+        assert!(b2.rigid_body.lock_rotation_x);
+        assert_eq!(b2.rigid_body.center_of_mass, Vec3::new(0.0, 0.5, 0.0));
+        assert_eq!(b2.velocity.angular, Vec3::new(0.0, 3.0, 0.0));
+    }
+
+    #[test]
+    fn rigid_body_bundle_derives_inertia_from_collider() {
+        // Spawn purely via the bundle — no manual calculate_*_inertia.
+        let mut world = World::new();
+        let e =
+            world.spawn_bundle(RigidBodyBundle::dynamic(2.0).with_collider(Collider::sphere(0.5)));
+
+        let rbs = world.query::<&RigidBody>();
+        let rb = rbs.get(e).expect("rigid body spawned");
+
+        // Solid sphere: I = 0.4·m·r² = 0.4·2·0.25 = 0.2 per axis (calculate_sphere_inertia).
+        assert!(
+            (rb.local_inertia - Vec3::splat(0.2)).length() < 1e-6,
+            "bundle must derive sphere inertia from the collider, got {:?}",
+            rb.local_inertia
+        );
+        // Regression: must NOT be the un-derived default Vec3::splat(1.0).
+        assert!(
+            (rb.local_inertia - Vec3::splat(1.0)).length() > 1e-3,
+            "inertia must be derived, not left at the default"
+        );
+    }
+
+    #[test]
+    fn rigid_body_bundle_static_body_inertia_derivation_is_noop() {
+        // Static bodies must spawn fine; inertia derivation is a no-op for them.
+        let mut world = World::new();
+        let e =
+            world.spawn_bundle(RigidBodyBundle::static_body().with_collider(Collider::sphere(0.5)));
+        assert!(world.query::<&RigidBody>().get(e).is_some());
     }
 }

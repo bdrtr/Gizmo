@@ -2610,6 +2610,36 @@ fn scaled_size((width, height): (u32, u32), scale: f32) -> (u32, u32) {
     }
 }
 
+/// The temporal state of one view that is not the frame's own, kept by its camera — see
+/// [`Renderer::with_view_history`].
+#[derive(Default)]
+pub(crate) struct ViewHistory {
+    taa: Option<crate::taa::TaaState>,
+    ssgi: Option<crate::ssgi::SsgiState>,
+    auto_exposure: Option<crate::auto_exposure::AutoExposureState>,
+    previous_view_proj: Option<[[f32; 4]; 4]>,
+    /// The size its states were built at: the view's (`Renderer::with_view_targets`).
+    size: (u32, u32),
+    /// The `generation` of the renderer's own state each of the three was built beside — see
+    /// [`Renderer::with_view_history`]. 0 for none.
+    paired: PairedGenerations,
+}
+
+/// The renderer states a view's own were built beside, by `generation`.
+#[derive(Default)]
+pub(crate) struct PairedGenerations {
+    taa: u64,
+    ssgi: u64,
+    auto_exposure: u64,
+}
+
+/// The next number for a temporal effect's `generation`: never 0, never repeated.
+pub(crate) fn next_state_generation() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2985,34 +3015,4 @@ mod tests {
             );
         });
     }
-}
-
-/// The temporal state of one view that is not the frame's own, kept by its camera — see
-/// [`Renderer::with_view_history`].
-#[derive(Default)]
-pub(crate) struct ViewHistory {
-    taa: Option<crate::taa::TaaState>,
-    ssgi: Option<crate::ssgi::SsgiState>,
-    auto_exposure: Option<crate::auto_exposure::AutoExposureState>,
-    previous_view_proj: Option<[[f32; 4]; 4]>,
-    /// The size its states were built at: the view's (`Renderer::with_view_targets`).
-    size: (u32, u32),
-    /// The `generation` of the renderer's own state each of the three was built beside — see
-    /// [`Renderer::with_view_history`]. 0 for none.
-    paired: PairedGenerations,
-}
-
-/// The renderer states a view's own were built beside, by `generation`.
-#[derive(Default)]
-pub(crate) struct PairedGenerations {
-    taa: u64,
-    ssgi: u64,
-    auto_exposure: u64,
-}
-
-/// The next number for a temporal effect's `generation`: never 0, never repeated.
-pub(crate) fn next_state_generation() -> u64 {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static NEXT: AtomicU64 = AtomicU64::new(1);
-    NEXT.fetch_add(1, Ordering::Relaxed)
 }
