@@ -1705,6 +1705,10 @@ pub fn prepare_frame(world: &mut World, renderer: &mut Renderer) {
     // (Sprite sheets ride the same clock, in `advance_frame_clocks` above: a frame that is not
     // drawn plays them too.)
 
+    // **Who has fallen lies where their bodies do**, whatever their clips are at (`ragdoll`).
+    #[cfg(feature = "physics")]
+    crate::systems::ragdoll::pose_fallen_models(world, &renderer.queue);
+
     // **Limbs reach for their targets.** Every `IkChains` bends its skeleton's drawn pose, on top of
     // what the two drivers above made of it this frame and before anything follows a bone — a
     // sword in a reaching hand goes where the hand went (`ik`).

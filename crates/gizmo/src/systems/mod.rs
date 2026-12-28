@@ -34,6 +34,9 @@ pub mod lightmap_layout;
 /// which scripts' `entity.spawn_prefab` (now `entity::create_prefab`) had been producing requests
 /// for with nothing to answer them.
 pub mod prefab;
+/// A skinned model that falls from the pose it is drawn in, and is drawn where its bodies are.
+#[cfg(all(feature = "physics", feature = "render"))]
+pub mod ragdoll;
 /// The facade's render path: gathering the scene, batching it and recording the frame.
 #[cfg(feature = "render")]
 pub mod render;
