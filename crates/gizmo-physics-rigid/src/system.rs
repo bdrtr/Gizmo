@@ -536,7 +536,6 @@ struct BroughtOver {
     characters: Vec<(usize, Velocity)>,
 }
 
-
 /// Counts the `RigidBody`s without a `Collider`, which are not simulated, and warns when the count
 /// grows.
 fn note_bodies_without_collider(world: &World, physics_world: &mut PhysicsWorld) {

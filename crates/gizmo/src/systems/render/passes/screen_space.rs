@@ -231,9 +231,11 @@ pub fn record_volumetric_march(
     };
     // The shaping numbers go up every frame, so `vol.params.steps = 8.0` is the whole gesture — no
     // rebuild, no bind-group churn. 32 bytes.
-    renderer
-        .queue
-        .write_buffer(&vol.params_buffer, 0, bytemuck::bytes_of(&vol.frame_params()));
+    renderer.queue.write_buffer(
+        &vol.params_buffer,
+        0,
+        bytemuck::bytes_of(&vol.frame_params()),
+    );
     {
         let target = |view| {
             Some(wgpu::RenderPassColorAttachment {
