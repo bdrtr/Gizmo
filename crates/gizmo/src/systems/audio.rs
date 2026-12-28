@@ -215,8 +215,138 @@ fn reverb_zones(world: &mut World) {
     world.insert_resource(ActiveReverbZone(heard.map(|(id, _)| id)));
 }
 
+/// Muffles every 3D [`AudioSource`] that has a wall or a closed door between it and the listener.
+///
+/// A resource: insert it and the engine casts rays from the ears to each playing source, through the
+/// physics world, and lets a source through the less the more bodies are in the way
+/// ([`AudioManager::set_occlusion`]). Opening a door — moving its collider out of the way — opens the
+/// sound with it. Without the resource a sound is heard through walls as in the open.
+///
+/// - What blocks is a solid collider: not a trigger, not a character, not the source's own body, and
+///   on a layer in [`mask`](Self::mask). A body counts once however often the ray enters it: a whole
+///   building in one collider is one wall.
+/// - A source is a disc, not a point: half behind a door frame, it is half muffled.
+/// - A sound is not led around corners: from beside an open door it is as muffled as through the wall.
+///
+/// A sound the game started itself ([`AudioManager::play_3d`]) is not followed; [`between`](Self::between)
+/// gives what to pass to `set_occlusion` for it.
+#[cfg(feature = "physics")]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SoundOcclusion {
+    /// How much of a sound one wall keeps back, 0 … 1; a second takes the same share of the rest.
+    pub per_wall: f32,
+    /// The collision layers that stop sound.
+    pub mask: u32,
+    /// Seconds a sound takes from open to fully muffled and back, so that a door closes on it
+    /// rather than cutting it.
+    pub fade_secs: f32,
+}
+
+#[cfg(feature = "physics")]
+impl Default for SoundOcclusion {
+    fn default() -> Self {
+        Self {
+            per_wall: 0.6,
+            mask: u32::MAX,
+            fade_secs: 0.25,
+        }
+    }
+}
+
+#[cfg(feature = "physics")]
+impl SoundOcclusion {
+    /// Walls past this many change nothing one can hear.
+    const MOST_WALLS: usize = 4;
+    /// Half the width of a source, in metres.
+    const SOURCE_RADIUS: f32 = 0.3;
+
+    /// How much of a sound at `source` is kept from an ear at `ear`, 0 … 1; `own` is the body the
+    /// sound comes from, if it has one.
+    pub fn between(&self, world: &World, ear: Vec3, source: Vec3, own: Option<Entity>) -> f32 {
+        use gizmo_physics_core::raycast::Ray;
+        use gizmo_physics_core::BodyHandle;
+        use gizmo_physics_rigid::world::{PhysicsWorld, QueryFilter};
+        let Some(physics) = world.get_resource::<PhysicsWorld>() else {
+            return 0.0;
+        };
+        let characters = world.query::<&gizmo_physics_core::components::CharacterController>();
+        // Up to the disc, not into what the source is mounted on.
+        let reach = ear.distance(source) - Self::SOURCE_RADIUS;
+        if reach <= 0.0 {
+            return 0.0;
+        }
+        let ahead = (source - ear).normalize_or_zero();
+        let (aside, up) = ahead.any_orthonormal_pair();
+        let r = Self::SOURCE_RADIUS;
+        let points = [Vec3::ZERO, aside * r, -aside * r, up * r, -up * r];
+        let open: f32 = points
+            .iter()
+            .map(|offset| {
+                let ray = Ray::new(ear, (source + *offset - ear).normalize_or_zero());
+                let mut passed: Vec<BodyHandle> =
+                    own.iter().map(|e| BodyHandle::from_id(e.id())).collect();
+                let mut walls = 0;
+                while walls < Self::MOST_WALLS {
+                    let filter = QueryFilter::default()
+                        .with_mask(self.mask)
+                        .excluding(&passed);
+                    let Some(hit) = physics.raycast_filtered(&ray, reach, filter) else {
+                        break;
+                    };
+                    let body = hit.entity;
+                    passed.push(body);
+                    let character = world
+                        .entity(body.id())
+                        .is_some_and(|e| characters.contains(e));
+                    walls += usize::from(!character);
+                }
+                (1.0 - self.per_wall.clamp(0.0, 1.0)).powi(walls as i32)
+            })
+            .sum();
+        1.0 - open / points.len() as f32
+    }
+}
+
+/// Measures and writes what muffles each playing source ([`SoundOcclusion`]).
+#[cfg(feature = "physics")]
+fn occlude(world: &mut World) {
+    let Some(rule) = world.get_resource::<SoundOcclusion>().map(|r| *r) else {
+        return;
+    };
+    let ear = listener(world).position;
+    let playing: Vec<(u64, f32)> = {
+        let sources = world.query::<(Entity, &AudioSource, &Transform)>();
+        sources
+            .iter()
+            .filter_map(|(entity, source, at)| {
+                let sink = source._internal_sink_id?;
+                // Past its reach it is silent anyway.
+                (source.is_3d && at.position.distance(ear) < source.max_distance)
+                    .then(|| (sink, rule.between(world, ear, at.position, Some(entity))))
+            })
+            .collect()
+    };
+    let dt = world
+        .get_resource::<gizmo_core::time::Time>()
+        .map_or(1.0 / 60.0, |t| t.raw_dt());
+    let Some(mut audio) = world.get_resource_mut::<AudioManager>() else {
+        return;
+    };
+    let step = if rule.fade_secs > 0.0 {
+        dt / rule.fade_secs
+    } else {
+        1.0
+    };
+    for (sink, wanted) in playing {
+        let now = audio.mixer().sink_occlusion(sink);
+        audio.set_occlusion(sink, now + (wanted - now).clamp(-step, step));
+    }
+}
+
 fn spatial(world: &mut World) {
     spatial_sources(world);
+    #[cfg(feature = "physics")]
+    occlude(world);
     // The loops of sources that are gone (a despawned emitter, a cleared scene) stop.
     gizmo_audio::host::stop_orphaned_loops(world);
 }
@@ -385,6 +515,102 @@ mod tests {
         level(0.05);
         let after = level(0.3);
         assert!(after < 1.0e-4, "despawned, and still heard at {after}");
+    }
+
+    /// **A wall between a sound and the ears takes its highs, and a door that opens gives them
+    /// back.** A voice at 200 Hz and a hiss at 3 kHz behind it: through a closed door the hiss is
+    /// nearly gone and the voice is still there, which is what listening at a door is.
+    #[cfg(feature = "physics")]
+    #[test]
+    fn a_closed_door_muffles_what_is_behind_it() {
+        use gizmo_physics_rigid::components::RigidBody;
+        use gizmo_physics_core::Collider;
+        use gizmo_physics_rigid::world::PhysicsWorld;
+        const RATE: u32 = 16_000;
+        let (mut audio, mut mix) = AudioManager::offline(2, RATE);
+        let mixed: Vec<f32> = (0..RATE)
+            .map(|i| {
+                let t = std::f32::consts::TAU * i as f32 / RATE as f32;
+                (t * 200.0).sin() * 0.3 + (t * 3000.0).sin() * 0.3
+            })
+            .collect();
+        audio.load_samples("voice", &mixed, RATE);
+        let mut world = World::new();
+        world.insert_resource(audio);
+        let emitter = world.spawn();
+        world.add_component(emitter, Transform::new(Vec3::new(4.0, 0.0, 0.0)));
+        world.add_component(emitter, AudioSource::new("voice").with_loop(true));
+        let door = world.spawn();
+        let with_door = |x: f32| {
+            let mut physics = PhysicsWorld::new();
+            physics.add_body(
+                gizmo_physics_core::BodyHandle::from_id(door.id()),
+                RigidBody::new_static(),
+                Transform::new(Vec3::new(2.0, 0.0, x)),
+                Velocity::default(),
+                Collider::box_collider(Vec3::new(0.05, 2.0, 1.0)),
+            );
+            physics
+        };
+        // How loud 200 Hz and 3 kHz are in the left ear, once everything has settled.
+        let mut heard = |world: &mut World| {
+            for _ in 0..40 {
+                game_audio_frame(world);
+                mix.pull(RATE as usize / 60);
+            }
+            let out = mix.pull(RATE as usize / 5);
+            let left: Vec<f32> = out.iter().step_by(2).copied().collect();
+            [200.0f32, 3000.0].map(|hz| {
+                let (mut s, mut c) = (0.0, 0.0);
+                for (i, v) in left.iter().enumerate() {
+                    let t = std::f32::consts::TAU * hz * i as f32 / RATE as f32;
+                    s += v * t.sin();
+                    c += v * t.cos();
+                }
+                (s * s + c * c).sqrt() * 2.0 / left.len() as f32
+            })
+        };
+        world.insert_resource(with_door(0.0));
+        let through_everything = heard(&mut world);
+        world.insert_resource(SoundOcclusion {
+            per_wall: 0.8,
+            ..SoundOcclusion::default()
+        });
+        let closed = heard(&mut world);
+        world.insert_resource(with_door(5.0));
+        let open = heard(&mut world);
+        for (a, b) in open.iter().zip(&through_everything) {
+            assert!(
+                (a / b - 1.0).abs() < 0.02,
+                "{open:?} {through_everything:?}"
+            );
+        }
+        assert!(
+            closed[0] > 0.4 * open[0],
+            "the voice: {closed:?} of {open:?}"
+        );
+        assert!(
+            closed[1] < 0.06 * open[1],
+            "the hiss: {closed:?} of {open:?}"
+        );
+
+        // Its own body, a character, and another layer are no wall; a doorway's edge is half of one.
+        let rule = SoundOcclusion::default();
+        let (ear, at) = (Vec3::ZERO, Vec3::new(4.0, 0.0, 0.0));
+        world.insert_resource(with_door(0.0));
+        assert!((rule.between(&world, ear, at, None) - 0.6).abs() < 1e-5);
+        assert_eq!(rule.between(&world, ear, at, Some(door)), 0.0);
+        let other = SoundOcclusion { mask: 2, ..rule };
+        assert_eq!(other.between(&world, ear, at, None), 0.0);
+        world.insert_resource(with_door(1.0));
+        let edge = rule.between(&world, ear, at, None);
+        assert!(edge > 0.05 && edge < 0.55, "{edge}");
+        world.insert_resource(with_door(0.0));
+        world.add_component(
+            door,
+            gizmo_physics_core::components::CharacterController::default(),
+        );
+        assert_eq!(rule.between(&world, ear, at, None), 0.0);
     }
 
     /// **The listener is where the frame is drawn from.** With no camera marked `primary` the frame

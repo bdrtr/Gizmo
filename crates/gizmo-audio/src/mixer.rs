@@ -88,6 +88,9 @@ struct Route {
     /// The fade's own factor, apart from `volume`: the spatial system rewrites `volume` every
     /// frame from the distance, and a fade riding on it would be undone by the next frame.
     fade: f32,
+    /// How much stands between the sound and the listener, 0 … 1. Apart from `volume` for the same
+    /// reason as `fade`.
+    occlusion: f32,
 }
 
 /// A sink's fade factor on its way somewhere: linear from `from` to `to` over `secs`, and the
@@ -155,6 +158,15 @@ const UNDERWATER_VOLUME: f32 = 0.4;
 /// each source, so the muffle is now what it always claimed to be. 700 Hz is inside the band where
 /// speech and engine harmonics live, so what is removed is audibly the "air" and not the sound.
 const UNDERWATER_CUTOFF_HZ: u32 = 700;
+
+/// The low-pass corner of a sound with nothing in its way, and of one wholly
+/// [occluded](Mixer::sink_occlusion), in Hz: the first is past what is heard, the second leaves the
+/// thump of a voice and none of its words.
+const OPEN_CUTOFF_HZ: f32 = 20_000.0;
+const OCCLUDED_CUTOFF_HZ: f32 = 400.0;
+
+/// The share of its level a wholly occluded sound loses on top of its highs.
+const OCCLUDED_VOLUME_LOSS: f32 = 0.6;
 
 /// Clamp a gain to something a mixer can multiply through.
 ///
@@ -437,6 +449,7 @@ impl Mixer {
                 volume: 1.0,
                 pitch: 1.0,
                 fade: 1.0,
+                occlusion: 0.0,
             },
         );
         self.buses.entry(bus.to_string()).or_default();
@@ -453,6 +466,23 @@ impl Mixer {
         if let Some(route) = self.routes.get_mut(&id) {
             route.volume = sanitize_gain(volume);
         }
+    }
+
+    /// Records how much stands between this sink's sound and the listener, 0 (nothing) … 1.
+    pub(crate) fn set_sink_occlusion(&mut self, id: u64, occlusion: f32) {
+        if let Some(route) = self.routes.get_mut(&id) {
+            route.occlusion = if occlusion.is_finite() {
+                occlusion.clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+        }
+    }
+
+    /// What [`AudioManager::set_occlusion`](crate::AudioManager::set_occlusion) set for this sink; 0
+    /// for an id with no route.
+    pub fn sink_occlusion(&self, id: u64) -> f32 {
+        self.routes.get(&id).map_or(0.0, |r| r.occlusion)
     }
 
     /// Records the pitch the game asked for, Doppler included. See [`Mixer::set_sink_volume`].
@@ -580,7 +610,8 @@ impl Mixer {
         } else {
             1.0
         };
-        route.volume * route.fade * bus.factor() * self.master.factor() * environment
+        let through = 1.0 - OCCLUDED_VOLUME_LOSS * route.occlusion;
+        route.volume * route.fade * bus.factor() * self.master.factor() * environment * through
     }
 
     /// The playback speed to write to this sink: the pitch the game asked for, sanitised.
@@ -601,9 +632,20 @@ impl Mixer {
     /// The manager stores it into the sink's own control, which the filter inside its source reads
     /// on the audio thread: per sink, since a dry bus is not muffled. `0` for an id with no route.
     pub fn cutoff_hz_for(&self, id: u64) -> u32 {
-        match self.bus_of(id) {
+        let water = match self.bus_of(id) {
             Some(bus) if self.submerged(bus) => UNDERWATER_CUTOFF_HZ,
             _ => 0,
+        };
+        let occlusion = self.sink_occlusion(id);
+        if occlusion < 0.01 {
+            return water;
+        }
+        // Even steps of the same size to the ear: from the top of hearing down.
+        let wall = (OPEN_CUTOFF_HZ * (OCCLUDED_CUTOFF_HZ / OPEN_CUTOFF_HZ).powf(occlusion)) as u32;
+        if water == 0 {
+            wall
+        } else {
+            wall.min(water)
         }
     }
 
