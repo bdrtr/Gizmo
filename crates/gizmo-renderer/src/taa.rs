@@ -227,7 +227,7 @@ impl TaaState {
             &params_buffer,
         );
 
-        let resolve_pipeline = mk_resolve_pipeline(device, &resolve_bgl);
+        let resolve_pipeline = mk_resolve_pipeline(device, &resolve_bgl, input != (width, height));
         let blit_pipeline = mk_blit_pipeline(device, &empty_bgl, &blit_bgl);
 
         Self {
@@ -261,7 +261,8 @@ impl TaaState {
         }
     }
 
-    /// Recreate history textures and rebind after a window resize.
+    /// Recreate history textures and rebind after a window resize. The scene is then drawn at the
+    /// history's size: a state that [upscaled](Self::upscales) no longer does.
     pub fn resize(
         &mut self,
         device: &wgpu::Device,
@@ -311,6 +312,9 @@ impl TaaState {
             &self.params_buffer,
         );
 
+        if self.upscales() {
+            self.resolve_pipeline = mk_resolve_pipeline(device, &self.resolve_bgl, false);
+        }
         self.history_a = history_a;
         self.history_a_view = history_a_view;
         self.history_b = history_b;
@@ -638,9 +642,11 @@ fn mk_blit_bg(
 
 // ── Pipeline constructors ─────────────────────────────────────────────────────
 
+/// The resolve for a history larger than the scene (`upscaling`), or for one of its size.
 fn mk_resolve_pipeline(
     device: &wgpu::Device,
     resolve_bgl: &wgpu::BindGroupLayout,
+    upscaling: bool,
 ) -> wgpu::RenderPipeline {
     let shader = load_shader(
         device,
@@ -665,7 +671,10 @@ fn mk_resolve_pipeline(
         fragment: Some(wgpu::FragmentState {
             module: &shader,
             entry_point: Some("fs_resolve"),
-            compilation_options: Default::default(),
+            compilation_options: wgpu::PipelineCompilationOptions {
+                constants: &[("UPSCALING", f64::from(u8::from(upscaling)))],
+                ..Default::default()
+            },
             targets: &[Some(wgpu::ColorTargetState {
                 format: wgpu::TextureFormat::Rgba16Float,
                 blend: None,
