@@ -28,17 +28,18 @@ fn vs_main(@builtin(vertex_index) index: u32) -> VertexOut {
     return out;
 }
 
+fn star_mix(seed: u32) -> u32 {
+    var h = (seed ^ (seed >> 15u)) * 0x2C1B3C6Du;
+    h = (h ^ (h >> 12u)) * 0x297A2D39u;
+    return h ^ (h >> 15u);
+}
+
 // Four numbers from 0 to 1 for a star's cell. (Integers: one answer on every GPU, as `cloud_hash`.)
 fn star_hash(cell: vec3<u32>) -> vec4<f32> {
-    var h = cell.x * 0x9E3779B1u + cell.y * 0x85EBCA77u + cell.z * 0xC2B2AE3Du;
-    var out: vec4<f32>;
-    for (var i = 0; i < 4; i += 1) {
-        h = (h ^ (h >> 15u)) * 0x2C1B3C6Du;
-        h = (h ^ (h >> 12u)) * 0x297A2D39u;
-        h = h ^ (h >> 15u);
-        out[i] = f32(h >> 8u) * (1.0 / 16777216.0);
-    }
-    return out;
+    let x = star_mix(cell.x * 0x9E3779B1u + cell.y * 0x85EBCA77u + cell.z * 0xC2B2AE3Du);
+    let y = star_mix(x);
+    let z = star_mix(y);
+    return vec4<f32>(vec4<u32>(x, y, z, star_mix(z)) >> vec4<u32>(8u)) * (1.0 / 16777216.0);
 }
 
 // The stars of one lattice along `dir`: a cube's faces cut into `cells` × `cells`, a star to a cell.
