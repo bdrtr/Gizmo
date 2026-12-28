@@ -1530,6 +1530,9 @@ pub fn advance_frame_clocks(world: &mut World) {
     // makes, and the registry is the game world's alone.
     crate::renderer::property_animation::animatable_properties(world);
     crate::renderer::keyed_animation::advance_animation(world, tween_dt);
+    // A scene's camera wins over both, and over the game's (`staging`); then what is being said.
+    crate::systems::staging::staging_system(world, tween_dt);
+    crate::systems::speech::speech_system(world, tween_dt);
     typewriter_system(world, tween_dt);
     // The trauma wearing off is game state (`CameraShake::trauma`); the shaken view is the draw's.
     advance_camera_shakes(world, tween_dt);

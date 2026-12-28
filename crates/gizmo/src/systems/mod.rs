@@ -43,6 +43,12 @@ pub mod ragdoll;
 /// The facade's render path: gathering the scene, batching it and recording the frame.
 #[cfg(feature = "render")]
 pub mod render;
+/// Lines said: their voice, their words on the screen, who says them.
+#[cfg(feature = "render")]
+pub mod speech;
+/// A scene played out: camera, voices, words and gestures on one clock.
+#[cfg(feature = "render")]
+pub mod staging;
 /// A tiny demo system that spins whatever carries its component — used in examples and tests.
 pub mod spin;
 #[cfg(feature = "render")]
