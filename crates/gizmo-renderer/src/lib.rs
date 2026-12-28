@@ -208,12 +208,12 @@ pub mod view_targets;
 /// The convenience loaders on [`Renderer`] — load a mesh or texture without touching the asset
 /// manager directly.
 pub mod asset_loading;
-/// Colour look-up tables: a grade, or a view transform defined by a table.
-pub mod color_lut;
 /// The sea's short waves, by a Fourier transform.
 #[cfg(not(gizmo_forward_only))]
 pub(crate) mod chop;
 pub mod clouds;
+/// Colour look-up tables: a grade, or a view transform defined by a table.
+pub mod color_lut;
 /// The environment drawn into a cube for the forward-only path.
 pub(crate) mod env_cube;
 /// An image as the sky: [`EnvironmentMap`](environment::EnvironmentMap).
@@ -266,8 +266,8 @@ pub use backdrop::{
     BACKDROP_NDC_DEPTH,
 };
 pub use frame_uniforms::{
-    CameraFrame, Clouds, EnvironmentFrame, Fog, SceneFrame, ShadowFrame, Sky, SunFrame, UnderwaterFog,
-    Wetness, Wind, MAX_LIGHTS,
+    CameraFrame, Clouds, EnvironmentFrame, Fog, Moon, SceneFrame, ShadowFrame, Sky, SunFrame,
+    UnderwaterFog, Wetness, Wind, MAX_LIGHTS,
 };
 pub use frustum_cull::{
     classify_visibility, classify_visibility_world, unseen_visibility, visible_in_frustum, Frustum,

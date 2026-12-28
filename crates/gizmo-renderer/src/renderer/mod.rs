@@ -2667,15 +2667,15 @@ mod tests {
     #[test]
     fn test_gpu_uniform_struct_sizes() {
         // Extremely critical alignment checks to prevent runtime pipeline crashes on GPU
-        // 64 bytes a light of `LightData` and 4 of its shadow's entry, 3 360 fixed since the clouds' cubes,
-        // 2026-12-25 (3 328 before; 3 312 before the wind; 3 328 with `display_fog`,
+        // 64 bytes a light of `LightData` and 4 of its shadow's entry, 3 376 fixed since the stars and the moon,
+        // 2026-12-28 (3 360 before; 3 328 until the clouds' cubes, 2026-12-25; 3 312 before the wind; 3 328 with `display_fog`,
         // 2026-11-28 to 2026-11-30; 656 until the
         // local shadow layers, 2026-11-11; 3 216 until the wetness, 3 232 until the rain map, 2026-11-19).
-        let expect_scene = 3360 + crate::frame_uniforms::MAX_LIGHTS * 68;
+        let expect_scene = 3376 + crate::frame_uniforms::MAX_LIGHTS * 68;
         assert_eq!(
             std::mem::size_of::<crate::gpu_types::SceneUniforms>(),
             expect_scene,
-            "SceneUniforms size shifted from 3360 + 68*MAX_LIGHTS bytes!"
+            "SceneUniforms size shifted from 3376 + 68*MAX_LIGHTS bytes!"
         );
         assert_eq!(
             std::mem::size_of::<crate::gpu_types::LightData>(),
