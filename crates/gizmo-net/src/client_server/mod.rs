@@ -13,9 +13,12 @@ pub mod clock;
 pub mod crowd;
 pub mod error;
 pub mod interpolation;
+pub mod invite;
 pub mod link;
 pub mod prediction;
 pub mod protocol;
+pub mod relay;
+mod router;
 pub mod session;
 
 /// Authoritative server-side connection: a renet server plus its netcode transport, bound to a
