@@ -815,6 +815,12 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **The volumetric light has half the grain, and costs less.** Where a ray's samples stand was a random
+  number, the same in every frame: a grain in dark air that TAA could not take out. Neighbouring rays now
+  share a step out evenly between them, and with TAA on so do the frames, so that a march at a third of the
+  frame's size (`set_march_divisor(3)`) is cleaner than one at half was. A bulb without a shadow is summed
+  along the ray alone, a ray that ends near the eye takes fewer steps, and a frame of few lights no longer
+  looks for its clusters: 0.52 to 0.38 ms in a room of lamps (Karayel's bridge, 1080p, RTX 4060).
 - **A rough sea no longer opens along `ocean_grid`'s rings.** Each ring leaves out the waves its cells are
   too coarse to carry, and a point where two rings meet was moved by one ring's waves on one side and the
   other's on the other: thin black slits on the backs of a storm's waves. Such a point now carries the

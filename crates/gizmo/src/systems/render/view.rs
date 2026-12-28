@@ -252,6 +252,13 @@ fn draw_camera_view_with(
     } else {
         renderer.sun_in_air(cam_pos, elapsed_time)
     };
+    // (A probe's or a mirror's view has no TAA to lay its frames together.)
+    let taa_frame = (renderer.taa.as_ref())
+        .filter(|taa| taa.enabled && capture.is_none())
+        .map(|taa| taa.frame_index);
+    if let Some(vol) = renderer.volumetric.as_mut() {
+        vol.set_turn(taa_frame);
+    }
     upload_scene(
         renderer,
         &setup,

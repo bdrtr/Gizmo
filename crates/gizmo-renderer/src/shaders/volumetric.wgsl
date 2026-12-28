@@ -44,7 +44,9 @@ struct VolumetricParams {
     sun_scatter: f32,
     bulb_scatter: f32,
     shadow_bias: f32,
-    _pad: vec2<f32>,
+    // How far the samples are moved along their steps this frame, 0 … 1 (`VolumetricState::set_turn`).
+    turn: f32,
+    _pad: f32,
 }
 @group(2) @binding(2) var<uniform> params: VolumetricParams;
 // The depth of the nearest surface that blends — glass, a transparent surface — drawn alone, depth
@@ -89,9 +91,12 @@ fn select_cascade(view_depth: f32) -> u32 {
     return 3u;
 }
 
-// Pseudo-random number generator
-fn rand(co: vec2<f32>) -> f32 {
-    return fract(sin(dot(co.xy ,vec2(12.9898,78.233))) * 43758.5453);
+// How far along its step the ray of the march's pixel `at` takes its samples, 0 … 1: interleaved gradient
+// noise (Jimenez 2014), by which any few neighbouring rays sample a step evenly between them, so that the
+// upsample, which lays four together, leaves less grain than it did of a random number a ray. Turned from
+// frame to frame by the golden ratio where TAA runs, which then lays the frames together too.
+fn stagger(at: vec2<f32>) -> f32 {
+    return fract(52.9829189 * fract(dot(floor(at), vec2<f32>(0.06711056, 0.00583715))) + params.turn);
 }
 
 // A local light's air over `x`–`y` of the ray — the light `along` the ray from the camera and `off_line`
@@ -110,6 +115,17 @@ fn chord_air(light: LightData, j: u32, kind: u32, x: f32, y: f32, along: f32, of
     let pieces = clamp(ceil((last - first) / 0.7853982), 1.0, 4.0);
     let piece = (last - first) / pieces;
     let side = 0.5 * piece * 0.7745967;
+    // A bulb with no shadow is the same all round: what reaches the air is a matter of how far along the ray
+    // it is, and of nothing else.
+    if (kind == 0u && local_shadow_layer(scene.light_shadows[j / 4u][j % 4u], vec3<f32>(1.0, 0.0, 0.0)) < 0) {
+        var reach = 0.0;
+        for (var k = 0.0; k < pieces; k += 1.0) {
+            let middle = first + (k + 0.5) * piece;
+            reach += 0.8888889 * bulb_air(middle, off_line, light.color.a);
+            reach += 0.5555556 * (bulb_air(middle - side, off_line, light.color.a) + bulb_air(middle + side, off_line, light.color.a));
+        }
+        return light.color.rgb * (light.position.w * 0.5 * piece / off_line * reach);
+    }
     var sum = vec3<f32>(0.0);
     for (var k = 0.0; k < pieces; k += 1.0) {
         let middle = first + (k + 0.5) * piece;
@@ -118,6 +134,16 @@ fn chord_air(light: LightData, j: u32, kind: u32, x: f32, y: f32, along: f32, of
             + angle_air(light, j, kind, middle + side, along, off_line, origin, ray_dir));
     }
     return 0.5 * piece / off_line * sum;
+}
+
+// `angle_air` of a bulb that casts no shadow, short of its colour and intensity.
+fn bulb_air(phi: f32, off_line: f32, radius: f32) -> f32 {
+    let u = off_line * tan(phi);
+    // (`off_line` has the inverse square's 10 cm core in it, which the window and the phase have not.)
+    let d2 = max(u * u + off_line * off_line - 0.01, 1.0e-12);
+    let q = d2 / (radius * radius);
+    let w = clamp(1.0 - q * q, 0.0, 1.0);
+    return w * w * phase_function(params.phase_g, -u * inverseSqrt(d2));
 }
 
 // `local_air` where the ray is at angle `phi` from the light's nearest point on it.
@@ -199,7 +225,8 @@ fn sun_reach(p: vec3<f32>, cam_pos: vec3<f32>) -> f32 {
 fn phase_function(g: f32, cos_theta: f32) -> f32 {
     let g2 = g * g;
     let num = 1.0 - g2;
-    let denom = pow(1.0 + g2 - 2.0 * g * cos_theta, 1.5);
+    let x = 1.0 + g2 - 2.0 * g * cos_theta;
+    let denom = x * sqrt(x);
     return (1.0 / (4.0 * 3.14159)) * (num / max(denom, 0.001));
 }
 
@@ -330,14 +357,17 @@ fn fs_main(in: VertexOutput) -> MarchOut {
         veil = dot(h.xyz / h.w - cam_pos, fwd);
     }
     
-    let steps = max(params.steps, 1.0);
+    // A ray that ends near the eye is not cut as fine as one that goes all the way: its steps are half as
+    // long as the longest ray's or shorter, and never fewer than two.
+    let most = max(params.steps, 1.0);
+    let steps = clamp(ceil(2.0 * most * max_dist / max(params.max_distance, 0.001)), min(2.0, most), most);
     let step_size = max_dist / steps;
     
     // Jitter the first sample to trade banding for noise (smoothed by TAA and bloom). The samples
     // are `jitter + k·step` for k = 0 … steps−1, all short of `max_dist`: they were stepped before
     // each was taken, so the last landed up to a step past the surface the ray ends on — inside it,
     // where the light it shadows is dark.
-    let jitter = rand(in.position.xy) * step_size;
+    let jitter = stagger(in.position.xy) * step_size;
     var current_pos = cam_pos + ray_dir * (jitter - step_size);
     
     var front = vec3<f32>(0.0);
@@ -398,8 +428,10 @@ fn fs_main(in: VertexOutput) -> MarchOut {
         // radius, and the clusters list every light whose radius touches them, in the order of the frame's
         // array — so the sum is the one the whole array gave, without walking 256 street lamps at every
         // step of every pixel.
-        let cluster = gizmo_cluster_index(scene.view_proj, scene.camera_pos.xyz, scene.camera_forward.xyz, scene.cluster_dims, scene.cluster_depth, current_pos);
-        let cluster_range = select(cluster_table[cluster], vec2<u32>(0u), few);
+        var cluster_range = vec2<u32>(0u);
+        if (!few) {
+            cluster_range = cluster_table[gizmo_cluster_index(scene.view_proj, scene.camera_pos.xyz, scene.camera_forward.xyz, scene.cluster_dims, scene.cluster_depth, current_pos)];
+        }
         for (var ci = 0u; ci < cluster_range.y; ci += 1u) {
             let j = cluster_light_indices[cluster_range.x + ci];
             let word = j / 32u;
