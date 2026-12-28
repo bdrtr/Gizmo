@@ -1254,6 +1254,44 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `fixed_physics_steps_a_character`, failing under `--no-default-features --features
   window,render,physics` before the change.
 
+## [0.15.0] — 2026-12-15
+
+Two days since `0.14.0`, for the release of `gizmol` built on it, its first with a page in a browser:
+impostors hidden behind others are passed over on Metal and DirectX 12 as on Vulkan, and a frame drawn
+without a window can be read back in a browser. The MSRV is unchanged (**1.96**), and nothing public
+was changed or removed.
+
+### Added
+
+- `GpuFrames::read_back`: the last frame's pixels, to be awaited. A browser's GPU answers a read only
+  once the page's script has given the browser its turn, so `capture`, which waits for the answer,
+  cannot be had there; on a computer the future is done when first asked, and `capture` is now it,
+  waited for. `gizmol` draws a page's pictures with it, on the window's device
+  (`Renderer::new_headless_with_device`, then `GpuFrames::on_renderer`).
+
+### Changed
+
+- Impostors hidden behind others are passed over on Metal and DirectX 12 too, before their fragments are
+  worked out, as on Vulkan: naga and wgpu-hal are patched (`vendor/`) to write the early depth test the
+  impostors' fragment shaders allow for Metal (`[[depth(greater)]]`) and DirectX (`SV_DepthGreaterEqual`),
+  and to say those devices have `SHADER_EARLY_DEPTH_TEST`. A crate published from here does not carry the
+  patches; an application that wants it patches naga and wgpu-hal as the root `Cargo.toml` does. On
+  GitHub's Mac, Apple's graphics through its virtual machine, `gizmol`'s HIV-1 capsid (2.4 million atoms)
+  took 36.2 → 33.1 ms a frame space filling and 58.5 → 56.2 in balls and sticks, the programs before and
+  after taking turns three times; every picture the same, byte for byte, there and on WARP, which draws
+  on the processor and no faster.
+
+### Fixed
+
+- `GpuFrames::frame` in a browser: it timed its parts with `std::time::Instant`, which panics on
+  `wasm32-unknown-unknown`; it reads `gizmo_core::time::Instant` now, as the frame profiler does.
+- An impostor's quad is drawn nearer than its shape by a hundred-thousandth of how far away it is too,
+  besides a thousandth of the shape's reach. For thin sticks far away, a virus's seen whole, the
+  thousandth was less than float rounding takes off a pixel's depth, and a GPU that tests each pixel's
+  depth before the shader (AMD's, by Vulkan; Apple's and WARP once they could) dropped a few pixels that
+  showed: 10 of 1.6 million of `gizmol`'s capsid in balls and sticks on AMD's, none on NVIDIA's coarser
+  test. The occlusion cull's depth (`impostor_cull.wgsl`) moves with it.
+
 ## [0.14.0] — 2026-12-13
 
 Three days since `0.13.0`, most of them on drawing very many copies of a few shapes, as a molecule

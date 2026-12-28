@@ -1,0 +1,187 @@
+diff --color -ru a/naga/src/back/hlsl/mod.rs b/naga/src/back/hlsl/mod.rs
+--- a/naga/src/back/hlsl/mod.rs	2026-12-13 19:38:36.511603656 +0300
++++ b/naga/src/back/hlsl/mod.rs	2026-12-13 19:38:36.569590431 +0300
+@@ -753,6 +753,10 @@
+     pipeline_options: &'a PipelineOptions,
+     /// Information about entry point arguments and result types.
+     entry_point_io: crate::FastHashMap<usize, writer::EntryPointInterface>,
++    /// The early depth test of the entry points whose output is being written, which says the
++    /// semantic of a fragment's depth: `SV_DepthGreaterEqual` where it is never nearer than the
++    /// fragment's, and so on.
++    early_depth_test: Option<crate::EarlyDepthTest>,
+     /// Set of expressions that have associated temporary variables
+     named_expressions: crate::NamedExpressions,
+     wrapped: Wrapped,
+@@ -798,7 +802,7 @@
+         // No CULL_DISTANCE
+         | Caps::STORAGE_TEXTURE_16BIT_NORM_FORMATS
+         | Caps::MULTIVIEW
+-        // No EARLY_DEPTH_TEST
++        | Caps::EARLY_DEPTH_TEST
+         | Caps::MULTISAMPLED_SHADING
+         | Caps::RAY_QUERY
+         | Caps::DUAL_SOURCE_BLENDING
+diff --color -ru a/naga/src/back/hlsl/writer.rs b/naga/src/back/hlsl/writer.rs
+--- a/naga/src/back/hlsl/writer.rs	2026-12-13 19:38:36.514696583 +0300
++++ b/naga/src/back/hlsl/writer.rs	2026-12-13 19:38:36.570287743 +0300
+@@ -160,6 +160,7 @@
+             options,
+             pipeline_options,
+             entry_point_io: crate::FastHashMap::default(),
++            early_depth_test: None,
+             named_expressions: crate::NamedExpressions::default(),
+             wrapped: super::Wrapped::default(),
+             written_committed_intersection: false,
+@@ -182,6 +183,7 @@
+             &mut self.names,
+         );
+         self.entry_point_io.clear();
++        self.early_depth_test = None;
+         self.named_expressions.clear();
+         self.wrapped.clear();
+         self.written_committed_intersection = false;
+@@ -379,6 +381,13 @@
+             .iter()
+             .map(|ep| (ep.stage, ep.function.result.clone()))
+             .collect::<Vec<(ShaderStage, Option<crate::FunctionResult>)>>();
++        // The early depth test of each entry point that returns a struct, and so writes the
++        // semantic of its depth on that struct.
++        let ep_early_depth_tests = module
++            .entry_points
++            .iter()
++            .filter_map(|ep| Some((ep.function.result.as_ref()?.ty, ep.early_depth_test)))
++            .collect::<Vec<_>>();
+ 
+         self.write_all_mat_cx2_typedefs_and_functions(module)?;
+ 
+@@ -402,6 +411,14 @@
+                     }
+                 });
+ 
++                // A struct that entry points of different early depth tests return writes the
++                // depth of none of them.
++                let mut tests = ep_early_depth_tests
++                    .iter()
++                    .filter(|&&(ty, _)| ty == handle)
++                    .map(|&(_, test)| test);
++                let first = tests.next().flatten();
++                self.early_depth_test = first.filter(|&first| tests.all(|t| t == Some(first)));
+                 self.write_struct(
+                     module,
+                     handle,
+@@ -409,6 +426,7 @@
+                     span,
+                     ep_result.map(|r| (r.0, Io::Output)),
+                 )?;
++                self.early_depth_test = None;
+                 writeln!(self.out)?;
+             }
+         }
+@@ -552,6 +570,11 @@
+                     num_threads[0], num_threads[1], num_threads[2]
+                 )?;
+             }
++            if ep.stage == ShaderStage::Fragment
++                && ep.early_depth_test == Some(crate::EarlyDepthTest::Force)
++            {
++                writeln!(attribute_string, "[earlydepthstencil]")?;
++            }
+             if let Some(ref info) = ep.mesh_info {
+                 let topology_str = match info.topology {
+                     crate::MeshOutputTopology::Points => unreachable!(),
+@@ -624,8 +647,28 @@
+                         ShaderModel::V6_1,
+                     ));
+                 }
+-                if let Some(builtin_str) = builtin.to_hlsl_str()? {
+-                    write!(self.out, " : {builtin_str}")?;
++                // A depth the shader writes, but never nearer, or never farther, than the
++                // fragment's: the test may come before the shader.
++                let conservative = match (builtin, stage, self.early_depth_test) {
++                    (
++                        crate::BuiltIn::FragDepth,
++                        Some((ShaderStage::Fragment, Io::Output)),
++                        Some(crate::EarlyDepthTest::Allow { conservative }),
++                    ) => Some(conservative),
++                    _ => None,
++                };
++                match conservative {
++                    Some(crate::ConservativeDepth::GreaterEqual) => {
++                        write!(self.out, " : SV_DepthGreaterEqual")?;
++                    }
++                    Some(crate::ConservativeDepth::LessEqual) => {
++                        write!(self.out, " : SV_DepthLessEqual")?;
++                    }
++                    Some(crate::ConservativeDepth::Unchanged) | None => {
++                        if let Some(builtin_str) = builtin.to_hlsl_str()? {
++                            write!(self.out, " : {builtin_str}")?;
++                        }
++                    }
+                 }
+                 false
+             }
+@@ -1812,9 +1855,11 @@
+ 
+         // Write semantic if it present
+         if let back::FunctionType::EntryPoint(index) = func_ctx.ty {
+-            let stage = module.entry_points[index as usize].stage;
++            let ep = &module.entry_points[index as usize];
+             if let Some(crate::FunctionResult { ref binding, .. }) = func.result {
+-                self.write_semantic(binding, Some((stage, Io::Output)))?;
++                self.early_depth_test = ep.early_depth_test;
++                self.write_semantic(binding, Some((ep.stage, Io::Output)))?;
++                self.early_depth_test = None;
+             }
+         }
+ 
+diff --color -ru a/naga/src/back/msl/mod.rs b/naga/src/back/msl/mod.rs
+--- a/naga/src/back/msl/mod.rs	2026-12-13 19:38:36.516696691 +0300
++++ b/naga/src/back/msl/mod.rs	2026-12-13 19:38:36.570888210 +0300
+@@ -843,7 +843,7 @@
+         // No CULL_DISTANCE
+         | Caps::STORAGE_TEXTURE_16BIT_NORM_FORMATS
+         | Caps::MULTIVIEW
+-        // No EARLY_DEPTH_TEST
++        | Caps::EARLY_DEPTH_TEST
+         | Caps::MULTISAMPLED_SHADING
+         | Caps::RAY_QUERY
+         | Caps::DUAL_SOURCE_BLENDING
+diff --color -ru a/naga/src/back/msl/writer.rs b/naga/src/back/msl/writer.rs
+--- a/naga/src/back/msl/writer.rs	2026-12-13 19:38:36.521696963 +0300
++++ b/naga/src/back/msl/writer.rs	2026-12-13 19:38:36.571412780 +0300
+@@ -7403,7 +7403,22 @@
+                         };
+                         let resolved = options.resolve_local_binding(binding, out_mode)?;
+                         write!(self.out, "{}{} {}", back::INDENT, ty_name, name)?;
+-                        resolved.try_fmt(&mut self.out)?;
++                        // A depth the shader writes, but never nearer, or never farther, than the
++                        // fragment's: the test may come before the shader.
++                        match (binding, ep.early_depth_test) {
++                            (
++                                &crate::Binding::BuiltIn(crate::BuiltIn::FragDepth),
++                                Some(crate::EarlyDepthTest::Allow { conservative }),
++                            ) => {
++                                let argument = match conservative {
++                                    crate::ConservativeDepth::GreaterEqual => "greater",
++                                    crate::ConservativeDepth::LessEqual => "less",
++                                    crate::ConservativeDepth::Unchanged => "any",
++                                };
++                                write!(self.out, " [[depth({argument})]]")?;
++                            }
++                            _ => resolved.try_fmt(&mut self.out)?,
++                        }
+                         if let Some(array_len) = array_len {
+                             write!(self.out, " [{array_len}]")?;
+                         }
+@@ -7489,6 +7504,11 @@
+             }
+ 
+             // Write the entry point function's name, and begin its argument list.
++            if ep.stage == crate::ShaderStage::Fragment
++                && ep.early_depth_test == Some(crate::EarlyDepthTest::Force)
++            {
++                write!(self.out, "[[early_fragment_tests]] ")?;
++            }
+             if let Some(em_str) = em_str {
+                 write!(self.out, "{em_str} ")?;
+             }

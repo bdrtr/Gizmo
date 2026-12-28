@@ -19,7 +19,31 @@ only once no submission uses it.
 Measured on the phone (Aevum, 192 map, two runs each, 2026-12-01): draw thread 23.6 → 19.5 ms,
 `encoder.finish` 7.3 → 3.85 ms, frame 36.8 → 35.7 ms.
 
+Since 2026-12-13 it also says that Metal and DirectX 12 can run an early depth test before a fragment
+shader that writes its depth (`SHADER_EARLY_DEPTH_TEST`), which the naga below writes for them.
+
 **Updating wgpu:** apply `wgpu-hal.patch` to the new wgpu-hal the same way, replace `wgpu-hal/` with the
 result and set its version in the root `Cargo.toml`'s `[patch.crates-io]` comment; Aevum's `Cargo.toml`
 points here too. If upstream has fixed it (a device-wide cache, or framebuffers kept across encoder
 resets), drop the patch and this folder.
+
+## naga 30.0.2 — an early depth test for Metal and DirectX 12
+
+`naga.patch` is the whole change against the crates.io source (`patch -p1` from this folder, on a copy of
+`~/.cargo/registry/src/*/naga-30.0.2` named `naga`, its `.cargo-ok`, `.cargo_vcs_info.json`,
+`Cargo.toml.orig` and `Cargo.lock` left out).
+
+A fragment shader that writes its depth, but never nearer than the fragment's, may be told so
+(`@early_depth_test(greater_equal)`, naga's `EarlyDepthTest::Allow`), and the GPU may then test the depth
+before running it and drop a fragment behind what is drawn, as it does one that writes no depth. Upstream
+naga wrote that for Vulkan and OpenGL alone; for Metal it wrote `[[depth(any)]]` and for DirectX
+`SV_Depth`, and wgpu-hal said neither could, so there each impostor hidden behind others was shaded and
+then thrown away. The patch writes `[[depth(greater)]]` / `[[depth(less)]]` on the depth Metal is given
+and `SV_DepthGreaterEqual` / `SV_DepthLessEqual` for DirectX (`EarlyDepthTest::Force`:
+`[[early_fragment_tests]]`, `[earlydepthstencil]`), and lets both validate such a module
+(`supported_capabilities`). DirectX writes a semantic on a struct that entry points return: there it is
+the conditional one only where every entry point that returns the struct has the same test.
+`gizmo-renderer`'s `metal_and_directx_are_told_the_impostors_depth_is_never_nearer` checks what is written.
+
+**Updating wgpu:** apply `naga.patch` to the naga of the new wgpu the same way. If upstream writes the
+test for Metal and DirectX itself, drop the patch, this folder and the two lines of `wgpu-hal.patch`.
