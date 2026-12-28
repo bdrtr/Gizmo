@@ -172,7 +172,7 @@ fn interleaved_islands_fill_their_own_events_in_pair_order() {
     world.step(2.0 * world.substep_dt()).unwrap();
     let events = world.collision_events();
     assert_eq!(events.len(), 6);
-    for (step, batch) in events.chunks_exact(3).enumerate() {
+    for (step, batch) in events.as_chunks::<3>().0.iter().enumerate() {
         let kind = if step == 0 {
             CollisionEventType::Started
         } else {
@@ -244,7 +244,7 @@ fn event_order_can_differ_from_cache_slot_order() {
     world.transforms[1].position.y = 0.245;
     world.step(2.0 * dt).unwrap();
     assert_eq!(world.collision_events().len(), 4);
-    for batch in world.collision_events().chunks_exact(2) {
+    for batch in world.collision_events().as_chunks::<2>().0 {
         for (event, (id, x)) in batch.iter().zip([(2, 0.0), (3, 2.0)]) {
             assert_eq!(event.entity_b.id(), id);
             assert!(!event.contact_points.is_empty());

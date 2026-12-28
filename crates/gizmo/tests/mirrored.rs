@@ -9,6 +9,7 @@
 //! ```text
 //! cargo test -p gizmo-engine --test mirrored -- --ignored
 //! ```
+#![cfg(all(feature = "window", feature = "render", feature = "physics"))]
 
 use gizmo::core::input::Input;
 use gizmo::prelude::*;

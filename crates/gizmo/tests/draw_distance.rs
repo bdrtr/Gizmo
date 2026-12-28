@@ -2,6 +2,7 @@
 //! world, so what the frame's preparation marks has to reach that copy.
 //!
 //!     cargo test -p gizmo-engine --test draw_distance -- --ignored
+#![cfg(all(feature = "window", feature = "render", feature = "physics"))]
 
 use gizmo::core::input::Input;
 use gizmo::prelude::*;

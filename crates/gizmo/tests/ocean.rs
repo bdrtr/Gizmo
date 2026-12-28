@@ -8,6 +8,7 @@
 //! ```text
 //! cargo test -p gizmo-engine --test ocean -- --ignored
 //! ```
+#![cfg(all(feature = "window", feature = "render", feature = "physics"))]
 
 use gizmo::core::input::Input;
 use gizmo::math::{Lee, Sea, Wave};

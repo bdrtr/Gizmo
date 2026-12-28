@@ -1,6 +1,7 @@
 //! Particles, drawn on a GPU through the game's own frame: what an emitter asks for is what is seen.
 //!
 //!     cargo test -p gizmo-engine --test particles -- --ignored
+#![cfg(all(feature = "window", feature = "render", feature = "physics"))]
 
 use gizmo::core::input::Input;
 use gizmo::prelude::*;

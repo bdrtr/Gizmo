@@ -6,6 +6,7 @@
 //! ```text
 //! cargo test -p gizmo-engine --test preload -- --ignored
 //! ```
+#![cfg(all(feature = "window", feature = "render", feature = "physics"))]
 
 use gizmo::core::component::{Children, IsHidden};
 use gizmo::core::input::Input;

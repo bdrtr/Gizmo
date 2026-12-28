@@ -6,6 +6,7 @@
 //! ```text
 //! cargo test -p gizmo-engine --test interior -- --ignored
 //! ```
+#![cfg(all(feature = "window", feature = "render", feature = "physics"))]
 #![cfg(not(gizmo_forward_only))]
 
 use gizmo::core::input::Input;

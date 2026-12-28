@@ -4,6 +4,7 @@
 //!
 //! Not on the forward-only path: what is measured here is a capture leaving the volumetric light
 //! out, and that path has none to leave out — the two glasses are the same picture there.
+#![cfg(all(feature = "window", feature = "render", feature = "physics"))]
 #![cfg(not(gizmo_forward_only))]
 
 use gizmo::core::input::Input;
