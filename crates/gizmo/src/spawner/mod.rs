@@ -19,7 +19,10 @@
 use crate::color::Color;
 use gizmo_core::{Entity, EntityName, World};
 use gizmo_math::Vec3;
-use gizmo_physics_core::{Collider, Transform};
+#[cfg(feature = "physics")]
+use gizmo_physics_core::Collider;
+use gizmo_physics_core::Transform;
+#[cfg(feature = "physics")]
 use gizmo_physics_rigid::components::{RigidBody, Velocity};
 use gizmo_renderer::{
     asset::AssetManager,
@@ -335,6 +338,7 @@ impl<'a> Commands<'a> {
 
     /// Spawns a dynamic cube that participates in the physics simulation.
     /// `half_extents`: Half size on each axis. `mass`: mass in kg (0 = static).
+    #[cfg(feature = "physics")]
     pub fn spawn_rigid_cube(
         &mut self,
         pos: Vec3,
@@ -377,6 +381,7 @@ impl<'a> Commands<'a> {
     }
 
     /// Spawns a dynamic sphere that participates in the physics simulation.
+    #[cfg(feature = "physics")]
     pub fn spawn_rigid_sphere(
         &mut self,
         pos: Vec3,
@@ -411,6 +416,7 @@ impl<'a> Commands<'a> {
     }
 
     /// Spawns a static (non-moving) ground plane.
+    #[cfg(feature = "physics")]
     pub fn spawn_static_plane(
         &mut self,
         pos: Vec3,

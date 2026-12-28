@@ -65,7 +65,7 @@ scene = ["dep:gizmo-scene", "gizmo-app/scene", "ai"]
 # `Transform`, which the renderer and the audio listener need. Gating it made `--features render` and
 # `--features audio` fail to compile, because you cannot draw or spatialise anything without
 # a transform. `physics` therefore gates the *simulation* (the rigid-body solver), not the
-# spatial types.
+# spatial types: `render` alone is a game with a window (`SimpleApp`), without bodies.
 # `gizmo-physics-dynamics` comes with it: `gizmo-app/physics` builds that crate anyway (the app's
 # `PhysicsPlugin` steps characters and vehicles with `physics` alone), and `FixedPhysics` has to
 # step the same things. Until 2026-12-19 its controller step sat behind `physics-dynamics`: a

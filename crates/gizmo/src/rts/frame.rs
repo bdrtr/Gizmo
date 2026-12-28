@@ -10,7 +10,7 @@ use gizmo_rts::{
 };
 
 use crate::math::{Vec2, Vec3};
-use crate::physics::Transform;
+use gizmo_physics_core::components::Transform;
 
 /// Which keys do what (a resource; [`rts_setup`] inserts the defaults).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -303,8 +303,8 @@ fn candidates(world: &World) -> Vec<Candidate> {
 mod tests {
     use super::*;
     use crate::bundles::CameraBundle;
-    use crate::physics::GlobalTransform;
     use gizmo_core::component::{IsHidden, MeshSource};
+    use gizmo_physics_core::components::GlobalTransform;
     use gizmo_rts::{OrderKind, OrderTarget};
 
     /// A camera 20 m up looking straight down at the origin, an 800 x 600 window, and three

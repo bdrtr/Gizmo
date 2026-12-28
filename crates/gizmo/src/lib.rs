@@ -82,17 +82,16 @@ pub mod bundles;
 /// A small RGBA colour type with the usual named constants, for demos and tools.
 pub mod color;
 /// The plugins the facade ships: `PhysicsPlugin` (a `PhysicsWorld` resource plus the step system)
-/// and `TransformPlugin` (transform propagation). Both need the `physics` feature, which is what
-/// gates every item in the module — so without it this module is empty rather than absent.
+/// with the `physics` feature, and `TransformPlugin` (transform propagation) with or without it.
 pub mod plugins;
 /// `use gizmo::prelude::*` — the one import a game is expected to need.
 pub mod prelude;
 // Building a glTF file's nodes into entities, for the spawner and for a `GltfModel` placed by name.
 #[cfg(feature = "render")]
 pub(crate) mod gltf_build;
-/// Entity spawning helpers built on the renderer's mesh/material pipeline. They also spawn
-/// rigid bodies, hence the `physics` half of the gate.
-#[cfg(all(feature = "render", feature = "physics"))]
+/// Entity spawning helpers built on the renderer's mesh/material pipeline. The ones that spawn a
+/// rigid body need the `physics` feature.
+#[cfg(feature = "render")]
 pub mod spawner;
 /// The engine's own systems, as the facade wires them: transform propagation, the render
 /// batching path, the play loop, chunk streaming and the physics bridges.
@@ -133,7 +132,7 @@ pub use gizmo_window as window;
 
 /// The mouse cursor in the world: [`cursor_ray`](pointer::cursor_ray) and
 /// [`cursor_on_plane`](pointer::cursor_on_plane).
-#[cfg(all(feature = "render", feature = "physics"))]
+#[cfg(feature = "render")]
 pub mod pointer;
 
 // A strategy game's selection, control groups, orders and placement; its docs are its own `//!`
@@ -150,10 +149,10 @@ pub mod terrain;
 pub use math::{Mat4, Quat, Vec2, Vec3, Vec4};
 
 /// `SimpleApp` — the batteries-included entry point, for a game that wants
-/// a window, physics and a renderer without wiring plugins by hand.
-#[cfg(all(feature = "window", feature = "render", feature = "physics"))]
+/// a window, a renderer and (with the `physics` feature) physics without wiring plugins by hand.
+#[cfg(all(feature = "window", feature = "render"))]
 pub mod simple;
-#[cfg(all(feature = "window", feature = "render", feature = "physics"))]
+#[cfg(all(feature = "window", feature = "render"))]
 pub use simple::*;
 
 // === Opsiyonel Modüller ===
@@ -226,12 +225,7 @@ fn register_facade_components(reg: &mut scene::registry::SceneRegistry) {
     // A strategy game's units keep being selectable, with their bars and ring colours.
     #[cfg(feature = "rts")]
     reg_or_warn!(gizmo_rts::Selectable, "Selectable");
-    #[cfg(all(
-        feature = "rts",
-        feature = "render",
-        feature = "physics",
-        feature = "ui"
-    ))]
+    #[cfg(all(feature = "rts", feature = "render", feature = "ui"))]
     {
         reg_or_warn!(rts::HealthBar, "HealthBar");
         reg_or_warn!(rts::RingColour, "RingColour");

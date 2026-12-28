@@ -381,7 +381,7 @@ pub fn camera_footprint(world: &World, reach: f32) -> Option<[Vec3; 4]> {
 mod tests {
     use super::*;
     use crate::bundles::CameraBundle;
-    use crate::physics::{GlobalTransform, Transform};
+    use gizmo_physics_core::components::{GlobalTransform, Transform};
     use gizmo_rts::{Selectable, Selection};
 
     /// A 400 × 200 minimap at (20, 20) in an 800 × 600 window, of a 200 m × 100 m map centred on

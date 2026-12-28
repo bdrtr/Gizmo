@@ -1,8 +1,4 @@
-// Every item in this module is a physics plugin, so the imports carry that gate too: without the
-// feature the module is empty, and these two `use` lines plus the prelude's re-export of it were
-// the only things left in it — all three warning, in a configuration nothing linted until
-// 2026-08-18.
-#[cfg(feature = "physics")]
+// `TransformPlugin` needs no feature; the rest is the simulation's, and its imports carry that gate.
 use crate::app::Plugin;
 #[cfg(feature = "physics")]
 use crate::math::Vec3;
@@ -190,10 +186,8 @@ impl Plugin for PhysicsPlugin {
 }
 
 /// The plugin that starts the Transform (hierarchy and synchronization) systems.
-#[cfg(feature = "physics")]
 pub struct TransformPlugin;
 
-#[cfg(feature = "physics")]
 impl Plugin for TransformPlugin {
     fn build(&self, app: &mut dyn gizmo_app::AppLike) {
         let app = app.parts_mut();

@@ -21,8 +21,8 @@
 //! after a slider moves is a different question, and one this system cannot answer, because by
 //! then the entity has a `Mesh` and looks finished.
 //!
-//! What it builds beside the mesh — a white material if the entity has none, a collider and a
-//! static body — is what the editor builds too: "the export behaves like Play" is the contract,
+//! What it builds beside the mesh — a white material if the entity has none, and with the `physics`
+//! feature a collider and a static body — is what the editor builds too: "the export behaves like Play" is the contract,
 //! and both now call [`terrain_collider`].
 //!
 //! **The collider was a box until 2026-11-04**, `width/2 × max_height/2 × depth/2` about the
@@ -41,6 +41,7 @@ use gizmo_core::Entity;
 /// returns beside the mesh) and whose recipe is `width × depth × max_height`: a
 /// [`Collider::heightfield`](crate::physics::Collider::heightfield) whose every sample sits on
 /// the mesh vertex of the same row and column, centred on the entity like the mesh.
+#[cfg(feature = "physics")]
 pub fn terrain_collider(
     heights: Vec<f32>,
     cols: u32,
@@ -82,6 +83,7 @@ impl gizmo_core::component::Component for TerrainBuildFailed {
 /// Whether `collider` is the box every terrain was given before it had a heightfield — which a
 /// scene saved then carries in its file, and which would otherwise survive the load, since a
 /// terrain that already has a collider keeps it.
+#[cfg(feature = "physics")]
 fn is_the_old_box(
     collider: &crate::physics::Collider,
     width: f32,
@@ -162,27 +164,32 @@ pub fn terrain_mesh_system(world: &mut crate::core::World, renderer: &Renderer) 
         if !world.query::<&MeshRenderer>().contains(id) {
             world.add_component(entity, MeshRenderer::new());
         }
-        let collider = world.query::<&crate::physics::Collider>().get(id).cloned();
-        let stand_in = collider
-            .as_ref()
-            .is_some_and(|c| is_the_old_box(c, width, depth, max_height));
-        if collider.is_none() || stand_in {
-            world.add_component(
-                entity,
-                terrain_collider(heights, cols, rows, width, depth, max_height),
-            );
+        #[cfg(feature = "physics")]
+        {
+            let collider = world.query::<&crate::physics::Collider>().get(id).cloned();
+            let stand_in = collider
+                .as_ref()
+                .is_some_and(|c| is_the_old_box(c, width, depth, max_height));
+            if collider.is_none() || stand_in {
+                world.add_component(
+                    entity,
+                    terrain_collider(heights, cols, rows, width, depth, max_height),
+                );
+            }
+            if collider.is_none() {
+                // Static, or the landscape falls out of the world under gravity.
+                world.add_component(entity, crate::physics::RigidBody::new_static());
+            }
         }
-        if collider.is_none() {
-            // Static, or the landscape falls out of the world under gravity.
-            world.add_component(entity, crate::physics::RigidBody::new_static());
-        }
+        #[cfg(not(feature = "physics"))]
+        let _ = (heights, cols, rows);
         world.add_component(entity, mesh);
 
         tracing::info!(heightmap = %path, width, depth, max_height, "[Terrain] mesh built");
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "physics"))]
 mod tests {
     use super::*;
     use crate::core::World;

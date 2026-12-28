@@ -3,7 +3,22 @@ use gizmo_core::Entity;
 use gizmo_core::World;
 use gizmo_math::Vec3;
 use gizmo_physics_core::Transform;
+#[cfg(feature = "physics")]
 use gizmo_physics_rigid::components::Velocity;
+
+/// How fast `entity` moves, for the Doppler shift: its `Velocity`, or at rest without one. That
+/// component is the physics', so a build without the `physics` feature hears no Doppler.
+#[cfg(feature = "physics")]
+fn velocity(world: &World, entity: Entity) -> Vec3 {
+    world
+        .query::<&Velocity>()
+        .get(entity)
+        .map_or(Vec3::ZERO, |v| v.linear)
+}
+#[cfg(not(feature = "physics"))]
+fn velocity(_world: &World, _entity: Entity) -> Vec3 {
+    Vec3::ZERO
+}
 
 /// Should this 3D source be auto-started this frame? `true` only for 3D sources that have not
 /// yet been auto-started (`!has_played`) and have no live sink.
@@ -97,9 +112,7 @@ pub fn listener(world: &World) -> Listener {
         let (_, rotation, at) = matrix.to_scale_rotation_translation();
         listener.position = at;
         listener.right = gizmo_renderer::Camera::right(rotation);
-        if let Some(v) = world.query::<&Velocity>().get(camera) {
-            listener.velocity = v.linear;
-        }
+        listener.velocity = velocity(world, camera);
     }
     let ears = world
         .query::<(Entity, &AudioListener)>()
@@ -114,10 +127,7 @@ pub fn listener(world: &World) -> Listener {
         if camera.is_none() {
             listener.right = rotation * Vec3::X;
         }
-        listener.velocity = world
-            .query::<&Velocity>()
-            .get(entity)
-            .map_or(Vec3::ZERO, |v| v.linear);
+        listener.velocity = velocity(world, entity);
     }
     listener
 }
@@ -148,7 +158,8 @@ pub fn audio_frame(world: &mut World, dt: f32) {
 /// This system runs every frame and:
 /// 1. Sends the 3D positions of all objects with an `AudioSource` component to the audio engine.
 /// 2. Applies distance-based sound attenuation (Distance Attenuation).
-/// 3. Computes the Doppler Effect (Pitch Shift) taking velocities (`Velocity`) into account.
+/// 3. Computes the Doppler Effect (Pitch Shift) taking velocities (`Velocity`, with the
+///    `physics` feature) into account.
 ///
 /// **Runs with a game's frame** ([`game_audio_frame`]: a `SimpleApp` window, a
 /// [`HeadlessFrames`](crate::simple::HeadlessFrames) or [`GpuFrames`](crate::simple::GpuFrames) run,
@@ -238,7 +249,6 @@ fn spatial_sources(world: &mut World) {
     // SAFETY: exclusive `&mut World`; AudioSource is a distinct component type from the
     // read-only Velocity/Transform queries, so this mutable query never aliases them.
     let mut sources = unsafe { world.query_unchecked::<&mut AudioSource>() };
-    let velocities = world.query::<&Velocity>();
 
     // Tüm ses kaynaklarını güncelle
     for id in source_ids {
@@ -311,11 +321,7 @@ fn spatial_sources(world: &mut World) {
             );
 
             // 2. Doppler Etkisi (Pitch Shift)
-            let emitter_vel = if let Some(v) = velocities.get(id) {
-                v.linear
-            } else {
-                Vec3::ZERO
-            };
+            let emitter_vel = velocity(world, id);
 
             let speed_of_sound = 343.0; // m/s havada ses hızı
 

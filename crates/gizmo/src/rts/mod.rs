@@ -2,7 +2,7 @@
 //!
 //! The rules are the [`gizmo_rts`] crate's, re-exported here whole: pure functions of what is on
 //! screen and what was pressed, with no window or GPU. This module is the half that touches the
-//! engine (with the `render`, `physics` and `ui` features):
+//! engine (with the `render` and `ui` features):
 //!
 //! - [`rts_frame`] reads [`Input`](crate::core::input::Input) and the camera, runs
 //!   [`RtsController`] on every [`Selectable`] entity, and returns the frame's [`RtsFrame`] — the
@@ -41,19 +41,19 @@ mod fog;
 #[cfg(feature = "render")]
 pub use fog::sight_to_fog_of_war;
 
-#[cfg(all(feature = "render", feature = "physics", feature = "ui"))]
+#[cfg(all(feature = "render", feature = "ui"))]
 mod frame;
-#[cfg(all(feature = "render", feature = "physics", feature = "ui"))]
+#[cfg(all(feature = "render", feature = "ui"))]
 mod minimap_widget;
-#[cfg(all(feature = "render", feature = "physics", feature = "ui"))]
+#[cfg(all(feature = "render", feature = "ui"))]
 mod overlay;
 
-#[cfg(all(feature = "render", feature = "physics", feature = "ui"))]
+#[cfg(all(feature = "render", feature = "ui"))]
 pub use frame::{ground_under_cursor, rts_frame, rts_setup, under_pointer, RtsBindings, RtsTouch};
-#[cfg(all(feature = "render", feature = "physics", feature = "ui"))]
+#[cfg(all(feature = "render", feature = "ui"))]
 pub use minimap_widget::{
     camera_footprint, minimap_image, minimap_input, minimap_paint, minimap_place, minimap_show,
     minimap_spawn, Minimap, MinimapPointer,
 };
-#[cfg(all(feature = "render", feature = "physics", feature = "ui"))]
+#[cfg(all(feature = "render", feature = "ui"))]
 pub use overlay::{rts_overlays, BarMode, HealthBar, RingColour, RtsStyle};
