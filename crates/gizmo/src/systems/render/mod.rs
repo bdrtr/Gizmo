@@ -1688,6 +1688,9 @@ pub fn prepare_frame(world: &mut World, renderer: &mut Renderer) {
     // pose is read from, and the editor's timeline moves it while ⏸ holds dt at 0. Until 2026-11-13
     // these ran only on a clock that ran, and scrubbing a paused game changed nothing on screen. At
     // dt 0 a player's time does not move; only its pose is evaluated.
+    // Who is held plays the clip its holder does, at its frame (`held`).
+    #[cfg(feature = "physics")]
+    crate::systems::held::keep_held_in_time(world);
     // Each skeleton as often as the last frames drew it big (`gizmo_renderer::animation_lod`).
     crate::renderer::animation_update_system_seen(
         world,
@@ -1708,6 +1711,9 @@ pub fn prepare_frame(world: &mut World, renderer: &mut Renderer) {
     // **Who has fallen lies where their bodies do**, whatever their clips are at (`ragdoll`).
     #[cfg(feature = "physics")]
     crate::systems::ragdoll::pose_fallen_models(world, &renderer.queue);
+    // **Who is held is where its holder now is**, or the holder's bone.
+    #[cfg(feature = "physics")]
+    crate::systems::held::place_held(world, animation_dt);
 
     // **Limbs reach for their targets.** Every `IkChains` bends its skeleton's drawn pose, on top of
     // what the two drivers above made of it this frame and before anything follows a bone — a

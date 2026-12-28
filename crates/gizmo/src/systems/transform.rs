@@ -612,17 +612,27 @@ pub fn bone_attachment_skeleton(
 /// pose on the frame the model appeared (until 2026-11-15).
 #[cfg(feature = "render")]
 fn refresh_attached_world_matrices(world: &gizmo_core::world::World) {
+    let attached = world
+        .query::<(Entity, &gizmo_renderer::components::BoneAttachment)>()
+        .iter()
+        .filter_map(|(e, _)| world_matrix(world, e).map(|m| (e, m)))
+        .collect();
+    refresh_world_matrices(world, attached);
+}
+
+/// Writes each entity's world matrix, given, and works out those of everything under it. Nothing else
+/// may hold a view of `GlobalTransform` meanwhile.
+#[cfg(any(feature = "render", feature = "physics"))]
+pub(crate) fn refresh_world_matrices(
+    world: &gizmo_core::world::World,
+    mut stack: Vec<(Entity, crate::math::Mat4)>,
+) {
     use gizmo_core::component::Children;
     use gizmo_physics_core::components::GlobalTransform;
     use gizmo_physics_core::Transform;
     let local = |t: &Transform| {
         crate::math::Mat4::from_scale_rotation_translation(t.scale, t.rotation, t.position)
     };
-    let mut stack: Vec<(Entity, crate::math::Mat4)> = world
-        .query::<(Entity, &gizmo_renderer::components::BoneAttachment)>()
-        .iter()
-        .filter_map(|(e, _)| world_matrix(world, e).map(|m| (e, m)))
-        .collect();
     let children = world.query::<&Children>();
     let transforms = world.query::<&Transform>();
     // SAFETY: called from an exclusive system's `run`; nothing else holds a view of
