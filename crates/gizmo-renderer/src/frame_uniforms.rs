@@ -72,7 +72,7 @@ use gizmo_math::{Mat4, Vec3};
 /// many lights are actually in view.
 ///
 /// Why not more: the light array lives in the *uniform* block, 64 bytes a light and 4 more for its
-/// shadow's entry, so the hard ceiling is `(65536 - 3360) / 68` = 914 lights, and past a few hundred
+/// shadow's entry, so the hard ceiling is `(65536 - 3376) / 68` = 914 lights, and past a few hundred
 /// the honest move is to put the array in a storage buffer rather than to inch this number toward a
 /// cliff. 256 is a round number well inside the limit that no hand-lit scene is going to reach.
 pub const MAX_LIGHTS: usize = 256;
@@ -1353,7 +1353,7 @@ mod tests {
         // And 4 bytes a light of `light_shadows`.
         assert_eq!(
             std::mem::size_of::<SceneUniforms>(),
-            3360 + MAX_LIGHTS * (LIGHT_BYTES + 4)
+            3376 + MAX_LIGHTS * (LIGHT_BYTES + 4)
         );
         assert_eq!(
             std::mem::offset_of!(SceneUniforms, inv_view_proj),
@@ -1369,7 +1369,7 @@ mod tests {
     ///
     /// `maxUniformBufferBindingSize` is **64 KiB** everywhere WebGPU runs — that is the
     /// guaranteed floor, and the number `MAX_LIGHTS` has always been argued against. The argument
-    /// lived in prose: docs/ENGINE.md works out `(65536 − 3360) / 68 = 914` lights as the hard
+    /// lived in prose: docs/ENGINE.md works out `(65536 − 3376) / 68 = 914` lights as the hard
     /// ceiling. Nothing computed it, so raising `MAX_LIGHTS` past it would have compiled, passed
     /// every test, and then failed at **run time** on the first machine that enforces the floor —
     /// as a bind-group validation error, which is the least informative place to learn about an
@@ -1398,8 +1398,8 @@ mod tests {
         // …and the ceiling the documentation argues from is the one this layout actually has.
         let fixed = block - MAX_LIGHTS * per_light;
         assert_eq!(
-            fixed, 3360,
-            "the block's fixed part (3328 before the clouds' cubes, 2026-12-25; 3312 before the wind, 2026-12-24; 3328 with the display fog, 2026-11-28 to 2026-11-30, 560 before the fog override, 592 before the shadow bias, 608 \
+            fixed, 3376,
+            "the block's fixed part (3360 before the stars and the moon, 2026-12-28; 3328 before the clouds' cubes, 2026-12-25; 3312 before the wind, 2026-12-24; 3328 with the display fog, 2026-11-28 to 2026-11-30, 560 before the fog override, 592 before the shadow bias, 608 \
              before the sky, 656 before the local shadow layers, 3216 before the wetness, 3232 before \
              the rain map)"
         );
