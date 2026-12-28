@@ -112,6 +112,9 @@ struct SceneUniforms {
     // else one more than the cube shown.
     cloud_moved: vec4<f32>,
     cloud_state: vec4<f32>,
+    // `Sky::with_stars`, `Sky::with_moon`: x = the stars' brightness, y = one more than the moon's phase
+    // (0 = no moon), z = its radius (radians), w = its brightness.
+    night: vec4<f32>,
 };
 
 // Depth bias in METRES, for every shadow lookup that is a surface's: the cascades' and the local

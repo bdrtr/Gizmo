@@ -50,6 +50,9 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A night's sky**: `Sky::with_stars` — stars as many and as bright as the real sky's, twinkling low, and the
+  Milky Way — and `Sky::with_moon`, the scene's sun drawn as a `Moon` with its phase and its seas. Behind the
+  clouds, on both draw paths; the stars come out as the sun goes down. (A game's night had a small white sun.)
 - **`PlanarReflection::with_resolution`**: a mirror's capture drawn at a share of the frame's width and height, in
   screen targets of that size. At a half a sea reflects the same picture to the eye; Karayel's frame is 0.2–0.3 ms
   shorter on an RTX 3050 Laptop at sunset, and no shorter in its cargo ship. The capture's hand-over is timed in two

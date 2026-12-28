@@ -72,7 +72,7 @@ use gizmo_math::{Mat4, Vec3};
 /// many lights are actually in view.
 ///
 /// Why not more: the light array lives in the *uniform* block, 64 bytes a light and 4 more for its
-/// shadow's entry, so the hard ceiling is `(65536 - 3360) / 68` = 914 lights, and past a few hundred
+/// shadow's entry, so the hard ceiling is `(65536 - 3376) / 68` = 914 lights, and past a few hundred
 /// the honest move is to put the array in a storage buffer rather than to inch this number toward a
 /// cliff. 256 is a round number well inside the limit that no hand-lit scene is going to reach.
 pub const MAX_LIGHTS: usize = 256;
@@ -493,6 +493,53 @@ pub struct Sky {
     haze: f32,
     /// The clouds over an atmosphere ([`with_clouds`](Self::with_clouds)); `None`: a clear sky.
     clouds: Option<Clouds>,
+    /// How bright its stars are ([`with_stars`](Self::with_stars)); 0: none.
+    stars: f32,
+    /// The moon the scene's sun is drawn as ([`with_moon`](Self::with_moon)); `None`: the sun's disc.
+    moon: Option<Moon>,
+}
+
+/// A moon in a [`Sky`] — [`Sky::with_moon`]: its face, with its seas, lit as far as its phase has it.
+///
+/// It stands where the scene's sun does (the `DirectionalLight` with `LightRole::Sun`), which at night is
+/// the moon's light: what it lights, the shadows it throws and its glitter on the water all come from
+/// where it is seen.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct Moon {
+    /// 0 new, 0.25 first quarter (its right half lit), 0.5 full, 0.75 last quarter, 1 new again.
+    pub phase: f32,
+    /// How far across it is from its middle to its edge, radians. The real one's is 0.0045, a quarter of
+    /// a degree: nine pixels across in a 1080-line picture sixty degrees high. Films draw it larger.
+    pub radius: f32,
+    /// Multiplies how bright its face is, over the scene's sun's own colour and intensity.
+    pub brightness: f32,
+}
+
+impl Moon {
+    /// The real moon at `phase` (0 new, 0.5 full, 1 new again).
+    #[must_use]
+    pub fn new(phase: f32) -> Self {
+        Self {
+            phase: phase.rem_euclid(1.0),
+            radius: 0.0045,
+            brightness: 1.0,
+        }
+    }
+
+    /// The same moon, `times` as large.
+    #[must_use]
+    pub fn with_size(mut self, times: f32) -> Self {
+        self.radius = (0.0045 * times).clamp(0.0005, 0.5);
+        self
+    }
+
+    /// The same moon, its face `brightness` times as bright.
+    #[must_use]
+    pub fn with_brightness(mut self, brightness: f32) -> Self {
+        self.brightness = brightness.max(0.0);
+        self
+    }
 }
 
 /// Clouds over a [`Sky::atmosphere`] — [`Sky::with_clouds`]: a layer of broken cloud, lit by the
@@ -584,6 +631,8 @@ impl Sky {
             background: false,
             haze: -1.0,
             clouds: None,
+            stars: 0.0,
+            moon: None,
         }
     }
 
@@ -611,6 +660,8 @@ impl Sky {
             background: true,
             haze: haze.clamp(1.0, 20.0),
             clouds: None,
+            stars: 0.0,
+            moon: None,
         }
     }
 
@@ -620,6 +671,34 @@ impl Sky {
     pub fn with_clouds(mut self, clouds: Clouds) -> Self {
         self.clouds = Some(clouds);
         self
+    }
+
+    /// The same sky with stars in it, `brightness` bright (1 for a clear, dark night), and the Milky Way
+    /// across them: seen where the sky is drawn [behind the scene](Self::background), under its clouds,
+    /// and dimmed toward the horizon. They light nothing. Their brightness is their own, whatever the
+    /// sky's [`intensity`](Self::intensity).
+    ///
+    /// They come out as the scene's sun goes down, from three degrees under the horizon to twelve. Under a
+    /// [`moon`](Self::with_moon), or with no sun in the scene, they are out.
+    #[must_use]
+    pub fn with_stars(mut self, brightness: f32) -> Self {
+        self.stars = brightness.max(0.0);
+        self
+    }
+
+    /// The same sky with the scene's sun drawn as `moon`: a night's sky, whose light is the moon's.
+    #[must_use]
+    pub fn with_moon(mut self, moon: Moon) -> Self {
+        self.moon = Some(moon);
+        self
+    }
+
+    /// The stars and the moon as `sky_background.wgsl` reads them (`SceneUniforms::night`).
+    pub(crate) fn night(&self) -> [f32; 4] {
+        let [phase, radius, brightness] = self.moon.map_or([0.0; 3], |m| {
+            [1.0 + m.phase.rem_euclid(1.0), m.radius, m.brightness]
+        });
+        [self.stars, phase, radius, brightness]
     }
 
     /// An atmosphere's haze and the clouds over it; `None` for any other sky, or a cover of none.
@@ -879,6 +958,7 @@ impl SceneUniforms {
             }),
             cloud_moved: [0.0; 4],
             cloud_state: [0.0; 4],
+            night: environment.sky.map_or([0.0; 4], |s| s.night()),
             // Read by nothing today — the post composite owns exposure and `deferred_lighting.wgsl`
             // says as much next to the field it no longer reads. Fed from the camera in both paths
             // regardless, so a shader that starts reading it does not find two different answers.
@@ -1273,7 +1353,7 @@ mod tests {
         // And 4 bytes a light of `light_shadows`.
         assert_eq!(
             std::mem::size_of::<SceneUniforms>(),
-            3360 + MAX_LIGHTS * (LIGHT_BYTES + 4)
+            3376 + MAX_LIGHTS * (LIGHT_BYTES + 4)
         );
         assert_eq!(
             std::mem::offset_of!(SceneUniforms, inv_view_proj),
@@ -1289,7 +1369,7 @@ mod tests {
     ///
     /// `maxUniformBufferBindingSize` is **64 KiB** everywhere WebGPU runs — that is the
     /// guaranteed floor, and the number `MAX_LIGHTS` has always been argued against. The argument
-    /// lived in prose: docs/ENGINE.md works out `(65536 − 3360) / 68 = 914` lights as the hard
+    /// lived in prose: docs/ENGINE.md works out `(65536 − 3376) / 68 = 914` lights as the hard
     /// ceiling. Nothing computed it, so raising `MAX_LIGHTS` past it would have compiled, passed
     /// every test, and then failed at **run time** on the first machine that enforces the floor —
     /// as a bind-group validation error, which is the least informative place to learn about an
@@ -1318,8 +1398,8 @@ mod tests {
         // …and the ceiling the documentation argues from is the one this layout actually has.
         let fixed = block - MAX_LIGHTS * per_light;
         assert_eq!(
-            fixed, 3360,
-            "the block's fixed part (3328 before the clouds' cubes, 2026-12-25; 3312 before the wind, 2026-12-24; 3328 with the display fog, 2026-11-28 to 2026-11-30, 560 before the fog override, 592 before the shadow bias, 608 \
+            fixed, 3376,
+            "the block's fixed part (3360 before the stars and the moon, 2026-12-28; 3328 before the clouds' cubes, 2026-12-25; 3312 before the wind, 2026-12-24; 3328 with the display fog, 2026-11-28 to 2026-11-30, 560 before the fog override, 592 before the shadow bias, 608 \
              before the sky, 656 before the local shadow layers, 3216 before the wetness, 3232 before \
              the rain map)"
         );
