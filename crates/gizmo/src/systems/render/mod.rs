@@ -1584,7 +1584,6 @@ pub fn prepare_frame(world: &mut World, renderer: &mut Renderer) {
     // of editor edits. So a saved level came back with an entity that says it is a terrain and
     // draws nothing, and an exported game never had one at all. Run before the transform pass
     // below so the mesh it adds gets its `GlobalTransform` on the same frame.
-    #[cfg(feature = "physics")]
     crate::systems::terrain::terrain_mesh_system(world, renderer);
     // A `Cloth` component's mesh, from where its nodes are now (it was never drawn).
     #[cfg(feature = "physics-soft")]

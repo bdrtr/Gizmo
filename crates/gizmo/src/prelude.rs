@@ -41,21 +41,16 @@ pub use crate::app::{App, AppLike, Plugin};
 #[cfg(feature = "render")]
 pub use crate::asset_server::AssetServer;
 pub use crate::color::Color;
-// Everything in `plugins` is physics-gated, so without that feature this glob imports an empty
-// module — which is a warning, in the one configuration no lint gate was looking at.
-#[cfg(feature = "physics")]
 pub use crate::plugins::*;
-#[cfg(all(feature = "render", feature = "physics"))]
+#[cfg(feature = "render")]
 pub use crate::spawner::{Commands as SpawnCommands, GltfLoadError, InputExt, WorldExt};
 
 // Temel Makrolar
 pub use crate::gizmo_log;
 
 // === Fizik ===
-// NOTE: `Transform` and `GlobalTransform` live in `gizmo-physics-core`, so the `physics`
-// feature is what puts even the basic spatial types in the prelude. Moving them into
-// `gizmo-core` would let a render-only or logic-only build have transforms — tracked in
-// docs/ENGINE.md.
+// `Transform`, `GlobalTransform` and the collider shapes are here without the `physics` feature, which
+// is the simulation.
 pub use gizmo_math::Aabb;
 pub use gizmo_math::Rng;
 pub use gizmo_physics_core::components::GlobalTransform;
@@ -157,5 +152,5 @@ pub use crate::ui::prelude::*;
 pub use crate::animation::{clip::*, player::*};
 
 // === Sadelik Modüler Sistemleri (Phase 3) ===
-#[cfg(all(feature = "window", feature = "render", feature = "physics"))]
+#[cfg(all(feature = "window", feature = "render"))]
 pub use crate::simple::{CameraSettings, CameraState, EditorState, LightingSettings};

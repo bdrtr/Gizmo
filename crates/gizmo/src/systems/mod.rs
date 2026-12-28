@@ -1,7 +1,6 @@
-// Each system module is gated on the dependencies it actually uses. `Transform` lives in
-// `gizmo-physics-core`, so every transform-touching system needs the `physics` feature —
-// that is not an accident of this file, it is where the type is defined.
-#[cfg(all(feature = "audio", feature = "render", feature = "physics"))]
+// Each system module is gated on the dependencies it actually uses. `physics` is the simulation:
+// `Transform` is there without it, and a system that only places things is not gated on it.
+#[cfg(all(feature = "audio", feature = "render"))]
 /// Spatial audio: the listener follows the camera and emitters follow their entities.
 pub mod audio;
 #[cfg(feature = "physics")]
@@ -40,22 +39,21 @@ pub mod prefab;
 pub mod render;
 /// A tiny demo system that spins whatever carries its component — used in examples and tests.
 pub mod spin;
-#[cfg(all(feature = "render", feature = "physics"))]
+#[cfg(feature = "render")]
 /// Texture and mesh streaming: what is resident, and what is loaded as the camera approaches.
 pub mod streaming;
-#[cfg(all(feature = "render", feature = "physics"))]
+#[cfg(feature = "render")]
 /// Turning a `Terrain` recipe into the `Mesh` a draw path can draw — on load and in an exported
 /// game, not only when an editor slider moves.
 pub mod terrain;
 /// Transform propagation — turning a hierarchy of local transforms into world matrices.
 pub mod transform;
 
-#[cfg(all(feature = "audio", feature = "render", feature = "physics"))]
+#[cfg(all(feature = "audio", feature = "render"))]
 pub use audio::*;
 #[cfg(feature = "physics")]
 pub use auto_collider::*;
 pub use chunk_system::*;
-#[cfg(all(feature = "render", feature = "physics"))]
 #[cfg(feature = "render")]
 pub use fps_look::*;
 pub use lifetime::*;
@@ -70,9 +68,9 @@ pub use prefab::*;
 #[cfg(feature = "render")]
 pub use render::*;
 pub use spin::*;
-#[cfg(all(feature = "render", feature = "physics"))]
+#[cfg(feature = "render")]
 pub use streaming::*;
-#[cfg(all(feature = "render", feature = "physics"))]
+#[cfg(feature = "render")]
 pub use terrain::*;
 pub use transform::*;
 

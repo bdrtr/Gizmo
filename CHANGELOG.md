@@ -54,6 +54,11 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `default-features = false`**: `gizmo::ai`, `gizmo::rts`, `gizmo::terrain` and `pointer::{cursor_on_heights,
   ray_on_heights}` were always there and now have to be asked for by name; `scene` and `scripting` bring `ai`,
   `rts` brings `terrain`. `gizmo-ai` had brought the rigid-body solver into every build, one that only draws too.
+- **A game without physics has a window**: `with_simple_scene`, `simple_scene_update`, `HeadlessFrames` and
+  `GpuFrames` need `render` alone, and with them `gizmo::pointer`, `gizmo::spawner`, `TransformPlugin`, 3D sound
+  (without Doppler, which reads `Velocity`), texture streaming, a `Terrain`'s mesh and `gizmo::rts`'s drawing half.
+  They were behind `physics`, most of them for `Transform`, which is not the simulation's. What makes a body still
+  needs it: `SceneBuilder`'s shapes, `spawn_rigid_*`, `FixedPhysics`. With `physics` on nothing changes.
 - **`gizmo-transform`**: `Transform`, `GlobalTransform` and `TransformData` in a crate of their own, over
   `gizmo-math`, with the ECS optional. `gizmo-physics-core` re-exports them at every path they had.
   `gizmo-animation` depends on it instead of on `gizmo-physics-core`, and so builds no collision detection.

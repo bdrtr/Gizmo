@@ -15,8 +15,8 @@ use gizmo_rts::{PlacementGrid, Placing, RtsController, Selectable, Selection};
 use gizmo_ui::{BackgroundColor, Display, NodeBundle, PositionType, Style, UiRect, Val, ZIndex};
 
 use crate::math::{Vec2, Vec3, Vec4};
-use crate::physics::{GlobalTransform, Transform};
 use crate::renderer::components::{MaterialDesc, MeshRenderer};
+use gizmo_physics_core::components::{GlobalTransform, Transform};
 
 /// How full an entity's health is, `0..=1` (a component the game keeps up to date). Saved with a
 /// scene.

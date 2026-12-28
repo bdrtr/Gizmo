@@ -185,14 +185,21 @@ jobs:
               --no-default-features --features "$features" --no-run
           done
 
+      # A game with a window and no physics: the simple scene, its frame hook and the headless frames.
+      # The runner has no GPU, so what it draws is checked where there is one.
+      - name: A game without physics builds
+        run: |
+          RUSTFLAGS="-D warnings" cargo test --locked -p gizmo-engine --test without_physics \
+            --no-default-features --features render,audio,ui,animation,rts
+
       # A renderer without physics, asked of cargo itself: a feature that turns another on is not in
       # the manifests' dependency lists, which is all `crate_staging.rs` reads.
       - name: Drawing alone builds no rigid-body solver
         run: |
-          tree=$(cargo tree --locked -p gizmo-engine --no-default-features --features render,animation \
-            -e normal --prefix none)
+          tree=$(cargo tree --locked -p gizmo-engine --no-default-features \
+            --features render,audio,ui,animation,terrain -e normal --prefix none)
           if echo "$tree" | grep -E "^gizmo-(physics-(rigid|dynamics|soft)|ai|rts) "; then
-            echo "render,animation builds the crates above"; exit 1
+            echo "a game without physics builds the crates above"; exit 1
           fi
 
   # ── Feature composition: every feature combination of the two entry crates must build ──
