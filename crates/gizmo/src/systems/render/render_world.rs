@@ -79,6 +79,21 @@ pub struct RenderWorld {
     /// the copy for the draw and taken back out after it.
     #[cfg(feature = "physics")]
     interpolated: Vec<(gizmo_core::Entity, crate::math::Mat4)>,
+    _cache: ClearsCache,
+}
+
+/// Lets go of what the thread that drew has kept on the graphics card, with the stage that drew it.
+///
+/// It is kept in the thread, and a main thread's is let go of as the process ends. On Windows the driver's
+/// own threads have been stopped by then: every program that had drawn on its main thread — a game's
+/// `--test`, a picture taken without a window — ended with an access violation in NVIDIA's
+/// (`nvoglv64.dll`, 2026-12-29), its exit code with it.
+struct ClearsCache;
+
+impl Drop for ClearsCache {
+    fn drop(&mut self) {
+        super::batching::clear_render_cache();
+    }
 }
 
 /// A [`RenderWorld::with_settings`] closure: the game world to read, the renderer to set.
@@ -117,6 +132,7 @@ impl RenderWorld {
     /// An empty copy, kept by [`render_extractor`].
     pub fn new() -> Self {
         Self {
+            _cache: ClearsCache,
             world: World::new(),
             extractor: render_extractor(),
             settings: Vec::new(),

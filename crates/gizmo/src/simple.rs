@@ -1131,6 +1131,11 @@ mod gpu_frames_tests {
                 assert_eq!(off, 0, "frame {k} after one of {width}x{height}");
             }
         }
+        // What the thread keeps on the graphics card goes with the run, not with the process: on Windows the
+        // driver is stopped by then, and the program ended in an access violation.
+        assert!(systems::render::kept_batches() > 0);
+        drop(run);
+        assert_eq!(systems::render::kept_batches(), 0);
     }
 }
 
