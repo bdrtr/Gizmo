@@ -87,6 +87,16 @@ pub struct Text {
     /// not fit. Needs [`max_width`](Self::max_width) to cut at; without it the lines past this are dropped.
     #[serde(default)]
     pub max_lines: Option<u32>,
+    /// The sizes above are the frame's own pixels, the ones a screen [`Sprite`](super::Sprite) is in,
+    /// not logical pixels the display's scale enlarges (`gizmo_core::window::DisplayScale`).
+    ///
+    /// For a game that lays its whole screen out in frame pixels, pictures and words together: at a
+    /// scale of 1.5 its labels otherwise grow out of the boxes drawn for them, and do not match
+    /// what [`FontLibrary::layout_text`](crate::text::FontLibrary::layout_text) measured. `false`,
+    /// the default, keeps a HUD line readable on a phone. A label on a UI node ignores it: that grows
+    /// with its node.
+    #[serde(default)]
+    pub frame_pixels: bool,
 }
 
 /// A [`Text`]'s fill from the top of its box to the bottom: `top` at 0, `bottom` at 1 and, if set, one more
@@ -340,6 +350,7 @@ impl Text {
             letter_spacing: 0.0,
             line_height: None,
             max_lines: None,
+            frame_pixels: false,
         }
     }
 
@@ -368,6 +379,7 @@ impl Text {
             letter_spacing: 0.0,
             line_height: None,
             max_lines: None,
+            frame_pixels: false,
         }
     }
 
@@ -407,6 +419,7 @@ impl Text {
             letter_spacing: 0.0,
             line_height: None,
             max_lines: None,
+            frame_pixels: false,
         }
     }
 
@@ -443,6 +456,7 @@ impl Text {
             letter_spacing: 0.0,
             line_height: None,
             max_lines: None,
+            frame_pixels: false,
         }
     }
 
@@ -533,6 +547,13 @@ impl Text {
     #[must_use]
     pub fn with_anchor(mut self, anchor: TextAnchor) -> Self {
         self.anchor = anchor;
+        self
+    }
+
+    /// Takes the text's sizes as the frame's own pixels — see [`frame_pixels`](Self::frame_pixels).
+    #[must_use]
+    pub fn in_frame_pixels(mut self) -> Self {
+        self.frame_pixels = true;
         self
     }
 

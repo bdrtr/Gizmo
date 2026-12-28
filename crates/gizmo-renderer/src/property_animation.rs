@@ -404,6 +404,10 @@ pub fn engine_properties(reg: &mut PropertyRegistry) -> Vec<PropertyError> {
             .err(),
     );
     taken.extend(
+        reg.register_lanes::<Sprite, Vec4>("Sprite.flash", |s| s.flash, |s, v| s.flash = v)
+            .err(),
+    );
+    taken.extend(
         reg.register::<Sprite, Vec2>("Sprite.size", |s| s.size, |s, v| s.size = v)
             .err(),
     );

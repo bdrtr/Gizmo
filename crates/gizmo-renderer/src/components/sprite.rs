@@ -74,6 +74,46 @@ pub struct Sprite {
     /// `atan2(dy, dx)`. A world sprite turns in its own plane, after its entity's `Transform`.
     #[serde(default)]
     pub rotation: f32,
+    /// How the image fills the quad: stretched over it (the default), repeated across it, or as a
+    /// frame whose corners keep their size.
+    #[serde(default)]
+    pub fill: SpriteFill,
+    /// A flat colour painted over the image inside its own outline: `rgb` the colour, `w` how much of
+    /// it, from 0 (none, the default) to 1 (a silhouette). The image's transparency stays, and on a
+    /// [`lit`](Self::lit) sprite the lights do not dim it.
+    ///
+    /// This is a hit flash. [`color`](Self::color) cannot make one: it multiplies, so it can turn a
+    /// dark texel darker but never white.
+    #[serde(default)]
+    pub flash: Vec4,
+}
+
+/// How a [`Sprite`]'s image fills its quad.
+#[derive(Debug, Clone, Copy, PartialEq, Default, serde::Serialize, serde::Deserialize)]
+#[non_exhaustive]
+pub enum SpriteFill {
+    /// The image, or the part of it [`Sprite::uv_rect`] picks, once over the whole quad.
+    #[default]
+    Stretch,
+    /// The image repeated — a wall of bricks, water, a scrolling background: one quad however many
+    /// times it repeats. A part of a sheet repeats as well as a whole image, without its neighbours
+    /// showing in the seams.
+    Tile {
+        /// One repeat's size, in the unit of [`Sprite::size`]. Not positive: nothing is drawn.
+        size: Vec2,
+        /// How far the pattern is moved right and down, in the same unit; growing with time, it
+        /// scrolls. At zero a repeat starts at the quad's top-left corner.
+        offset: Vec2,
+    },
+    /// A frame cut in nine: the corners keep their size, the edges stretch along themselves and the
+    /// middle both ways — a panel, a button, a speech bubble at any size.
+    Slice {
+        /// The frame's thickness in the image, in its pixels: left, top, right, bottom.
+        border: [f32; 4],
+        /// How large one image pixel of the frame is, in the unit of [`Sprite::size`]. A quad too
+        /// small for its frame has the frame scaled down to fit, as CSS's `border-image` does.
+        scale: f32,
+    },
 }
 
 impl Sprite {
@@ -101,6 +141,8 @@ impl Sprite {
             image_name: None,
             lit: false,
             rotation: 0.0,
+            fill: SpriteFill::Stretch,
+            flash: Vec4::ZERO,
         }
     }
 
@@ -143,6 +185,27 @@ impl Sprite {
     #[must_use]
     pub fn with_rotation(mut self, radians: f32) -> Self {
         self.rotation = radians;
+        self
+    }
+
+    /// Repeats the image every `size`, moved by `offset` — see [`SpriteFill::Tile`].
+    #[must_use]
+    pub fn tiled(mut self, size: Vec2, offset: Vec2) -> Self {
+        self.fill = SpriteFill::Tile { size, offset };
+        self
+    }
+
+    /// Draws the image as a frame with corners that keep their size — see [`SpriteFill::Slice`].
+    #[must_use]
+    pub fn sliced(mut self, border: [f32; 4], scale: f32) -> Self {
+        self.fill = SpriteFill::Slice { border, scale };
+        self
+    }
+
+    /// Paints a flat colour over the image — see [`flash`](Self::flash).
+    #[must_use]
+    pub fn with_flash(mut self, flash: Vec4) -> Self {
+        self.flash = flash;
         self
     }
 
