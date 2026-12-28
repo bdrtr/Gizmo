@@ -1534,6 +1534,9 @@ pub fn advance_frame_clocks(world: &mut World) {
     crate::systems::staging::staging_system(world, tween_dt);
     crate::systems::speech::speech_system(world, tween_dt);
     typewriter_system(world, tween_dt);
+    // The settings' screen, and the world as they say.
+    #[cfg(feature = "ui")]
+    crate::settings::settings_system(world);
     // The trauma wearing off is game state (`CameraShake::trauma`); the shaken view is the draw's.
     advance_camera_shakes(world, tween_dt);
     // A skeletal state machine with no skeleton to pose — every one, headless — on the same clock:
@@ -1579,6 +1582,9 @@ pub fn prepare_frame(world: &mut World, renderer: &mut Renderer) {
     // The order the UI's trees are painted in, from this world's allocator (a copy's differs).
     #[cfg(feature = "ui")]
     text::order_ui_roots(world);
+    // The picture as the player's settings have it.
+    #[cfg(feature = "ui")]
+    crate::settings::keep_picture(world, renderer);
     // One step of object-motion history per frame, however many views then draw it.
     renderer.motion_history.begin_frame();
     // **A terrain is a recipe, and the mesh built from it is what gets drawn.** A loaded scene

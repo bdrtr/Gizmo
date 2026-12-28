@@ -90,6 +90,18 @@ const EXPECTED: &[(&str, KeyCode)] = &[
     ("f11", KeyCode::F11),
     ("f12", KeyCode::F12),
     ("period", KeyCode::Period),
+    ("backquote", KeyCode::Backquote),
+    ("backslash", KeyCode::Backslash),
+    ("bracket_left", KeyCode::BracketLeft),
+    ("bracket_right", KeyCode::BracketRight),
+    ("comma", KeyCode::Comma),
+    ("equal", KeyCode::Equal),
+    ("intl", KeyCode::IntlBackslash),
+    ("minus", KeyCode::Minus),
+    ("quote", KeyCode::Quote),
+    ("semicolon", KeyCode::Semicolon),
+    ("slash", KeyCode::Slash),
+    ("caps_lock", KeyCode::CapsLock),
 ];
 
 #[test]
