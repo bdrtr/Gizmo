@@ -343,16 +343,195 @@ fn occlude(world: &mut World) {
     }
 }
 
+/// How many 3D [`AudioSource`]s are heard one by one; the rest are a murmur.
+///
+/// A resource: insert it and only the [`count`](Self::count) loudest where the listener stands are heard
+/// each for itself. The others fade out, and [`murmur`](Self::murmur) — a loop the game has loaded, of many
+/// voices together — is heard in their place: from where they are, as loud as they are together. Two hundred
+/// voices each at its own place are no more to an ear than a noise, and cost what two hundred do.
+///
+/// A sound that comes near rises out of the murmur, and one going away sinks into it, over
+/// [`fade_secs`](Self::fade_secs). A one-shot that is not heard still runs its time.
+/// Sounds the game starts itself ([`AudioManager::play_3d`]) are not counted.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SoundLimit {
+    /// How many are heard one by one: 32.
+    pub count: usize,
+    /// The loop heard for the rest, by its loaded name; `None`, and they are silent.
+    pub murmur: Option<String>,
+    /// The murmur's volume when what it stands for is as loud as can be.
+    pub murmur_volume: f32,
+    /// The bus it plays on, by name; empty for the default one.
+    pub murmur_bus: String,
+    /// Seconds from heard to not, and back.
+    pub fade_secs: f32,
+}
+
+impl Default for SoundLimit {
+    fn default() -> Self {
+        Self {
+            count: 32,
+            murmur: None,
+            murmur_volume: 0.6,
+            murmur_bus: String::new(),
+            fade_secs: 0.4,
+        }
+    }
+}
+
+impl SoundLimit {
+    /// The default, with `murmur` for those not heard one by one.
+    #[must_use]
+    pub fn with_murmur(murmur: &str) -> Self {
+        Self {
+            murmur: Some(murmur.to_owned()),
+            ..Self::default()
+        }
+    }
+}
+
+/// What [`SoundLimit`] has made of the sounds so far.
+#[derive(Default)]
+struct Heard {
+    /// How much of each source is heard for itself, 0 to 1.
+    share: std::collections::HashMap<Entity, f32>,
+    murmur: Option<u64>,
+    /// The murmur's volume and place now.
+    level: f32,
+    at: Vec3,
+}
+
+impl Heard {
+    /// Moves every share toward what `rule` gives it. `sources` are those that sound: which, where, and how
+    /// loud each is at the ears.
+    fn update(&mut self, rule: &SoundLimit, sources: &[(Entity, Vec3, f32)], dt: f32) {
+        // What is heard already is a little louder than it is, or two alike change places every frame.
+        const KEEPS: f32 = 1.05;
+        let mut order: Vec<(f32, usize)> = sources
+            .iter()
+            .enumerate()
+            .map(|(i, (e, _, loud))| {
+                let heard = self.share.get(e).is_some_and(|s| *s > 0.5);
+                (if heard { loud * KEEPS } else { *loud }, i)
+            })
+            .collect();
+        let last = rule.count.min(order.len());
+        if last > 0 && last < order.len() {
+            order.select_nth_unstable_by(last, |a, b| b.0.total_cmp(&a.0));
+        }
+        let step = if rule.fade_secs > 0.0 {
+            dt / rule.fade_secs
+        } else {
+            1.0
+        };
+        let mut share = std::collections::HashMap::with_capacity(sources.len());
+        let (mut power, mut at, mut weight) = (0.0f32, Vec3::ZERO, 0.0f32);
+        for (rank, (_, i)) in order.into_iter().enumerate() {
+            let (entity, place, loud) = sources[i];
+            let wanted = if rank < last { 1.0 } else { 0.0 };
+            // A new one is as it is to be: a sound's first moment is what it is known by.
+            let now = self
+                .share
+                .get(&entity)
+                .map_or(wanted, |s| s + (wanted - s).clamp(-step, step));
+            share.insert(entity, now);
+            let lost = loud * (1.0 - now);
+            power += lost * lost;
+            at += place * lost;
+            weight += lost;
+        }
+        self.share = share;
+        // Voices that have nothing to do with each other add up by their power.
+        let level = power.sqrt().min(1.0) * rule.murmur_volume;
+        self.level += (level - self.level).clamp(-step, step);
+        if weight > 0.0 {
+            let at = at / weight;
+            self.at = match self.murmur {
+                Some(_) => self.at + (at - self.at) * (2.0 * dt).min(1.0),
+                None => at,
+            };
+        }
+    }
+
+    /// Plays the murmur, where there is one to play.
+    fn murmur(&mut self, rule: &SoundLimit, audio: &mut AudioManager, ears: ([f32; 3], [f32; 3])) {
+        /// Farther than it is ever put: its loudness is already what the ears get.
+        const REACH: f32 = 1.0e6;
+        let at = self.at.to_array();
+        let playing = self.murmur.filter(|id| audio.is_playing(*id));
+        match (playing, &rule.murmur) {
+            (Some(id), Some(_)) if self.level > 1e-3 => {
+                audio.update_spatial_sink(id, at, ears.0, ears.1, REACH, self.level);
+            }
+            (Some(id), _) => {
+                audio.stop(id);
+                self.murmur = None;
+            }
+            (None, Some(name)) if self.level > 1e-3 && audio.is_loaded(name) => {
+                let options = gizmo_audio::PlayOptions::on_bus(&rule.murmur_bus)
+                    .looped(true)
+                    .volume(self.level)
+                    .max_distance(REACH);
+                self.murmur = audio.play_3d_with(name, at, ears.0, ears.1, &options).ok();
+            }
+            (None, _) => self.murmur = None,
+        }
+    }
+}
+
 fn spatial(world: &mut World) {
-    spatial_sources(world);
+    let rule = world.get_resource::<SoundLimit>().map(|r| r.clone());
+    let mut heard = world.remove_resource::<Heard>();
+    if let Some(rule) = rule {
+        let mut now = heard.unwrap_or_default();
+        limit(world, &rule, &mut now);
+        spatial_sources(world, Some(&now));
+        let ears = listener(world).ears();
+        if let Some(mut audio) = world.get_resource_mut::<AudioManager>() {
+            now.murmur(&rule, &mut audio, ears);
+        }
+        world.insert_resource(now);
+    } else {
+        // The rule was taken away: its murmur goes with it.
+        if let Some(id) = heard.as_mut().and_then(|h| h.murmur.take()) {
+            if let Some(mut audio) = world.get_resource_mut::<AudioManager>() {
+                audio.stop(id);
+            }
+        }
+        spatial_sources(world, None);
+    }
     #[cfg(feature = "physics")]
     occlude(world);
     // The loops of sources that are gone (a despawned emitter, a cleared scene) stop.
     gizmo_audio::host::stop_orphaned_loops(world);
 }
 
+/// Ranks what sounds, or is about to, by how loud it is at the ears.
+fn limit(world: &mut World, rule: &SoundLimit, heard: &mut Heard) {
+    let ear = listener(world).position;
+    let dt = world
+        .get_resource::<gizmo_core::time::Time>()
+        .map_or(1.0 / 60.0, |t| t.raw_dt());
+    let sources: Vec<(Entity, Vec3, f32)> = world
+        .query::<(Entity, &AudioSource, &Transform)>()
+        .iter()
+        .filter(|(_, s, _)| s.is_3d && (s._internal_sink_id.is_some() || should_autostart(s)))
+        .map(|(entity, s, at)| {
+            // As `spatial_gain` has it at the ears, rodio's own part cancelled.
+            let distance = at.position.distance(ear);
+            let taper = if s.max_distance > 0.0 {
+                (1.0 - distance / s.max_distance).max(0.0)
+            } else {
+                1.0
+            };
+            (entity, at.position, taper * s.volume)
+        })
+        .collect();
+    heard.update(rule, &sources, dt);
+}
+
 /// The sources that exist: started, placed and pitched.
-fn spatial_sources(world: &mut World) {
+fn spatial_sources(world: &mut World, heard: Option<&Heard>) {
     if world.get_resource::<AudioManager>().is_some() {
         reverb_zones(world);
     }
@@ -393,6 +572,9 @@ fn spatial_sources(world: &mut World) {
         } else {
             continue;
         };
+
+        // What `SoundLimit` leaves of it; the component keeps the volume the game gave it.
+        source.volume *= heard.and_then(|h| h.share.get(&id).copied()).unwrap_or(1.0);
 
         // Eğer ses henüz çalmıyorsa ve otomatik başlatılacaksa
         if should_autostart(&source) {
@@ -523,8 +705,8 @@ mod tests {
     #[cfg(feature = "physics")]
     #[test]
     fn a_closed_door_muffles_what_is_behind_it() {
-        use gizmo_physics_rigid::components::RigidBody;
         use gizmo_physics_core::Collider;
+        use gizmo_physics_rigid::components::RigidBody;
         use gizmo_physics_rigid::world::PhysicsWorld;
         const RATE: u32 = 16_000;
         let (mut audio, mut mix) = AudioManager::offline(2, RATE);
@@ -611,6 +793,81 @@ mod tests {
             gizmo_physics_core::components::CharacterController::default(),
         );
         assert_eq!(rule.between(&world, ear, at, None), 0.0);
+    }
+
+    /// **Of two hundred voices the thirty-two nearest are heard, and the rest are a murmur from where they
+    /// stand.** The near ones speak at 300 Hz, the far at 500; the murmur is at 900.
+    #[test]
+    fn a_crowd_is_its_nearest_voices_and_a_murmur() {
+        const RATE: u32 = 16_000;
+        let (mut audio, mut mix) = AudioManager::offline(2, RATE);
+        for (name, hz) in [("near", 300.0f32), ("far", 500.0), ("murmur", 900.0)] {
+            let tone: Vec<f32> = (0..RATE)
+                .map(|i| (std::f32::consts::TAU * hz * i as f32 / RATE as f32).sin() * 0.02)
+                .collect();
+            audio.load_samples(name, &tone, RATE);
+        }
+        let mut world = World::new();
+        world.insert_resource(audio);
+        // (All in front and to the right; the ears are at the origin, the right one toward +X.)
+        let crowd: Vec<Entity> = (0..200)
+            .map(|i| {
+                let (name, away) = if i < 32 {
+                    ("near", 3.0 + i as f32 * 0.05)
+                } else {
+                    ("far", 12.0 + (i % 40) as f32 * 0.1)
+                };
+                let e = world.spawn();
+                world.add_component(e, Transform::new(Vec3::new(away, 0.0, 0.0)));
+                let source = AudioSource::new(name).with_loop(true);
+                world.add_component(e, source.with_max_distance(40.0));
+                e
+            })
+            .collect();
+        let mut heard = |world: &mut World| {
+            for _ in 0..90 {
+                game_audio_frame(world);
+                mix.pull(RATE as usize / 60);
+            }
+            let out = mix.pull(RATE as usize / 5);
+            [0, 1].map(|ear| {
+                let one: Vec<f32> = out.iter().skip(ear).step_by(2).copied().collect();
+                [300.0f32, 500.0, 900.0].map(|hz| {
+                    let (mut s, mut c) = (0.0, 0.0);
+                    for (i, v) in one.iter().enumerate() {
+                        let t = std::f32::consts::TAU * hz * i as f32 / RATE as f32;
+                        s += v * t.sin();
+                        c += v * t.cos();
+                    }
+                    (s * s + c * c).sqrt() * 2.0 / one.len() as f32
+                })
+            })
+        };
+        let all = heard(&mut world)[1];
+        assert!(all[0] > 0.01 && all[1] > 0.01 && all[2] < 1e-3, "{all:?}");
+        world.insert_resource(SoundLimit::with_murmur("murmur"));
+        let [left, right] = heard(&mut world);
+        assert!((right[0] / all[0] - 1.0).abs() < 0.05, "{right:?} {all:?}");
+        assert!(right[1] < 0.01 * all[1], "{right:?} {all:?}");
+        assert!(right[2] > 3e-3 && right[2] > left[2], "{left:?} {right:?}");
+
+        // One of the far comes near: it is heard, in place of the farthest of the near.
+        world.add_component(crowd[100], Transform::new(Vec3::new(2.0, 0.0, 0.0)));
+        let came = heard(&mut world)[1];
+        assert!(came[1] > 5e-3, "{came:?}");
+        let count = world.get_resource::<Heard>().map(|h| {
+            let whole = h.share.values().filter(|s| **s > 0.99).count();
+            (whole, h.share.values().filter(|s| **s < 0.01).count())
+        });
+        assert_eq!(count, Some((32, 168)));
+
+        // They go, and the murmur with them.
+        for e in &crowd[32..] {
+            world.despawn(*e);
+        }
+        assert!(heard(&mut world)[1][2] < 1e-4);
+        world.remove_resource::<SoundLimit>();
+        assert!((heard(&mut world)[1][0] / all[0] - 1.0).abs() < 0.05);
     }
 
     /// **The listener is where the frame is drawn from.** With no camera marked `primary` the frame
