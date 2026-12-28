@@ -815,6 +815,9 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A fluid's surface hung the GPU on Windows** with NVIDIA's 610.88 driver: the blur over its depth
+  read its loop's bound from a uniform and never ended, and Windows reset the GPU under the game. The
+  bound, which was always 16, is a constant now; the picture is the same.
 - **Close surfaces flickered through each other far from the origin.** A vertex was projected from its
   world position by one matrix, whose terms cancel to centimetres of depth a kilometre out: a door's
   frame three millimetres before a wall showed it. Every pass that draws or tests the scene's depth
