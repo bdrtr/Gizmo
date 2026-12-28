@@ -23,8 +23,8 @@ use serde::{Deserialize, Serialize};
 /// ray from its eyes): `QueryFilter::excluding` its handle, or put characters on a layer and mask
 /// it off.
 ///
-/// Eight fields are `#[serde(skip)]` (`is_grounded`, `coyote_timer`, `jump_buffer_timer`,
-/// `drop_through_timer`, `climbing`, `crushed`, `is_submerged`, `triggers`), so a scene reload
+/// Nine fields are `#[serde(skip)]` (`is_grounded`, `coyote_timer`, `jump_buffer_timer`,
+/// `drop_through_timer`, `climbing`, `crushed`, `is_submerged`, `standing_on`, `triggers`), so a scene reload
 /// restores a character with no coyote grace, no buffered jump or drop, not climbing, neither
 /// grounded nor submerged, caught in nothing and inside no trigger until its first step
 /// re-derives them; the tuning fields round-trip intact.
@@ -92,6 +92,23 @@ pub struct CharacterController {
     /// and the ledge top must itself be walkable under `max_slope_angle`. A ledge lower than the
     /// collider's radius is not a step at all: the rounded bottom rides over it.
     pub step_height: f32,
+    /// How fast the ground lets the character change its speed, in m/s²; `None` (the default) at
+    /// once: it walks at `target_velocity` from the first step and stops dead.
+    ///
+    /// With a number the feet slip: the character gathers speed no faster than this, slides on when
+    /// the input ends, and turns wide. Wet ice is about `1.0`, a wet deck `4.0`, a dry floor `8.0`.
+    /// It also has to hold against [`lean`](Self::lean). In the air the same limit applies, so a
+    /// slide goes on through a jump. The game writes it — for the ground under the feet, see
+    /// [`standing_on`](Self::standing_on).
+    #[serde(default)]
+    pub grip: Option<f32>,
+    /// What pulls the character sideways while it stands, in m/s², world space, `y` ignored: a ship
+    /// that heels (`9.81 * sin(angle)` towards the low side), a train that brakes, a wind.
+    ///
+    /// Up to [`grip`](Self::grip) the feet hold and nothing shows; past it the character slides, and
+    /// walking against it slows the slide. With `grip` at `None` it does nothing.
+    #[serde(default)]
+    pub lean: Vec3,
 
     /// Whether the character was resting on something at the end of the last step.
     ///
@@ -213,6 +230,11 @@ pub struct CharacterController {
     /// Runtime: is the character currently inside a water volume (swim mode active). Not serialised.
     #[serde(skip)]
     pub is_submerged: bool,
+    /// The body under the character's feet at the end of the last step's ground check, `None` in the
+    /// air and in the water: how a game knows it is on ice, on a metal grating, on a lift. An
+    /// **output**, rewritten every step. `#[serde(skip)]`.
+    #[serde(skip)]
+    pub standing_on: Option<crate::BodyHandle>,
     /// The trigger colliders ([`Collider::is_trigger`](crate::Collider::is_trigger)) the
     /// character's collider overlapped at the end of the last step — a pressure plate it stands
     /// on, a door sensor, a goal zone. An **output**, rewritten every step. `#[serde(skip)]`.
@@ -240,6 +262,8 @@ impl Default for CharacterController {
             max_slope_angle: 45.0_f32.to_radians(),
             slope_slide_speed: 10.0,
             step_height: 0.3,
+            grip: None,
+            lean: Vec3::ZERO,
             is_grounded: false,
             target_velocity: Vec3::ZERO,
             coyote_time: 0.1,
@@ -255,6 +279,7 @@ impl Default for CharacterController {
             swim_climb: 0.0,
             crushed: None,
             is_submerged: false,
+            standing_on: None,
             triggers: Vec::new(),
         }
     }

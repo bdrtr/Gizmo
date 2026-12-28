@@ -192,7 +192,9 @@ fn step_character(
     );
 
     let dropping = kcc.drop_through_timer > 0.0;
-    let (ground_dist, ground_normal) = ground_below(&ray, &near_colliders, radius, vel, dropping);
+    let (ground_dist, ground_normal, ground) =
+        ground_below(&ray, &near_colliders, radius, vel, dropping);
+    let start = transform.position;
 
     // **Shallow water is waded, not swum.** The swim mode holds the character at the surface,
     // so with its centre in the water it could never rise out of it: at a shore whose bottom
@@ -242,6 +244,7 @@ fn step_character(
         }
         kcc.is_submerged = true;
         kcc.is_grounded = false;
+        kcc.standing_on = None;
         swim_step(
             kcc,
             transform,
@@ -272,9 +275,12 @@ fn step_character(
         dt,
     );
 
+    kcc.standing_on = ground.filter(|_| kcc.is_grounded);
+
     let desired_move = horizontal_move(kcc, ground_normal, _entity);
-    vel.linear.x = desired_move.x;
-    vel.linear.z = desired_move.z;
+    let walk = held_by_grip(kcc, vel.linear, desired_move, dt);
+    vel.linear.x = walk.x;
+    vel.linear.z = walk.z;
 
     transform.position = slide_along_walls(
         kcc,
@@ -288,7 +294,128 @@ fn step_character(
         dt,
         hits,
     );
+    if transform.position.y < start.y - 1e-4 && !kcc.climbing {
+        transform.position = clear_of_walls(
+            kcc,
+            transform.position,
+            vel,
+            &near_colliders,
+            height,
+            radius,
+            dropping,
+            dt,
+        );
+    }
     record_triggers(kcc, transform, collider, &near_triggers);
+}
+
+/// The horizontal velocity the feet manage this step, coming from `now` and wanting `wanted`: all of
+/// it without a [`CharacterController::grip`], and with one no more change than it allows, against
+/// what [`CharacterController::lean`] pulls with.
+fn held_by_grip(kcc: &CharacterController, now: Vec3, wanted: Vec3, dt: f32) -> Vec3 {
+    let flat = |v: Vec3| Vec3::new(v.x, 0.0, v.z);
+    let wanted = flat(wanted);
+    let Some(grip) = kcc.grip else {
+        return wanted;
+    };
+    let pull = if kcc.is_grounded {
+        flat(kcc.lean) * dt
+    } else {
+        Vec3::ZERO
+    };
+    let carried = flat(now) + pull;
+    carried + (wanted - carried).clamp_length_max(grip.max(0.0) * dt)
+}
+
+/// How fast, in m/s, a character that came down into a wall is moved out of it.
+const CLEAR_SPEED: f32 = 3.0;
+
+/// Where a character that has just come down stands clear of what is beside it.
+///
+/// **It went down into the ledge it stepped off.** The way down — a fall, the snap to the ground — is
+/// asked of one ray under the middle of the body, so a character whose middle was past an edge fell
+/// straight, with up to its radius of flank inside the wall under that edge, and stayed so at the
+/// bottom; likewise one standing on something that sank beside a wall (Kazma: 0.18 m into a pit's
+/// rim). Sweeping the whole capsule down instead would hold it up on every slope, where the ray lets
+/// the round bottom rest a little inside the ground. So it still comes down by the ray, and is
+/// then moved out sideways, over a few steps.
+///
+/// Only walls: ground it can walk on is the ray's business, and so is anything low enough for the
+/// round bottom to ride over while it stands ([`CharacterController::step_height`]). In the air the
+/// edge it is passing pushes it off as well, unless the player is steering onto that ledge.
+#[allow(clippy::too_many_arguments)]
+fn clear_of_walls(
+    kcc: &CharacterController,
+    mut position: Vec3,
+    vel: &Velocity,
+    near_colliders: &[&(BodyHandle, Transform, Collider)],
+    height: f32,
+    radius: f32,
+    dropping: bool,
+    dt: f32,
+) -> Vec3 {
+    use gizmo_physics_core::narrowphase::NarrowPhase;
+    /// Left in: a character at rest against a wall touches it.
+    const SLACK: f32 = 0.005;
+    /// A side this near upright is a wall whatever the character's height above its edge.
+    const UPRIGHT: f32 = 0.05;
+    let body = Collider::capsule(radius, (height * 0.5 - radius).max(0.0)).shape;
+    let too_steep = kcc.max_slope_angle.cos();
+    let falling = !kcc.is_grounded && vel.linear.y <= 0.0;
+    let mut budget = CLEAR_SPEED * dt;
+    for _ in 0..4 {
+        let deepest = near_colliders
+            .iter()
+            .filter(|(_, _, c)| c.one_way.is_none())
+            .flat_map(|(_, t, c)| {
+                NarrowPhase::test_collision_manifold(
+                    &body,
+                    position,
+                    gizmo_math::Quat::IDENTITY,
+                    &c.shape,
+                    t.position,
+                    t.rotation,
+                )
+            })
+            .filter_map(|contact| {
+                // The normal runs from the character into what it is in.
+                let out = -contact.normal;
+                let aside = Vec3::new(out.x, 0.0, out.z);
+                let wall = out.y.abs() < UPRIGHT;
+                let edge = falling
+                    && (0.0..too_steep).contains(&out.y)
+                    && kcc.target_velocity.dot(aside) >= -1e-3;
+                // Along the ground by what of the depth lies along it: too little for an edge
+                // rather than too much, and the next step has the rest.
+                (wall || edge).then(|| aside * (contact.penetration - SLACK).max(0.0))
+            })
+            .max_by(|a, b| a.length_squared().total_cmp(&b.length_squared()));
+        let Some(aside) = deepest.map(|a| a.clamp_length_max(budget)) else {
+            break;
+        };
+        let distance = aside.length();
+        if distance < 1e-4 {
+            break;
+        }
+        // Not out of one wall into another.
+        let way = aside / distance;
+        let (_, free, _, _) = sweep_walls(
+            position,
+            way,
+            distance,
+            near_colliders,
+            height,
+            radius,
+            vel,
+            dropping,
+        );
+        position += aside * free;
+        budget -= distance;
+        if budget < 1e-4 || free < 1.0 {
+            break;
+        }
+    }
+    position
 }
 
 /// The colliders near enough to matter this step (an AABB around the character, as wide as it could
@@ -340,30 +467,32 @@ fn nearby_colliders<'a>(
     (near_colliders, near_triggers)
 }
 
-/// The nearest ground under the feet that holds the character, `(distance, normal)`; `f32::MAX`
-/// and zero with none.
+/// The nearest ground under the feet that holds the character, `(distance, normal, body)`;
+/// `f32::MAX`, zero and `None` with none.
 fn ground_below(
     ray: &Ray,
     near_colliders: &[&(BodyHandle, Transform, Collider)],
     radius: f32,
     vel: &Velocity,
     dropping: bool,
-) -> (f32, Vec3) {
+) -> (f32, Vec3, Option<BodyHandle>) {
     let mut ground_dist = f32::MAX;
     let mut ground_normal = Vec3::ZERO;
+    let mut ground = None;
 
     // The ground is only ever wanted this far below the feet: grounded within `radius + 0.1`, the
     // wading test within `radius + 0.6`. A ray not bounded by it walked the whole terrain.
     let ground_reach = radius + 0.7;
-    for (_col_ent, col_trans, col) in near_colliders {
+    for (col_ent, col_trans, col) in near_colliders {
         if let Some((d, n)) = Raycast::ray_shape_within(ray, &col.shape, col_trans, ground_reach) {
             if d < ground_dist && blocks(col, col_trans, d, n, radius, vel.linear, true, dropping) {
                 ground_dist = d;
                 ground_normal = n;
+                ground = Some(*col_ent);
             }
         }
     }
-    (ground_dist, ground_normal)
+    (ground_dist, ground_normal, ground)
 }
 
 /// The land step's vertical part: the drop-through timer, grounded or not, coyote time and the jump
@@ -1700,6 +1829,143 @@ mod tests {
             );
         }
         (transform, kcc)
+    }
+
+    /// A character 1.8 m tall and 0.3 m in radius over `scene`, which `each` may move and steer it
+    /// through; its position after every step.
+    fn walk(
+        mut scene: Vec<(BodyHandle, Transform, Collider)>,
+        start: Vec3,
+        steps: usize,
+        mut each: impl FnMut(
+            usize,
+            &mut CharacterController,
+            &mut Vec<(BodyHandle, Transform, Collider)>,
+        ),
+    ) -> (Vec<Vec3>, CharacterController, Velocity) {
+        let collider = Collider::capsule(0.3, 0.6);
+        let mut transform = Transform::new(start);
+        let mut vel = Velocity::new(Vec3::ZERO);
+        let mut kcc = CharacterController::default();
+        let mut path = Vec::new();
+        for i in 0..steps {
+            each(i, &mut kcc, &mut scene);
+            update_character(
+                BodyHandle::from_id(0),
+                &mut kcc,
+                &mut transform,
+                &mut vel,
+                &collider,
+                &scene,
+                None,
+                1.0 / 60.0,
+            );
+            path.push(transform.position);
+        }
+        (path, kcc, vel)
+    }
+
+    /// A block whose top is at `top`, from `x0` to `x1`.
+    fn block(id: u32, x0: f32, x1: f32, top: f32) -> (BodyHandle, Transform, Collider) {
+        (
+            BodyHandle::from_id(id),
+            Transform::new(Vec3::new((x0 + x1) * 0.5, top - 3.0, 0.0)),
+            box_collider((x1 - x0) * 0.5, 3.0, 5.0),
+        )
+    }
+
+    /// **A character that drops off a ledge falls beside it, not inside it.** Its middle two
+    /// centimetres past the edge, it fell straight down with 0.28 m of its flank in the wall and
+    /// stood so at the bottom.
+    #[test]
+    fn a_fall_off_a_ledge_clears_the_wall_under_it() {
+        let scene = vec![block(1, -10.0, 0.0, 0.0), block(2, 0.0, 10.0, -4.0)];
+        let (path, kcc, _) = walk(scene, Vec3::new(0.02, 0.9, 0.0), 120, |_, _, _| {});
+        let end = path[path.len() - 1];
+        assert!(kcc.is_grounded && (end.y - -3.1).abs() < 0.02, "{end:?}");
+        assert!(end.x > 0.29 && end.x < 0.32, "{end:?}");
+        // Out by the time the round bottom is past the edge, and never thrown.
+        for (a, b) in path.iter().zip(&path[1..]) {
+            assert!((b.x - a.x).abs() <= 3.0 / 60.0 + 1e-4, "{a:?} to {b:?}");
+            assert!(b.y > 0.0 || b.x > 0.24, "{b:?}");
+        }
+    }
+
+    /// The same standing on something that sinks beside a wall (Kazma's boulder in a pit).
+    #[test]
+    fn ground_that_sinks_beside_a_wall_does_not_take_the_character_into_it() {
+        let scene = vec![block(1, -10.0, 0.0, 0.0), block(2, 0.0, 10.0, 0.0)];
+        let (path, kcc, _) = walk(scene, Vec3::new(0.1, 0.9, 0.0), 120, |_, _, scene| {
+            scene[1].1.position.y -= 1.0 / 60.0;
+        });
+        let end = path[path.len() - 1];
+        assert!(kcc.is_grounded, "it rode the ground down");
+        assert_eq!(kcc.standing_on, Some(BodyHandle::from_id(2)));
+        assert!(end.y < -1.0 && end.x > 0.29 && end.x < 0.32, "{end:?}");
+    }
+
+    /// Going down stairs is not slowed or shoved by the steps' own edges, and a player falling
+    /// past a ledge who steers back at it is not pushed away from it.
+    #[test]
+    fn stairs_and_a_ledge_steered_at_push_nothing() {
+        let stairs = (0..20)
+            .map(|i| {
+                let x = i as f32 * 0.4;
+                block(1 + i, x - 0.4, x, -0.2 * i as f32)
+            })
+            .collect();
+        let (path, ..) = walk(stairs, Vec3::new(-0.2, 0.9, 0.0), 120, |_, kcc, _| {
+            kcc.target_velocity = Vec3::new(2.0, 0.0, 0.0);
+        });
+        let end = path[path.len() - 1];
+        assert!((end.x - 3.8).abs() < 0.05, "{end:?}");
+
+        let scene = vec![block(1, -10.0, 0.0, 0.0), block(2, 0.0, 10.0, -4.0)];
+        let (path, ..) = walk(scene, Vec3::new(0.25, 0.85, 0.0), 12, |_, kcc, _| {
+            kcc.target_velocity = Vec3::new(-0.5, 0.0, 0.0);
+        });
+        assert!(path.iter().all(|p| p.x <= 0.25 + 1e-4), "{path:?}");
+    }
+
+    /// On ice a walk gathers and goes on; without `grip` it starts and stops at once, as it always
+    /// did, whatever leans on it.
+    #[test]
+    fn grip_limits_how_fast_a_walk_changes() {
+        let ice = || vec![block(1, -50.0, 50.0, 0.0)];
+        let start = Vec3::new(0.0, 0.9, 0.0);
+        let steer = |grip: Option<f32>| {
+            move |i: usize, kcc: &mut CharacterController, _: &mut Vec<_>| {
+                kcc.grip = grip;
+                let speed = if i < 60 { 4.0 } else { 0.0 };
+                kcc.target_velocity = Vec3::new(speed, 0.0, 0.0);
+            }
+        };
+        let (path, _, vel) = walk(ice(), start, 90, steer(Some(2.0)));
+        // Two metres a second after a second, one of them left half a second later.
+        assert!((path[59].x - 1.0).abs() < 0.05, "{}", path[59].x);
+        assert!((vel.linear.x - 1.0).abs() < 0.05, "{:?}", vel.linear);
+        let (path, _, vel) = walk(ice(), start, 90, steer(None));
+        assert!((path[59].x - 4.0).abs() < 0.01 && vel.linear.x == 0.0);
+        assert!((path[89].x - path[59].x).abs() < 1e-4);
+    }
+
+    /// A deck that heels holds the character while the grip is the greater, and past that it slides
+    /// with the difference; walking uphill it still gains if its grip allows it.
+    #[test]
+    fn a_leaning_deck_slides_what_it_cannot_hold() {
+        let slid = |grip: Option<f32>, walking: f32| {
+            let deck = vec![block(1, -50.0, 50.0, 0.0)];
+            let (path, ..) = walk(deck, Vec3::new(0.0, 0.9, 0.0), 60, |_, kcc, _| {
+                kcc.grip = grip;
+                kcc.lean = Vec3::new(1.5, 0.0, 0.0);
+                kcc.target_velocity = Vec3::new(walking, 0.0, 0.0);
+            });
+            path[59].x
+        };
+        assert!(slid(Some(2.0), 0.0).abs() < 1e-4);
+        assert!((slid(Some(0.5), 0.0) - 0.5).abs() < 0.03);
+        assert!(slid(None, 0.0).abs() < 1e-4);
+        assert!(slid(Some(2.0), -2.0) < -0.2);
     }
 
     /// The ground alone: `platform_scene` without its platform.
