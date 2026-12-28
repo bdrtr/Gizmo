@@ -122,10 +122,10 @@ impl Mover {
     /// Takes it off `entity`.
     pub(super) fn take(world: &mut World, entity: Entity) -> Self {
         let was = Self {
-            character: world.get::<CharacterController>(entity).map(|c| c.clone()),
-            body: world.get::<RigidBody>(entity).map(|c| c.clone()),
-            collider: world.get::<Collider>(entity).map(|c| c.clone()),
-            velocity: world.get::<Velocity>(entity).map(|c| c.clone()),
+            character: world.get::<CharacterController>(entity).cloned(),
+            body: world.get::<RigidBody>(entity).copied(),
+            collider: world.get::<Collider>(entity).cloned(),
+            velocity: world.get::<Velocity>(entity).copied(),
         };
         world.remove_component::<CharacterController>(entity);
         world.remove_component::<RigidBody>(entity);
@@ -238,7 +238,7 @@ pub fn hold(world: &mut World, held: Entity, holder: Entity, how: &Hold) -> bool
 /// Sets `held` down where it is, upright, moving as its holder does, with what moved it before. Does
 /// nothing to one nobody holds. One whose holder is gone is let go of by itself.
 pub fn let_go(world: &mut World, held: Entity) {
-    let Some(was) = world.get::<Held>(held).map(|h| h.clone()) else {
+    let Some(was) = world.get::<Held>(held).cloned() else {
         return;
     };
     world.remove_component::<Held>(held);
