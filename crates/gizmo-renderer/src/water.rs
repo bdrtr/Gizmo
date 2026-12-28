@@ -1020,28 +1020,35 @@ impl InsidePasses {
 /// and stepping by whole cells keeps a vertex from sliding along a wave (which shows as swimming).
 ///
 /// Each vertex carries its ring's cell size (in its colour: red the size in metres, green and
-/// blue zero — no painted colour is that), and the water shader leaves out of a vertex's
+/// blue zero — no painted colour is that; where two rings meet, the coarser's), and the water shader leaves out of a vertex's
 /// displacement the waves too short for cells that size to carry: a ring of 32 m cells cannot
 /// hold a 20 m wave, and moved by one it shows a sea that flickers as the grid steps. Those waves
 /// are still in the surface's normal, pixel by pixel, for as long as a pixel resolves them.
 ///
-/// **What it costs.** The grid is one mesh, drawn whole every frame — the three quarters of it
-/// behind the camera too — and every vertex works out the sea's waves. Measured in Karayel
-/// (2026-12-25, 1920 × 1080, RTX 3050 laptop): `ocean_grid(1.0, 128, 7)`, 2.9 M triangles, cost
-/// 1.0 ms before a pixel was shaded; `ocean_grid(1.0, 64, 8)`, the same sixteen kilometres in
-/// 0.8 M, cost 0.8 ms less and no picture taken of the two could be told apart. A middle wider
-/// than the waves it carries are seen to move is spent on nothing.
+/// **What it costs.** The grid is one mesh, drawn whole every frame, the three quarters of it behind the
+/// camera too. That is the lesser part (0.06 ms of the 0.2 below): toward the horizon its triangles are
+/// thinner than a pixel, a GPU shades four pixels for each one it touches, and so the same water is
+/// shaded several times over. Measured in Karayel (2026-12-28, 1920 × 1080, RTX 4060), the water took
+/// 1.3 ms on `ocean_grid(1.0, 64, 8)` and 1.1 on `ocean_grid(1.0, 32, 9)`, the same sixteen kilometres,
+/// and the two seas could not be told apart by eye. A middle wider than the waves it carries are seen to
+/// move is spent on nothing.
 #[must_use]
 pub fn ocean_grid(cell: f32, inner: u32, rings: u32) -> Vec<Vertex> {
     // Even, so a ring's hole falls on its own cells' edges.
     let inner = (inner.max(1) + inner.max(1) % 2) as i32;
     let mut out = Vec::new();
-    let vertex = |x: f32, z: f32, size: f32| Vertex {
-        position: [x, 0.0, z],
-        normal: [0.0, 1.0, 0.0],
-        tex_coords: [x, z],
-        color: [size, 0.0, 0.0, 1.0],
-        ..Vertex::default()
+    let coarsest = cell * 2f32.powi(rings as i32);
+    let vertex = |x: f32, z: f32, size: f32| {
+        // Where two rings meet a point is moved by the waves both can carry, the coarser's: left its
+        // own ring's on each side, the two went different ways and the sea opened between them.
+        let seam = size < coarsest && x.abs().max(z.abs()) >= inner as f32 * size;
+        Vertex {
+            position: [x, 0.0, z],
+            normal: [0.0, 1.0, 0.0],
+            tex_coords: [x, z],
+            color: [if seam { size * 2.0 } else { size }, 0.0, 0.0, 1.0],
+            ..Vertex::default()
+        }
     };
     // Counter-clockwise seen from above (+Y): (x, z), (x, z + s), (x + s, z).
     let mut tri = |a: (f32, f32), b: (f32, f32), c: (f32, f32), s: f32| {
@@ -1206,6 +1213,17 @@ mod tests {
             assert_eq!(sizes(f32::min), cell);
             assert_eq!(sizes(f32::max), cell * 2f32.powi(rings as i32));
             assert!(grid.iter().all(|v| v.color[1] == 0.0 && v.color[2] == 0.0));
+            // One point, one size, whichever triangle it is a corner of: the waves move it by its size,
+            // and two sizes would open the grid there.
+            let mut at_point = HashMap::new();
+            for v in &grid {
+                let size = *at_point.entry(key(v)).or_insert(v.color[0]);
+                assert_eq!(
+                    size, v.color[0],
+                    "{cell} × {inner} × {rings}: at {:?}",
+                    v.position
+                );
+            }
         }
     }
 

@@ -815,6 +815,13 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A rough sea no longer opens along `ocean_grid`'s rings.** Each ring leaves out the waves its cells are
+  too coarse to carry, and a point where two rings meet was moved by one ring's waves on one side and the
+  other's on the other: thin black slits on the backs of a storm's waves. Such a point now carries the
+  coarser ring's size on both sides.
+- **Water is cheaper to shade**, its picture the same but for a step or two in one pixel of a thousand: the
+  bubbles of its foam, the finer lace and the fine streaks are worked out only where they can show. With
+  the wave sums tidied, 1.27 to 1.17 ms in Karayel at 1080p (RTX 4060).
 - **A fluid's surface hung the GPU on Windows** with NVIDIA's 610.88 driver: the blur over its depth
   read its loop's bound from a uniform and never ended, and Windows reset the GPU under the game. The
   bound, which was always 16, is a constant now; the picture is the same.

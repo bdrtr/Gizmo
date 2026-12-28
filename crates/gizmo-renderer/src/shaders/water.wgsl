@@ -380,15 +380,18 @@ fn sea_surface(p: vec2<f32>, t: f32, footprint: f32, across: vec2<f32>, down: ve
         let s = sin(theta);
         let c = cos(theta);
         let slope = lee * a.z * a.w;
-        sx += seen * a.x * slope * c;
-        sz += seen * a.y * slope * c;
-        let pull = lee * b.z * s;
-        fxx -= seen * pull * a.x * a.x;
-        fzz -= seen * pull * a.y * a.y;
-        fxz -= seen * pull * a.x * a.y;
-        jxx -= pull * a.x * a.x;
-        jzz -= pull * a.y * a.y;
-        jxz -= pull * a.x * a.y;
+        let pull = (lee * b.z * s) * vec3<f32>(a.x * a.x, a.y * a.y, a.x * a.y);
+        jxx -= pull.x;
+        jzz -= pull.y;
+        jxz -= pull.z;
+        if (seen > 0.0) {
+            let lean = (seen * slope * c) * a.xy;
+            sx += lean.x;
+            sz += lean.y;
+            fxx -= seen * pull.x;
+            fzz -= seen * pull.y;
+            fxz -= seen * pull.z;
+        }
         unresolved += (1.0 - seen) * slope * slope * 0.5;
         fold += water.crest_turns[i * 2u] * s + water.crest_turns[i * 2u + 1u] * c;
     }
@@ -505,7 +508,12 @@ fn foam_cover(cover: f32, lace: f32, streaks: f32) -> f32 {
 // most of a metre and a hand's breadth, pulled about by a slow noise so that it is no honeycomb; past
 // where a pixel of `footprint` metres resolves them, their mean — and the streaks it is drawn out in.
 fn torn_foam(cover: f32, rest: vec2<f32>, time: f32, footprint: f32) -> f32 {
-    let streaks = foam_noise(rest * 2.3, time * 1.7) * 0.6 + foam_noise(rest * 0.7, time) * 0.4;
+    // (The broad ones first: where no more of the fine ones could leave any, they are not worked out.)
+    let broad = foam_noise(rest * 0.7, time) * 0.4;
+    if (foam_cover(cover, 1.0, broad + 0.6) <= 0.0) {
+        return 0.0;
+    }
+    let streaks = foam_noise(rest * 2.3, time * 1.7) * 0.6 + broad;
     // Where the streaks leave none of it even on a thread, the lace is not worked out: it is the
     // dearest thing here, and most of a crest's foam is so thin.
     if (foam_cover(cover, 1.0, streaks) <= 0.0) {
@@ -515,7 +523,10 @@ fn torn_foam(cover: f32, rest: vec2<f32>, time: f32, footprint: f32) -> f32 {
     var lace = 0.45;
     if (resolved > 0.0) {
         let pull = vec2<f32>(value_noise(rest * 0.9 + 5.3), value_noise(rest * 0.9 + 41.7)) - 0.5;
-        let threads = max(foam_lace(rest * 1.3 + pull * 1.6, time * 0.7), foam_lace(rest * 3.9 + pull * 2.3 + 7.3, time) * 0.7);
+        var threads = foam_lace(rest * 1.3 + pull * 1.6, time * 0.7);
+        if (threads < 0.7) {
+            threads = max(threads, foam_lace(rest * 3.9 + pull * 2.3 + 7.3, time) * 0.7);
+        }
         lace = mix(0.45, threads, resolved);
     }
     return foam_cover(cover, lace, streaks);
@@ -586,14 +597,15 @@ fn ship_waves_at(p: vec2<f32>, cell: f32) -> vec2<f32> {
             let rel = p - a.xy;
             let t = dot(rel, dir);
             let held = clamp(t, 0.0, stretch);
-            let d = distance(rel, dir * held);
+            let off = rel - dir * held;
+            let d = dot(off, off);
             if (d < best) {
                 best = d;
                 // Off either end of the track its line is carried on.
                 let free = (i == 0u && t < 0.0) || (i + 2u == points && t > stretch);
                 let lateral = dir.x * rel.y - dir.y * rel.x;
                 astern = a.z + select(held, t, free);
-                abeam = select(d, abs(lateral), free);
+                abeam = select(sqrt(d), abs(lateral), free);
             }
         }
         let behind = max(astern, 0.0);
@@ -1023,7 +1035,11 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
     }
     // Foam is a heap of bubbles, not paint: lit by the sky and, where its face is turned to it, by the
     // sun; uneven, brighter where the bubbles are piled; and thin foam lets the water show through.
-    let bubbles = foam_noise(in.rest * 11.0, time * 2.3);
+    // (Worked out only where there is foam: over most of a sea there is none.)
+    var bubbles = 0.5;
+    if (foam > 0.0) {
+        bubbles = foam_noise(in.rest * 11.0, time * 2.3);
+    }
     let foam_sun = sun * (0.2 + 0.7 * max(dot(N, L), 0.0));
     let foam_lit = water.foam.rgb * (sky_up * 0.95 + foam_sun) * (0.78 + 0.3 * bubbles);
     let foam_cover_here = clamp(foam, 0.0, 1.0);
