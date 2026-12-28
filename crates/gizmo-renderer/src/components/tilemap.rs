@@ -465,6 +465,8 @@ impl Tilemap {
             image_name: None,
             lit: self.lit,
             rotation: 0.0,
+            fill: super::SpriteFill::Stretch,
+            flash: Vec4::ZERO,
         };
         let sheet = self.tileset_columns.saturating_mul(self.tileset_rows);
         (y0..y1)

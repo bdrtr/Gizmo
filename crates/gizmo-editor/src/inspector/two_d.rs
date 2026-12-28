@@ -4,7 +4,7 @@ use crate::editor_state::EditorState;
 use gizmo_core::World;
 use gizmo_math::{Vec2, Vec4};
 use gizmo_renderer::components::{
-    Sprite, SpriteSpace, Text, TextAlign, TextAnchor, TextSpace, TextSpan,
+    Sprite, SpriteFill, SpriteSpace, Text, TextAlign, TextAnchor, TextSpace, TextSpan,
 };
 use gizmo_renderer::sprite::{ImageName, SpriteFilter};
 
@@ -118,6 +118,74 @@ pub fn draw_sprite_section(
                 key.diamond(ui, "color");
                 ui.label("Color:");
                 rgba(ui, &mut sprite.color);
+            });
+            ui.horizontal_wrapped(|ui| {
+                key.diamond(ui, "flash");
+                ui.label("Flash:").on_hover_text(
+                    "Resmin üstüne düz renk; saydamlığı ne kadarının boyanacağı (vurulma parlaması).",
+                );
+                rgba(ui, &mut sprite.flash);
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Fill:");
+                let now = match sprite.fill {
+                    SpriteFill::Tile { .. } => "Tile",
+                    SpriteFill::Slice { .. } => "Slice",
+                    _ => "Stretch",
+                };
+                // What a new choice starts from: a repeat the size of the quad, a frame a quarter
+                // of a small image thick.
+                let choices = [
+                    ("Stretch", SpriteFill::Stretch),
+                    (
+                        "Tile",
+                        SpriteFill::Tile {
+                            size: sprite.size,
+                            offset: Vec2::ZERO,
+                        },
+                    ),
+                    (
+                        "Slice",
+                        SpriteFill::Slice {
+                            border: [4.0; 4],
+                            scale: 1.0,
+                        },
+                    ),
+                ];
+                egui::ComboBox::from_id_salt(("sprite_fill", entity_id))
+                    .selected_text(now)
+                    .show_ui(ui, |ui| {
+                        for (name, fill) in choices {
+                            if ui.selectable_label(name == now, name).clicked() && name != now {
+                                sprite.fill = fill;
+                            }
+                        }
+                    });
+                match &mut sprite.fill {
+                    SpriteFill::Tile { size, offset } => {
+                        pair(ui, size, ["w ", "h "], 0.01);
+                        *size = size.max(Vec2::splat(0.001));
+                        ui.label("Offset:");
+                        pair(ui, offset, ["x ", "y "], 0.01);
+                    }
+                    SpriteFill::Slice { border, scale } => {
+                        for (prefix, v) in ["l ", "t ", "r ", "b "].into_iter().zip(border) {
+                            ui.add(
+                                egui::DragValue::new(v)
+                                    .speed(0.1)
+                                    .range(0.0..=4096.0)
+                                    .prefix(prefix),
+                            );
+                        }
+                        ui.add(
+                            egui::DragValue::new(scale)
+                                .speed(0.01)
+                                .range(0.0..=1000.0)
+                                .prefix("× "),
+                        );
+                    }
+                    _ => {}
+                }
             });
             ui.horizontal_wrapped(|ui| {
                 key.diamond(ui, "anchor");

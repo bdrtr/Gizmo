@@ -620,12 +620,13 @@ fn display_density(world: &World) -> f32 {
 }
 
 /// What a text's font is multiplied by: a label on a UI box grows with the layout, a HUD line with
-/// the display, and a world label has its own `px_per_unit`.
-fn text_scale(world: &World, on_a_box: bool, in_the_world: bool) -> Option<f32> {
-    if in_the_world {
-        None
-    } else if on_a_box {
+/// the display, and a label with its `own_size` — one in the world, which has its `px_per_unit`, or one
+/// in frame pixels (`Text::frame_pixels`) — with neither.
+fn text_scale(world: &World, on_a_box: bool, own_size: bool) -> Option<f32> {
+    if on_a_box {
         ui_text_scale(world)
+    } else if own_size {
+        None
     } else {
         Some(display_density(world)).filter(|&k| k != 1.0)
     }
@@ -1435,7 +1436,8 @@ pub fn record_text(encoder: &mut wgpu::CommandEncoder, renderer: &mut Renderer, 
         // its `UiTransform`s.
         let scaled;
         let alpha = lookups.opacity(id);
-        let k = text_scale(world, anchor.is_some(), item.space.needs_world_position());
+        let own_size = item.space.needs_world_position() || item.frame_pixels;
+        let k = text_scale(world, anchor.is_some(), own_size);
         // A label on a scaled node (`UiTransform::scale`, its own or an ancestor's) is drawn at that scale.
         let ns = if anchor.is_some() {
             lookups.node_scale(id)

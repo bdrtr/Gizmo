@@ -2138,6 +2138,8 @@ mod outline_render_tests;
 
 #[cfg(all(test, feature = "terrain"))]
 mod ground_render_tests;
+#[cfg(test)]
+mod sprite_fill_render_tests;
 
 #[cfg(test)]
 mod taa_jitter_tests;

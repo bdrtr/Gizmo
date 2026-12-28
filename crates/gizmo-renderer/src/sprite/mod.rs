@@ -37,7 +37,7 @@
 
 use gizmo_math::{Mat4, Vec2, Vec3, Vec4};
 
-use crate::components::{Sprite, SpriteSpace};
+use crate::components::{Sprite, SpriteFill, SpriteSpace};
 
 /// A loaded image, as a [`Sprite`] refers to it.
 ///
@@ -145,11 +145,13 @@ const NO_CLIP: [f32; 4] = [-1.0e9, -1.0e9, 1.0e9, 1.0e9];
 struct SpriteInstance {
     /// Clip-space corners: top-left, top-right, bottom-left, bottom-right of the image.
     corners: [[f32; 4]; 4],
-    /// `(u0, v0, u1, v1)` — `u0, v0` at the top-left corner. Flips are already applied.
+    /// `(u0, v0, u1, v1)` — `u0, v0` at the top-left corner. Flips are already applied, except to a
+    /// repeated image's, whose `repeat` runs backwards instead.
     uv: [f32; 4],
     color: [f32; 4],
     /// The top-left corner in world space, `w` = 1 for a lit sprite (`Sprite::lit`); then the edges
-    /// to the top-right and bottom-left corners. Zero for a screen sprite.
+    /// to the top-right and bottom-left corners. Zero for a screen sprite. `world_u`'s `w` = 1 for a
+    /// smoothly filtered image, whose repeats blend into each other.
     world_origin: [f32; 4],
     world_u: [f32; 4],
     world_v: [f32; 4],
@@ -158,10 +160,15 @@ struct SpriteInstance {
     /// No clip: far past the window, radii zero.
     clip_rect: [f32; 4],
     clip_radii: [f32; 4],
+    /// `Sprite::flash`: a colour and how much of it.
+    flash: [f32; 4],
+    /// `SpriteFill::Tile`: where in the pattern the top-left and the bottom-right corners are, counted
+    /// in repeats. All zero: not repeated.
+    repeat: [f32; 4],
 }
 
 impl SpriteInstance {
-    const ATTRS: [wgpu::VertexAttribute; 11] = [
+    const ATTRS: [wgpu::VertexAttribute; 13] = [
         wgpu::VertexAttribute {
             offset: 0,
             shader_location: 0,
@@ -215,6 +222,16 @@ impl SpriteInstance {
         wgpu::VertexAttribute {
             offset: 160,
             shader_location: 10,
+            format: wgpu::VertexFormat::Float32x4,
+        },
+        wgpu::VertexAttribute {
+            offset: 176,
+            shader_location: 11,
+            format: wgpu::VertexFormat::Float32x4,
+        },
+        wgpu::VertexAttribute {
+            offset: 192,
+            shader_location: 12,
             format: wgpu::VertexFormat::Float32x4,
         },
     ];
@@ -1077,9 +1094,7 @@ impl SpriteRenderer {
         let Some((mut instance, depth)) = place(sprite, model, view_proj, screen_size) else {
             return;
         };
-        if filter == SpriteFilter::Linear {
-            keep_within_part(&mut instance.uv, &instance.corners, screen_size, size);
-        }
+        let linear = filter == SpriteFilter::Linear;
         let world = sprite.space.needs_world_transform();
         if let (false, Some((rect, radii))) = (world, self.clip) {
             instance.clip_rect = rect;
@@ -1090,16 +1105,54 @@ impl SpriteRenderer {
         } else {
             &mut self.screen
         };
-        let seq = list.len() as u32;
         let overlay = if world { 0 } else { self.overlay_layer };
-        list.push(Queued {
-            image: sprite.image.0,
-            layer: sprite.layer,
-            overlay,
-            depth,
-            seq,
-            instance,
-        });
+        let mut push = |instance| {
+            let seq = list.len() as u32;
+            list.push(Queued {
+                image: sprite.image.0,
+                layer: sprite.layer,
+                overlay,
+                depth,
+                seq,
+                instance,
+            });
+        };
+        match sprite.fill {
+            SpriteFill::Slice { border, scale } => {
+                slices(
+                    sprite,
+                    &instance,
+                    border,
+                    scale,
+                    size,
+                    |mut piece, outer| {
+                        if linear {
+                            // Only the frame's outside has a neighbour to keep out: inside, one piece
+                            // goes on where the next begins.
+                            let mut kept = piece.uv;
+                            keep_within_part(&mut kept, &piece.corners, screen_size, size);
+                            for ((uv, kept), outer) in piece.uv.iter_mut().zip(kept).zip(outer) {
+                                if outer {
+                                    *uv = kept;
+                                }
+                            }
+                        }
+                        push(piece);
+                    },
+                );
+            }
+            // The shader keeps each repeat within the part.
+            SpriteFill::Tile { .. } => {
+                instance.world_u[3] = if linear { 1.0 } else { 0.0 };
+                push(instance);
+            }
+            SpriteFill::Stretch => {
+                if linear {
+                    keep_within_part(&mut instance.uv, &instance.corners, screen_size, size);
+                }
+                push(instance);
+            }
+        }
     }
 
     /// Sorts this frame's quads, uploads them, and groups them into draws.
@@ -1341,12 +1394,29 @@ fn place(
     if !corners.iter().flatten().all(|v| v.is_finite()) {
         return None;
     }
-    let [mut u0, mut v0, mut u1, mut v1] = sprite.uv_rect;
-    if sprite.flip_x {
-        std::mem::swap(&mut u0, &mut u1);
+    let mut repeat = [0.0; 4];
+    if let SpriteFill::Tile { size, offset } = sprite.fill {
+        let (from, count) = (-offset / size, sprite.size / size);
+        if !(size.x > 0.0 && size.y > 0.0 && from.is_finite() && count.is_finite()) {
+            return None;
+        }
+        // A pattern scrolled for an hour is where it was a repeat ago: small numbers stay exact.
+        let from = from - from.floor();
+        let to = from + count;
+        repeat = [from.x, from.y, to.x, to.y];
     }
-    if sprite.flip_y {
-        std::mem::swap(&mut v0, &mut v1);
+    let [mut u0, mut v0, mut u1, mut v1] = sprite.uv_rect;
+    let tiled = matches!(sprite.fill, SpriteFill::Tile { .. });
+    // A repeated image is mirrored with its pattern, not each repeat in its place.
+    match (tiled, sprite.flip_x) {
+        (true, true) => repeat.swap(0, 2),
+        (false, true) => std::mem::swap(&mut u0, &mut u1),
+        _ => {}
+    }
+    match (tiled, sprite.flip_y) {
+        (true, true) => repeat.swap(1, 3),
+        (false, true) => std::mem::swap(&mut v0, &mut v1),
+        _ => {}
     }
     let [world_origin, world_u, world_v] = plane;
     Some((
@@ -1359,9 +1429,91 @@ fn place(
             world_v,
             clip_rect: NO_CLIP,
             clip_radii: [0.0; 4],
+            flash: sprite.flash.to_array(),
+            repeat,
         },
         depth,
     ))
+}
+
+/// The nine pieces of a sliced sprite ([`SpriteFill::Slice`]) cut out of `whole`, the instance
+/// [`place`] made of it; a piece with no area is left out. With each goes which of its edges — in the
+/// order of `uv` — are the frame's outside.
+///
+/// Cut from the placed corners rather than placed one by one, so turning, perspective and the plane a
+/// lit sprite is lit on are the whole sprite's. Linear in clip space before the divide, so exact.
+fn slices(
+    sprite: &Sprite,
+    whole: &SpriteInstance,
+    border: [f32; 4],
+    scale: f32,
+    image: [u32; 2],
+    mut each: impl FnMut(SpriteInstance, [bool; 4]),
+) {
+    let [u0, v0, u1, v1] = sprite.uv_rect;
+    let texels = Vec2::new(
+        (u1 - u0).abs() * image[0] as f32,
+        (v1 - v0).abs() * image[1] as f32,
+    );
+    let [left, top, right, bottom] = border.map(|b| if b > 0.0 { b } else { 0.0 });
+    // Never more frame than the picture has.
+    let fit = |a: f32, b: f32, most: f32| {
+        let k = if a + b > most { most / (a + b) } else { 1.0 };
+        (a * k, b * k)
+    };
+    let (left, right) = fit(left, right, texels.x);
+    let (top, bottom) = fit(top, bottom, texels.y);
+    let scale = if scale > 0.0 { scale } else { 0.0 };
+    // One factor for all four sides: a corner keeps its shape.
+    let shrink = (sprite.size.x / ((left + right) * scale))
+        .min(sprite.size.y / ((top + bottom) * scale))
+        .min(1.0);
+    let px = scale * if shrink.is_finite() { shrink } else { 1.0 };
+    // The cuts along one axis, as fractions of the quad and of the image's part; a mirrored
+    // sprite's instance already runs backwards in the image, so its two sides change places.
+    let cuts = |a: f32, b: f32, size: f32, texels: f32, flip: bool| {
+        let (a, b) = if flip { (b, a) } else { (a, b) };
+        (
+            [0.0, a * px / size, 1.0 - b * px / size, 1.0],
+            [0.0, a / texels, 1.0 - b / texels, 1.0],
+        )
+    };
+    let (xs, us) = cuts(left, right, sprite.size.x, texels.x, sprite.flip_x);
+    let (ys, vs) = cuts(top, bottom, sprite.size.y, texels.y, sprite.flip_y);
+    let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
+    let [tl, tr, bl, _] = whole.corners.map(Vec4::from_array);
+    let (right_edge, down_edge) = (tr - tl, bl - tl);
+    let (plane_u, plane_v) = (
+        Vec4::from_array(whole.world_u),
+        Vec4::from_array(whole.world_v),
+    );
+    for j in 0..3 {
+        for i in 0..3 {
+            let (x0, x1, y0, y1) = (xs[i], xs[i + 1], ys[j], ys[j + 1]);
+            if !(x1 - x0 > 1e-6 && y1 - y0 > 1e-6) {
+                continue;
+            }
+            let at = |x: f32, y: f32| (tl + right_edge * x + down_edge * y).to_array();
+            let origin = Vec4::from_array(whole.world_origin) + plane_u * x0 + plane_v * y0;
+            let piece = SpriteInstance {
+                corners: [at(x0, y0), at(x1, y0), at(x0, y1), at(x1, y1)],
+                uv: [
+                    mix(whole.uv[0], whole.uv[2], us[i]),
+                    mix(whole.uv[1], whole.uv[3], vs[j]),
+                    mix(whole.uv[0], whole.uv[2], us[i + 1]),
+                    mix(whole.uv[1], whole.uv[3], vs[j + 1]),
+                ],
+                world_origin: origin.to_array(),
+                world_u: (plane_u * (x1 - x0)).to_array(),
+                world_v: (plane_v * (y1 - y0)).to_array(),
+                ..*whole
+            };
+            each(
+                piece,
+                [x0 <= 1e-6, y0 <= 1e-6, x1 >= 1.0 - 1e-6, y1 >= 1.0 - 1e-6],
+            );
+        }
+    }
 }
 
 /// Pulls the edges of a **part** of a smoothly filtered image — a tile of a tileset, a frame of a
@@ -2117,6 +2269,82 @@ mod tests {
         assert_eq!(plain.corners, flipped.corners);
     }
 
+    /// A pattern starts at the quad's corner, moves with its offset, is counted in repeats, and a
+    /// mirrored one runs backwards over the same part of the image.
+    #[test]
+    fn a_tiled_sprite_counts_its_repeats() {
+        let s = Sprite::screen(SpriteImageId(0), Vec2::new(100.0, 40.0), Vec2::ZERO)
+            .with_uv_rect([0.0, 0.0, 0.5, 1.0])
+            .tiled(Vec2::new(20.0, 16.0), Vec2::ZERO);
+        let of = |s: &Sprite| place(s, Mat4::IDENTITY, Mat4::IDENTITY, SCREEN).unwrap().0;
+        assert_eq!(of(&s).repeat, [0.0, 0.0, 5.0, 2.5]);
+        assert_eq!(of(&s).uv, s.uv_rect);
+        // Five right is a quarter of a repeat: the corner shows what was that far left of it.
+        let moved = s
+            .clone()
+            .tiled(Vec2::new(20.0, 16.0), Vec2::new(5.0 + 20.0 * 1000.0, 0.0));
+        assert!((of(&moved).repeat[0] - 0.75).abs() < 1e-3);
+        assert!((of(&moved).repeat[2] - 5.75).abs() < 1e-3);
+        let flipped = of(&s.clone().with_flip(true, false));
+        assert_eq!(flipped.repeat, [5.0, 0.0, 0.0, 2.5]);
+        assert_eq!(flipped.uv, s.uv_rect);
+        let none = s.tiled(Vec2::ZERO, Vec2::ZERO);
+        assert!(place(&none, Mat4::IDENTITY, Mat4::IDENTITY, SCREEN).is_none());
+        let plain = Sprite::screen(SpriteImageId(0), Vec2::ONE, Vec2::ZERO);
+        assert_eq!(of(&plain).repeat, [0.0; 4]);
+    }
+
+    fn cut(s: &Sprite, image: [u32; 2]) -> Vec<(SpriteInstance, [bool; 4])> {
+        let SpriteFill::Slice { border, scale } = s.fill else {
+            panic!("not sliced")
+        };
+        let (whole, _) = place(s, Mat4::IDENTITY, Mat4::IDENTITY, SCREEN).unwrap();
+        let mut out = Vec::new();
+        slices(s, &whole, border, scale, image, |p, o| out.push((p, o)));
+        out
+    }
+
+    /// A frame's corners are the image's corners at the scale asked for; a box too small for them has
+    /// them smaller; a mirrored one has its sides changed over; an edge of no width is no piece.
+    #[test]
+    fn a_sliced_sprites_corners_keep_their_size() {
+        let s = Sprite::screen(
+            SpriteImageId(0),
+            Vec2::new(200.0, 100.0),
+            Vec2::new(10.0, 20.0),
+        )
+        .sliced([4.0, 6.0, 8.0, 2.0], 3.0);
+        let close = |a: Vec2, b: Vec2| (a - b).length() < 1e-2;
+        let nine = cut(&s, [32, 32]);
+        assert_eq!(nine.len(), 9);
+        let (first, outer) = &nine[0];
+        assert_eq!(*outer, [true, true, false, false]);
+        assert!(close(ndc_to_px(first.corners[0]), Vec2::new(10.0, 20.0)));
+        assert!(close(ndc_to_px(first.corners[3]), Vec2::new(22.0, 38.0)));
+        assert_eq!(first.uv, [0.0, 0.0, 4.0 / 32.0, 6.0 / 32.0]);
+        let (last, _) = &nine[8];
+        assert!(close(ndc_to_px(last.corners[0]), Vec2::new(186.0, 114.0)));
+        assert!(close(ndc_to_px(last.corners[3]), Vec2::new(210.0, 120.0)));
+
+        // Half as tall as its frame needs: every side is halved, not only the tall ones.
+        let mut small = s.clone();
+        small.size.y = 12.0;
+        let nine = cut(&small, [32, 32]);
+        assert!(close(
+            ndc_to_px(nine[0].0.corners[3]),
+            Vec2::new(16.0, 29.0)
+        ));
+
+        // Mirrored, the 8-pixel side is on the left, and is drawn from the image's right edge in.
+        let mirrored = cut(&s.clone().with_flip(true, false), [32, 32]);
+        let first = &mirrored[0].0;
+        assert!(close(ndc_to_px(first.corners[3]), Vec2::new(34.0, 38.0)));
+        assert_eq!((first.uv[0], first.uv[2]), (1.0, 0.75));
+
+        let sides = s.sliced([4.0, 0.0, 4.0, 0.0], 1.0);
+        assert_eq!(cut(&sides, [32, 32]).len(), 3);
+    }
+
     #[test]
     fn degenerate_sprites_draw_nothing() {
         let base = Sprite::world(SpriteImageId(0), Vec2::ONE);
@@ -2230,8 +2458,8 @@ mod tests {
     }
 
     #[test]
-    fn the_instance_is_the_eleven_vec4s_the_shader_reads() {
-        assert_eq!(std::mem::size_of::<SpriteInstance>(), 176);
+    fn the_instance_is_the_thirteen_vec4s_the_shader_reads() {
+        assert_eq!(std::mem::size_of::<SpriteInstance>(), 208);
         assert_eq!(std::mem::offset_of!(SpriteInstance, uv), 64);
         assert_eq!(std::mem::offset_of!(SpriteInstance, color), 80);
         assert_eq!(std::mem::offset_of!(SpriteInstance, world_origin), 96);
@@ -2239,6 +2467,8 @@ mod tests {
         assert_eq!(std::mem::offset_of!(SpriteInstance, world_v), 128);
         assert_eq!(std::mem::offset_of!(SpriteInstance, clip_rect), 144);
         assert_eq!(std::mem::offset_of!(SpriteInstance, clip_radii), 160);
+        assert_eq!(std::mem::offset_of!(SpriteInstance, flash), 176);
+        assert_eq!(std::mem::offset_of!(SpriteInstance, repeat), 192);
         // The vertex layout says the same, attribute by attribute.
         for (i, attr) in SpriteInstance::ATTRS.iter().enumerate() {
             assert_eq!(

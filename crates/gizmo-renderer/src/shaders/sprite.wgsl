@@ -108,6 +108,11 @@ struct SpriteInstance {
     // A screen sprite's clip, window pixels (x0, y0, x1, y1), and its corner radii: the UI node that clips it.
     @location(9) clip_rect: vec4<f32>,
     @location(10) clip_radii: vec4<f32>,
+    // `Sprite::flash`: a colour laid over the image, `w` how much of it.
+    @location(11) flash: vec4<f32>,
+    // `SpriteFill::Tile`: the top-left and the bottom-right corner in the pattern, counted in repeats
+    // of the image's part `uv`. All zero when the image is not repeated.
+    @location(12) repeat: vec4<f32>,
 };
 
 struct VertexOutput {
@@ -122,6 +127,10 @@ struct VertexOutput {
     @location(6) bitangent: vec3<f32>,
     @location(7) @interpolate(flat) clip_rect: vec4<f32>,
     @location(8) @interpolate(flat) clip_radii: vec4<f32>,
+    @location(9) @interpolate(flat) flash: vec4<f32>,
+    // The part of the image that repeats, and whether it does: 0 not, 1 with hard texels, 2 smoothly.
+    @location(10) @interpolate(flat) part: vec4<f32>,
+    @location(11) @interpolate(flat) tiling: f32,
 };
 
 @vertex
@@ -135,14 +144,20 @@ fn vs_main(@builtin(vertex_index) vi: u32, inst: SpriteInstance) -> VertexOutput
 
     var out: VertexOutput;
     out.clip = corners[k];
-    out.uv = mix(inst.uv.xy, inst.uv.zw, c);
+    // Of a repeated image, `uv` counts repeats.
+    let tiled = inst.repeat.x != inst.repeat.z;
+    let span = select(inst.uv, inst.repeat, tiled);
+    out.uv = mix(span.xy, span.zw, c);
+    out.part = inst.uv;
+    out.tiling = select(0.0, 1.0 + inst.world_u.w, tiled);
+    out.flash = inst.flash;
     out.color = inst.color;
     out.world = inst.world_origin.xyz + inst.world_u.xyz * c.x + inst.world_v.xyz * c.y;
     out.normal = cross(inst.world_u.xyz, inst.world_v.xyz);
     out.lit = inst.world_origin.w;
     // `world_u` runs right along the image and `world_v` down it; a flipped sprite has its uv
     // reversed, and its normal map's right or up with it.
-    let flip = vec2<f32>(select(1.0, -1.0, inst.uv.z < inst.uv.x), select(1.0, -1.0, inst.uv.w < inst.uv.y));
+    let flip = vec2<f32>(select(1.0, -1.0, span.z < span.x), select(1.0, -1.0, span.w < span.y));
     out.clip_rect = inst.clip_rect;
     out.clip_radii = inst.clip_radii;
     out.tangent = inst.world_u.xyz * flip.x;
@@ -150,17 +165,63 @@ fn vs_main(@builtin(vertex_index) vi: u32, inst: SpriteInstance) -> VertexOutput
     return out;
 }
 
+// A repeated image at `t` repeats into its pattern; `dx` and `dy` are how `t` changes to the next pixel.
+//
+// Each repeat is sampled from its own texels: no closer to the part's edge than the centre of the
+// outermost texel of the level sampled, so the sheet's next cell does not show in the seams. Under a
+// smooth filter the half texel left at each edge fades into the opposite edge's, as a repeating
+// sampler blends them — which could not be asked for a part of an image.
+fn repeated(tex: texture_2d<f32>, t: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, part: vec4<f32>, tiling: f32) -> vec4<f32> {
+    let span = part.zw - part.xy;
+    let gx = dx * span;
+    let gy = dy * span;
+    let texels = vec2<f32>(textureDimensions(tex));
+    let blended = tiling > 1.5;
+    var wide = 1.0;
+    if (blended) {
+        wide = exp2(ceil(log2(max(max(length(gx * texels), length(gy * texels)), 1.0))));
+    }
+    let rim = min(0.5 * wide / texels, abs(span) * 0.25);
+    let p = fract(t) * span;
+    let q = clamp(p, rim, span - rim);
+    let near = textureSampleGrad(tex, image_sampler, part.xy + q, gx, gy);
+    let w = clamp(max(rim - p, p - (span - rim)) / (2.0 * rim), vec2<f32>(0.0), vec2<f32>(0.5));
+    if (!blended || max(w.x, w.y) <= 0.0) {
+        return near;
+    }
+    let o = select(rim, span - rim, p < span * 0.5);
+    let across = textureSampleGrad(tex, image_sampler, part.xy + vec2<f32>(o.x, q.y), gx, gy);
+    let below = textureSampleGrad(tex, image_sampler, part.xy + vec2<f32>(q.x, o.y), gx, gy);
+    let corner = textureSampleGrad(tex, image_sampler, part.xy + o, gx, gy);
+    return mix(mix(near, across, w.x), mix(below, corner, w.x), w.y);
+}
+
+// The image's texel here. The implicit-derivative sample and the derivatives come before the branch:
+// both must be in uniform control flow (WGSL's rule, which a browser enforces).
+fn texel(tex: texture_2d<f32>, in: VertexOutput) -> vec4<f32> {
+    let plain = textureSample(tex, image_sampler, in.uv);
+    let dx = dpdx(in.uv);
+    let dy = dpdy(in.uv);
+    if (in.tiling < 0.5) {
+        return plain;
+    }
+    return repeated(tex, in.uv, dx, dy, in.part, in.tiling);
+}
+
+fn flashed(c: vec3<f32>, flash: vec4<f32>) -> vec3<f32> {
+    return mix(c, flash.rgb, clamp(flash.w, 0.0, 1.0));
+}
+
 const PI: f32 = 3.14159265;
 
 // The world pipeline's entry: an unlit sprite as `fs_main` draws it, a lit one lit — see the top.
 @fragment
 fn fs_lit(in: VertexOutput) -> @location(0) vec4<f32> {
-    let base = textureSample(image, image_sampler, in.uv) * in.color;
-    // Sampled before any branch on the pixel: implicit-derivative sampling must be in uniform control
-    // flow (WGSL's rule, which a browser enforces).
-    let mapped = textureSample(normal_map, image_sampler, in.uv).xyz * 2.0 - 1.0;
+    let base = texel(image, in) * in.color;
+    // Sampled before any branch on the pixel, see `texel`.
+    let mapped = texel(normal_map, in).xyz * 2.0 - 1.0;
     if (in.lit < 0.5) {
-        return base;
+        return vec4<f32>(flashed(base.rgb, in.flash), base.a);
     }
     // The face toward the camera: a sprite is seen from either side. Then the normal map, in the
     // frame of the picture's right, up and that face.
@@ -202,13 +263,13 @@ fn fs_lit(in: VertexOutput) -> @location(0) vec4<f32> {
         }
         light += ld.color.rgb * ld.position.w * atten * max(dot(n, l), 0.0) / PI;
     }
-    return vec4<f32>(base.rgb * light, base.a);
+    return vec4<f32>(flashed(base.rgb * light, in.flash), base.a);
 }
 
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
-    let c = textureSample(image, image_sampler, in.uv) * in.color;
-    return vec4<f32>(c.rgb, c.a * clipped(in));
+    let c = texel(image, in) * in.color;
+    return vec4<f32>(flashed(c.rgb, in.flash), c.a * clipped(in));
 }
 
 // How much of this pixel the clip lets through (`SpriteRenderer::set_clip`): 0 outside its rectangle, and
@@ -243,6 +304,6 @@ fn linear_to_srgb(c: vec3<f32>) -> vec3<f32> {
 
 @fragment
 fn fs_main_encoded(in: VertexOutput) -> @location(0) vec4<f32> {
-    let c = textureSample(image, image_sampler, in.uv) * in.color;
-    return vec4<f32>(linear_to_srgb(c.rgb), c.a * clipped(in));
+    let c = texel(image, in) * in.color;
+    return vec4<f32>(linear_to_srgb(flashed(c.rgb, in.flash)), c.a * clipped(in));
 }
