@@ -1418,6 +1418,12 @@ impl AudioManager {
         ids.len()
     }
 
+    /// Whether [`set_all_paused`](Self::set_all_paused) holds every sound now.
+    #[must_use]
+    pub fn is_all_paused(&self) -> bool {
+        self.all_paused
+    }
+
     /// The loaded sound a live sink is playing, if the manager still knows it.
     pub fn sink_sound(&self, id: u64) -> Option<&str> {
         self.sink_sounds.get(&id).map(String::as_str)

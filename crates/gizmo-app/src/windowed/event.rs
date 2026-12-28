@@ -55,6 +55,11 @@ impl<State: 'static> App<State> {
                     winit::keyboard::NamedKey::Escape => {
                         codes_to_press.push(winit::keyboard::KeyCode::Escape as u32)
                     }
+                    // Android's back button and gesture: no physical key, and what Escape is on a desk.
+                    #[cfg(target_os = "android")]
+                    winit::keyboard::NamedKey::BrowserBack => {
+                        codes_to_press.push(winit::keyboard::KeyCode::Escape as u32)
+                    }
                     _ => {}
                 }
             }

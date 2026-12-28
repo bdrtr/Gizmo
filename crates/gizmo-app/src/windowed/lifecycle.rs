@@ -460,10 +460,21 @@ fn system_clipboard() -> gizmo_core::window::Clipboard {
     )
 }
 
+/// The sounds were paused because the app left the screen, not by the game.
+#[cfg(feature = "audio")]
+struct HushedOffScreen;
+
 impl<State: 'static> ApplicationHandler for App<State> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         self.world
             .insert_resource(gizmo_core::window::WindowVisibility::new(false));
+        // Only what `suspended` paused: a game that had paused its own sounds finds them so.
+        #[cfg(feature = "audio")]
+        if self.world.remove_resource::<HushedOffScreen>().is_some() {
+            if let Some(mut audio) = self.world.get_resource_mut::<gizmo_audio::AudioManager>() {
+                audio.set_all_paused(false);
+            }
+        }
         #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
         if self
             .world
@@ -553,6 +564,20 @@ impl<State: 'static> ApplicationHandler for App<State> {
         // (Android: in the background — the game can no longer be seen)
         self.world
             .insert_resource(gizmo_core::window::WindowVisibility::new(true));
+        // The device goes on asking for samples with no frames drawn: the music would play on
+        // over whatever the player went to.
+        #[cfg(feature = "audio")]
+        if self
+            .world
+            .get_resource_mut::<gizmo_audio::AudioManager>()
+            .is_some_and(|mut audio| {
+                let ours = !audio.is_all_paused();
+                audio.set_all_paused(true);
+                ours
+            })
+        {
+            self.world.insert_resource(HushedOffScreen);
+        }
         // Gone while the renderer is being built: its surface goes now, which the build never touches.
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(pending) = self.pending_init.as_mut() {
