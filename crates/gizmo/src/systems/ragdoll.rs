@@ -33,11 +33,12 @@
 //! The capsules of one figure, and of any two, do not collide with each other: a heap of bodies lies
 //! flatter than it would, and costs a tenth as much.
 
+use super::held::Mover;
 use crate::core::component::Parent;
 use crate::core::{Entity, World};
 use crate::math::{Mat3, Mat4, Quat, Vec3};
 use crate::renderer::components::{Skeleton, SkeletonHierarchy};
-use gizmo_physics_core::components::{CharacterController, CollisionLayer, GlobalTransform};
+use gizmo_physics_core::components::{CollisionLayer, GlobalTransform};
 use gizmo_physics_core::{BodyHandle, Collider, Transform};
 use gizmo_physics_dynamics::ragdoll::RagdollBoneType as Bone;
 use gizmo_physics_rigid::components::{RigidBody, Velocity};
@@ -157,13 +158,6 @@ pub struct FallenModel {
     /// What moved the entity until it fell.
     was: Mover,
 }
-
-type Mover = (
-    Option<CharacterController>,
-    Option<RigidBody>,
-    Option<Collider>,
-    Option<Velocity>,
-);
 
 gizmo_core::impl_component!(FallenModel);
 
@@ -579,7 +573,7 @@ fn embody(world: &mut World, parts: &[Part], layer: u32, velocity: Vec3) -> Vec<
 ///
 /// What moved it until now — its `CharacterController`, `RigidBody`, `Collider` and `Velocity` — is
 /// taken off, or the character's own capsule would stand among its limbs; [`stand_up`] gives it back.
-/// Its clips go on playing unseen. The entity itself follows its hips about, so what is near it still
+/// One another [holds](super::held::hold) is let go of. Its clips go on playing unseen. The entity itself follows its hips about, so what is near it still
 /// is, and it is culled where it lies.
 ///
 /// # Errors
@@ -597,17 +591,9 @@ pub fn fall(world: &mut World, model: Entity, fit: &RagdollFit) -> Result<(), Ra
         let parts = figure(&skeleton.hierarchy, &skeleton.local_poses, matrix, fit)?;
         (parts, skeleton.local_poses.clone())
     };
-    let was: Mover = (
-        world.get::<CharacterController>(model).map(|c| c.clone()),
-        world.get::<RigidBody>(model).map(|c| c.clone()),
-        world.get::<Collider>(model).map(|c| c.clone()),
-        world.get::<Velocity>(model).map(|c| c.clone()),
-    );
-    world.remove_component::<CharacterController>(model);
-    world.remove_component::<RigidBody>(model);
-    world.remove_component::<Collider>(model);
-    world.remove_component::<Velocity>(model);
-    let velocity = fit.velocity + was.3.as_ref().map_or(Vec3::ZERO, |v| v.linear);
+    super::held::let_go(world, model);
+    let was = Mover::take(world, model);
+    let velocity = fit.velocity + was.speed();
     let bodies = embody(world, &parts, fit.layer, velocity);
     let hips = parts[0].place.position - matrix.w_axis.truncate();
     let parts = parts
@@ -649,19 +635,7 @@ pub fn stand_up(world: &mut World, model: Entity) {
     };
     world.remove_component::<FallenModel>(model);
     forget(world, &fallen);
-    let (character, body, collider, velocity) = fallen.was;
-    if let Some(c) = character {
-        world.add_component(model, c);
-    }
-    if let Some(c) = body {
-        world.add_component(model, c);
-    }
-    if let Some(c) = collider {
-        world.add_component(model, c);
-    }
-    if velocity.is_some() {
-        world.add_component(model, Velocity::default());
-    }
+    fallen.was.give_back(world, model, Vec3::ZERO);
 }
 
 /// Despawns the bodies and their joints.
@@ -757,7 +731,8 @@ fn follow_hips(world: &mut World, model: Entity, fallen: &FallenModel) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gizmo_animation::skeletal::SkeletonJoint;
+    use crate::renderer::SkeletonJoint;
+    use gizmo_physics_core::components::CharacterController;
 
     /// A person 1.8 m tall as Mixamo names them, arms out, facing +Z, in centimetres under an armature
     /// a hundredth the size.
