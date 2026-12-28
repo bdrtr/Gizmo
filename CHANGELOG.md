@@ -830,6 +830,8 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A screen sprite on no UI node is painted on its `ZIndex`**, as a screen `Text` already was. It was always
+  painted on layer 0, so a window drawn with sprites went under the HUD's labels, whatever its index said.
 - **TAA costs a tenth to a fifth less, for the same picture.** What only temporal upscaling asks of the resolve is
   compiled in only where TAA upscales, and over open sky the nine positions around a pixel are no longer
   read: 0.47 to 0.38 ms under Karayel's evening sky, 0.45 to 0.40 on its bridge (1080p, RTX 4060).

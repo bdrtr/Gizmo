@@ -1516,6 +1516,9 @@ pub struct UiCursor(pub gizmo_core::window::CursorShape);
 /// clicks reach the buttons beneath. Now layers paint low to high (backgrounds, then labels, per
 /// layer) and only the highest layer under the cursor is hovered. Within one layer the old rule
 /// holds — overlapping nodes on the same layer are the author's to separate.
+///
+/// A screen `Sprite` or `Text` on no node is painted on its own `ZIndex` as well (within a layer: boxes,
+/// then sprites, then text).
 #[derive(
     Clone,
     Copy,

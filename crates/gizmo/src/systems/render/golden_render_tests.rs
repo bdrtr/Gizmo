@@ -3506,6 +3506,66 @@ fn a_styled_box_is_cut_to_the_node_that_clips_it() {
     });
 }
 
+/// **A screen sprite on no UI node is drawn on its own `ZIndex`**, as a screen `Text` is. A red box covers
+/// layer 1; a green sprite with no `ZIndex` stays under it, one on layer 2 is drawn over it. The `ZIndex` of
+/// a free sprite was read by nobody, so a window made of sprites sat under the labels it was opened over.
+#[test]
+#[ignore = "requires a GPU adapter"]
+#[cfg(feature = "ui")]
+fn a_free_screen_sprite_is_drawn_on_its_z_index() {
+    use crate::renderer::components::Sprite;
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    pollster::block_on(async {
+        let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+        renderer.taa = None;
+        let green = renderer
+            .load_sprite_rgba(
+                &[0, 255, 0, 255],
+                1,
+                1,
+                crate::renderer::sprite::SpriteFilter::Nearest,
+            )
+            .expect("the image loads");
+        let mut world = World::new();
+        world.spawn_bundle(CameraBundle {
+            primary: true,
+            ..Default::default()
+        });
+        world.spawn_bundle((
+            crate::ui::Node {
+                size: gizmo_math::Vec2::splat(128.0),
+                visible: true,
+                ..Default::default()
+            },
+            crate::ui::BackgroundColor(Vec4::new(1.0, 0.0, 0.0, 1.0)),
+            crate::ui::ZIndex(1),
+        ));
+        let square = |x: f32| {
+            Sprite::screen(
+                green,
+                gizmo_math::Vec2::splat(32.0),
+                gizmo_math::Vec2::new(x, 48.0),
+            )
+        };
+        world.spawn_bundle((square(16.0),));
+        world.spawn_bundle((square(80.0), crate::ui::ZIndex(2)));
+        let f = render_world(&mut renderer, &mut world).await;
+        let px = |x: usize| {
+            let i = (64 * 128 + x) * 4;
+            [f[i], f[i + 1], f[i + 2]]
+        };
+        let (under, over) = (px(32), px(96));
+        assert!(under[0] > 200 && under[1] < 60, "under the box: {under:?}");
+        assert!(over[1] > 200 && over[0] < 60, "over the box: {over:?}");
+    });
+}
+
 /// **A rounded clipper cuts what is inside it to its rounded corners** — CSS's `overflow: hidden` on a box with a
 /// `border-radius`. A 96 px box rounded by 32, with a 2 px border, clips a red background and a green image that
 /// both fill it: near its corner the white page shows; at its middle and along its straight edges, inside the
