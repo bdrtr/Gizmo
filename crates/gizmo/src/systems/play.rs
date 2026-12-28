@@ -786,6 +786,7 @@ impl PlayLoop {
         crate::systems::prefab::prefab_request_system(world);
 
         let steps = self.physics_pass(world, dt);
+        #[cfg(feature = "ai")]
         crate::ai::system::ai_frame(world, dt);
         // Two calls, because the halves need different things. `gizmo_audio::host` opens the
         // device, resolves the sounds a scene names and starts its flat sources — no camera, no
@@ -1571,6 +1572,7 @@ mod tests {
     ///
     /// Negative control: with the `ai_frame` call removed from `step`, the velocity below stays
     /// exactly `(0, 0, 0)` — which is the state every agent the engine has ever had was in.
+    #[cfg(feature = "ai")]
     #[test]
     fn the_play_frame_steers_a_nav_agent() {
         use crate::math::Vec3;

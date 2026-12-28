@@ -25,16 +25,17 @@ readme.workspace = true
 # whose `FighterController` owns a `FighterInputBuffer` that is driven by `gizmo-core`'s input
 # system (`Input` + `ActionMap`) and so cannot be separated from it without moving input too.
 default = ["ecs"]
-ecs = ["dep:gizmo-core"]
+ecs = ["dep:gizmo-core", "gizmo-transform/ecs"]
 
 # Optional `bevy_reflect` integration (see `gizmo-core`'s `reflect` feature).
 # OFF by default so `bevy_reflect` is absent from the public API at 1.0.
-reflect = ["dep:bevy_reflect", "ecs", "gizmo-core/reflect"]
+reflect = ["dep:bevy_reflect", "ecs", "gizmo-core/reflect", "gizmo-transform/reflect"]
 
 [dependencies]
 serde = { version = "1.0.228", features = ["derive"] }
 gizmo-core = { path = "../gizmo-core", version = "0.14.0", optional = true }
 gizmo-math = { path = "../gizmo-math", version = "0.14.0" }
+gizmo-transform = { path = "../gizmo-transform", version = "0.14.0", default-features = false }
 arrayvec = "0.7.6"
 rustc-hash = "2"
 tracing = "0.1.44"

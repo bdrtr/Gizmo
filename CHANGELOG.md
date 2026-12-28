@@ -50,6 +50,13 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`ai`, `rts` and `terrain` are features of `gizmo-engine`**, on by default and in `headless`. **Breaking for
+  `default-features = false`**: `gizmo::ai`, `gizmo::rts`, `gizmo::terrain` and `pointer::{cursor_on_heights,
+  ray_on_heights}` were always there and now have to be asked for by name; `scene` and `scripting` bring `ai`,
+  `rts` brings `terrain`. `gizmo-ai` had brought the rigid-body solver into every build, one that only draws too.
+- **`gizmo-transform`**: `Transform`, `GlobalTransform` and `TransformData` in a crate of their own, over
+  `gizmo-math`, with the ECS optional. `gizmo-physics-core` re-exports them at every path they had.
+  `gizmo-animation` depends on it instead of on `gizmo-physics-core`, and so builds no collision detection.
 - **A night's sky**: `Sky::with_stars` — stars as many and as bright as the real sky's, twinkling low, and the
   Milky Way — and `Sky::with_moon`, the scene's sun drawn as a `Moon` with its phase and its seas. Behind the
   clouds, on both draw paths; the stars come out as the sun goes down. (A game's night had a small white sun.)

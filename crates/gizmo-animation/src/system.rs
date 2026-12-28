@@ -1,7 +1,7 @@
 use gizmo_core::component::{Children, EntityName};
 use gizmo_core::entity::Entity;
 use gizmo_core::World;
-use gizmo_physics_core::Transform;
+use gizmo_transform::Transform;
 use std::sync::Arc;
 
 use crate::clip::{AnimationClip, InterpolatedValue};

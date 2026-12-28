@@ -20,7 +20,7 @@
 
 use gizmo_core::world::World;
 use gizmo_math::{Quat, Vec3};
-use gizmo_physics_core::Transform;
+use gizmo_transform::Transform;
 
 /// The easing curves — defined in `gizmo-math` since 2026-11-03, so that `gizmo-ui`'s
 /// [`UiTween`](https://docs.rs/gizmo-ui) eases with the same ones without depending on this

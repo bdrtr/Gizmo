@@ -46,7 +46,7 @@ cargo test -p gizmo-physics-rigid <test_name>
 
 # Feature-gated tests that CI runs separately (not covered by --workspace defaults):
 cargo test -p gizmo-net --features client-server,rollback
-cargo test -p gizmo-core -p gizmo-physics-core -p gizmo-physics-rigid -p gizmo-scene --features reflect
+cargo test -p gizmo-core -p gizmo-transform -p gizmo-physics-core -p gizmo-physics-rigid -p gizmo-scene --features reflect
 cargo test -p gizmo-core --features tracing-layer   # the tracing_subscriber bridge, off by default
 cargo test -p gizmo-physics-rigid --features experimental-multibody
 cargo test -p gizmo-physics-soft --features gpu_physics   # steps it beside the CPU on the GPU
@@ -226,8 +226,9 @@ mean two versions of every shader free to drift, with the disk one silently winn
 Clean bottom-up layering, **no circular dependencies**:
 
 ```
-gizmo-math ─┬─ gizmo-core ─┬─ gizmo-physics-{core,rigid,dynamics,soft}
-            │              ├─ gizmo-audio, gizmo-animation
+gizmo-math ─┬─ gizmo-core ─┬─ gizmo-transform            (Transform, GlobalTransform; math, core optional)
+            │              ├─ gizmo-physics-{core,rigid,dynamics,soft}  (core over gizmo-transform)
+            │              ├─ gizmo-audio, gizmo-animation (animation over gizmo-transform, not physics)
             │              ├─ gizmo-{scene,net,ai}       (over physics-{core,rigid})
             │              ├─ gizmo-rts                  (strategy-game rules; math + core only)
             │              ├─ gizmo-terrain              (the ground: heights, levelled sites, paint; math + physics-core, no GPU)

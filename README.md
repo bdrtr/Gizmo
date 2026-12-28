@@ -82,6 +82,7 @@ Gizmo is a workspace of small crates layered bottom-up, so you can depend on the
 
 - **`gizmo-math`**: Vector/quaternion math (re-exports `glam`).
 - **`gizmo-core`**: The foundational ECS, scheduling, events, hierarchy and input.
+- **`gizmo-transform`**: Where a thing is — `Transform` and `GlobalTransform`, with or without the ECS.
 - **`gizmo-physics-core` / `-rigid` / `-dynamics` / `-soft`**: The physics stack — colliders and collision detection, the rigid-body world and solver, vehicle/character dynamics, and soft bodies/cloth/rope. Render-agnostic: `PhysicsWorld` is a plain structure-of-arrays container keyed by opaque `BodyHandle`s, and stepping it never touches the ECS.
 - **`gizmo-renderer`**: The WGPU-driven rendering pipeline.
 - **`gizmo-app`**: The plugin-driven app loop and phase executor.
