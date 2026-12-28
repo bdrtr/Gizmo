@@ -815,6 +815,9 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **TAA costs a tenth to a fifth less, for the same picture.** What only temporal upscaling asks of the resolve is
+  compiled in only where TAA upscales, and over open sky the nine positions around a pixel are no longer
+  read: 0.47 to 0.38 ms under Karayel's evening sky, 0.45 to 0.40 on its bridge (1080p, RTX 4060).
 - **The volumetric light has half the grain, and costs less.** Where a ray's samples stand was a random
   number, the same in every frame: a grain in dark air that TAA could not take out. Neighbouring rays now
   share a step out evenly between them, and with TAA on so do the frames, so that a march at a third of the

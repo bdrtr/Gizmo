@@ -29,6 +29,10 @@ struct TaaParams {
 // together (`gbuffer.wgsl`, `crate::motion`).
 @group(0) @binding(6) var t_velocity: texture_2d<f32>;
 
+// Whether the output is larger than the current frame (`TaaState::upscales`), settled when the pipeline is
+// built: at the same size, the usual case, what upscaling alone asks for is then not compiled in at all.
+override UPSCALING: bool = false;
+
 // Shared fullscreen-triangle vertex shader
 @vertex
 fn vs_main(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {
@@ -45,7 +49,6 @@ fn fs_resolve(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32
     // This output pixel's centre in the current frame's pixels, and the scene pixel it is in.
     let at_in    = uv * in_dims;
     let iuv      = vec2<i32>(floor(at_in));
-    let upscaling = any(dims != in_dims);
 
     // ── This frame, un-jittered: each pixel rebuilt from the 3×3 around it ────────
     // The jittered projection moved the picture by +jitter in NDC (half that in UV, y flipped), so the
@@ -88,18 +91,21 @@ fn fs_resolve(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32
             // picture as soft as the stretched one; in the output's, a pixel no sample lands near
             // this frame is left to its history (`confidence`, below).
             let d_in = vec2<f32>(iuv + vec2(dx, dy)) + 0.5 - jitter_px - at_in;
-            let d = d_in * (dims / in_dims);
+            var d = d_in;
+            if (UPSCALING) {
+                d = d_in * (dims / in_dims);
+            }
             let w = exp(-2.29 * dot(d, d));
             nearest_w = max(nearest_w, w);
             filtered += n.rgb * w;
             filtered_a += n.a * w;
             weights += w;
-            let mw = select(1.0, exp(-dot(d_in, d_in)), upscaling);
+            let mw = select(1.0, exp(-dot(d_in, d_in)), UPSCALING);
             m1 += n.rgb * mw;
             m2 += n.rgb * n.rgb * mw;
             moment_weights += mw;
             let q = iuv + vec2(dx, dy) - quad;
-            if (!upscaling || (all(q >= vec2<i32>(0)) && all(q <= vec2<i32>(1)))) {
+            if (!UPSCALING || (all(q >= vec2<i32>(0)) && all(q <= vec2<i32>(1)))) {
                 c_min = min(c_min, n);
                 c_max = max(c_max, n);
             }
@@ -129,16 +135,29 @@ fn fs_resolve(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32
     if (sky_was.z > 0.0) {
         history_uv = sky_was.xy / sky_was.z * vec2<f32>(0.5, -0.5) + 0.5;
     }
-    var nearest = 1e30;
-    for (var vy = -1; vy <= 1; vy++) {
-        for (var vx = -1; vx <= 1; vx++) {
-            let at = clamp(iuv + vec2(vx, vy), vec2<i32>(0), last);
-            let p = textureLoad(t_position_rel_camera, at, 0);
-            let d = dot(p.xyz, p.xyz);
-            if (abs(p.w) >= 0.5 && d < nearest) {
-                nearest = d;
-                history_uv = uv - textureLoad(t_velocity, at, 0).xy;
+    // Whether there is any surface in the 3×3 is asked first, in four gathers of the position's w about
+    // the pixel's corners: over open sky the nine positions are not read.
+    let texel = 1.0 / in_dims;
+    let corner = vec2<f32>(iuv) * texel;
+    if (surface_about(corner)
+        || surface_about(corner + vec2<f32>(texel.x, 0.0))
+        || surface_about(corner + vec2<f32>(0.0, texel.y))
+        || surface_about(corner + texel)) {
+        var nearest = 1e30;
+        var nearest_at = iuv;
+        for (var vy = -1; vy <= 1; vy++) {
+            for (var vx = -1; vx <= 1; vx++) {
+                let at = clamp(iuv + vec2(vx, vy), vec2<i32>(0), last);
+                let p = textureLoad(t_position_rel_camera, at, 0);
+                let d = dot(p.xyz, p.xyz);
+                if (abs(p.w) >= 0.5 && d < nearest) {
+                    nearest = d;
+                    nearest_at = at;
+                }
             }
+        }
+        if (nearest < 1e30) {
+            history_uv = uv - textureLoad(t_velocity, nearest_at, 0).xy;
         }
     }
 
@@ -177,7 +196,7 @@ fn fs_resolve(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32
     // weighed by its nearest sample's (Karis 2014's sample confidence). At the same size every pixel has
     // its own sample each frame, and the share is left as it was.
     let moved = length((history_uv - uv) * dims);
-    let confidence = select(1.0, nearest_w, upscaling);
+    let confidence = select(1.0, nearest_w, UPSCALING);
     let weight = select(
         mix(0.05, 0.2, clamp(moved * 0.5, 0.0, 1.0)) * confidence,
         1.0,
@@ -185,6 +204,11 @@ fn fs_resolve(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32
     );
     let resolved = expand(mix(history, current, weight));
     return vec4(resolved, mix(history_alpha, current_a, weight));
+}
+
+// Whether any of the four pixels that meet at `corner` holds a surface: the sky leaves the position's w at 0.
+fn surface_about(corner: vec2<f32>) -> bool {
+    return any(abs(textureGather(3, t_position_rel_camera, s_nearest, corner)) >= vec4<f32>(0.5));
 }
 
 // How many of the neighbourhood's spreads about its mean the history may lie from it.
