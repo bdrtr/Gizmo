@@ -1056,7 +1056,7 @@ fn screen_frame(world: &mut World) {
             }
             _ => {}
         }
-        let state = world.get::<Interaction>(*entity).map(|i| *i);
+        let state = world.get::<Interaction>(*entity).copied();
         let state = state.unwrap_or(Interaction::None);
         if let Some(mut c) = world.query_mut::<&mut BackgroundColor>().get_mut(*entity) {
             c.0 = colour(state);

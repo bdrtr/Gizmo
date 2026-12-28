@@ -630,7 +630,7 @@ pub fn push(world: &mut World, model: Entity, bone: Bone, impulse: Vec3) {
 /// Takes a [fallen](fall) model's bodies away: it is drawn by its clips again, where its hips lay, and
 /// moved by what moved it before. Fade into a clip that gets up. Does nothing to one that stands.
 pub fn stand_up(world: &mut World, model: Entity) {
-    let Some(fallen) = world.get::<FallenModel>(model).map(|f| f.clone()) else {
+    let Some(fallen) = world.get::<FallenModel>(model).cloned() else {
         return;
     };
     world.remove_component::<FallenModel>(model);

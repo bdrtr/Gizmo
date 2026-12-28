@@ -184,7 +184,7 @@ impl Relay {
     fn take(&mut self, datagram: &[u8], from: SocketAddr) {
         let now = Instant::now();
         let Some(own) = datagram.strip_prefix(MARK) else {
-            self.from_guest(datagram, from, now);
+            self.pass_to_host(datagram, from, now);
             return;
         };
         match own.split_first() {
@@ -194,7 +194,7 @@ impl Relay {
                     self.join(room, from, now);
                 }
             }
-            Some((&DATA, rest)) => self.from_host(rest, from, now),
+            Some((&DATA, rest)) => self.pass_to_guest(rest, from, now),
             Some((&LEAVE, rest)) if rest.len() == 13 => {
                 let room = Room::try_from(&rest[..5]).unwrap_or_default();
                 if self.rooms.get(&room).is_some_and(|s| s.key == rest[5..]) {
@@ -286,7 +286,7 @@ impl Relay {
         enough
     }
 
-    fn from_guest(&mut self, datagram: &[u8], from: SocketAddr, now: Instant) {
+    fn pass_to_host(&mut self, datagram: &[u8], from: SocketAddr, now: Instant) {
         let rate = self.limits.bytes_per_second;
         let session = self.known.get(&from).and_then(|r| self.rooms.get_mut(r));
         let Some(session) = session else { return };
@@ -301,7 +301,7 @@ impl Relay {
         }
     }
 
-    fn from_host(&mut self, rest: &[u8], from: SocketAddr, now: Instant) {
+    fn pass_to_guest(&mut self, rest: &[u8], from: SocketAddr, now: Instant) {
         let rate = self.limits.bytes_per_second;
         let session = self.known.get(&from).and_then(|r| self.rooms.get_mut(r));
         let Some(session) = session.filter(|s| s.host == from) else {
