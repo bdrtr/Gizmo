@@ -274,7 +274,7 @@ const ISLANDS: usize = 8;
 
 /// Failed routes gathered for the log, which is told at once of the first and then at most every
 /// [`TELL_EVERY`](Self::TELL_EVERY) seconds: a target that moves is a new failure each time it does.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct RouteFailures {
     /// Seconds until the log may be told again.
     quiet: f32,

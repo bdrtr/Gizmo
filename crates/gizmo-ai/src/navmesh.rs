@@ -174,6 +174,14 @@ pub struct NavMesh {
     polys: Vec<Poly>,
     /// Ways across that are not walked ([`NavMesh::add_link`]).
     links: Vec<NavLink>,
+    /// Which door each cell is in ([`NavMesh::add_door`]); empty with no doors.
+    door_of: Vec<u32>,
+    /// Whether each door is closed.
+    closed: Vec<bool>,
+    /// A door moved since [`NavMesh::take_change`].
+    changed: bool,
+    /// The routes agents asked for and did not get.
+    pub(crate) failures: crate::pathfinding::RouteFailures,
 }
 
 /// A way between two points of the mesh that is **not walked**: a lift, a ladder, a jump down, a
@@ -302,6 +310,10 @@ impl NavMesh {
             poly_of: Vec::new(),
             polys: Vec::new(),
             links: Vec::new(),
+            door_of: Vec::new(),
+            closed: Vec::new(),
+            changed: true,
+            failures: Default::default(),
         };
         mesh.collect_cells(&field);
         mesh.link_cells();
@@ -331,6 +343,10 @@ impl NavMesh {
             poly_of: Vec::new(),
             polys: Vec::new(),
             links: Vec::new(),
+            door_of: Vec::new(),
+            closed: Vec::new(),
+            changed: true,
+            failures: Default::default(),
         }
     }
 
@@ -377,11 +393,89 @@ impl NavMesh {
         self.locate(point, search).map(|(_, p)| p)
     }
 
+    /// The height of the floor under `point`, the one it stands on or a step from; `None` where the
+    /// mesh has none there — off its edge, or in the strip an agent's radius wide along a wall.
+    #[must_use]
+    pub fn floor_under(&self, point: Vec3) -> Option<f32> {
+        let cell = self.cell_in_column(self.column_of(point)?, point.y)?;
+        let y = self.cells[cell as usize].y;
+        ((y - point.y).abs() <= self.settings.agent_height).then_some(y)
+    }
+
     /// Whether `point` stands on the mesh: a cell under it within `max_climb` of its height.
     pub fn is_walkable(&self, point: Vec3) -> bool {
         self.column_of(point)
             .and_then(|col| self.cell_in_column(col, point.y))
             .is_some_and(|c| (self.cells[c as usize].y - point.y).abs() <= self.settings.max_climb)
+    }
+
+    /// Declares a doorway: the box from `min` to `max` the closed door fills. Returns its number, for
+    /// [`set_door_open`](Self::set_door_open); it starts open.
+    ///
+    /// The mesh is built with the doorway empty — a door is a moving body, which
+    /// [`from_physics`](Self::from_physics) leaves out — and a door it knows of can then shut and
+    /// open at no cost, where building the mesh again for it takes as long as the level is large.
+    /// Declaring one cuts the mesh anew along it: do it when the level loads. Where two doors
+    /// overlap, the ground is the first's.
+    pub fn add_door(&mut self, min: Vec3, max: Vec3) -> usize {
+        let id = self.closed.len();
+        self.closed.push(false);
+        if self.cells.is_empty() {
+            return id;
+        }
+        self.door_of.resize(self.cells.len(), NONE);
+        // Half a cell wider on each side: a door thinner than a cell still cuts through a row of them.
+        let half = self.settings.cell_size * 0.5 + 1e-4;
+        for i in 0..self.cells.len() {
+            let at = self.cell_centre(i as u32);
+            if at.x >= min.x - half
+                && at.x <= max.x + half
+                && at.z >= min.z - half
+                && at.z <= max.z + half
+                && at.y >= min.y - self.settings.max_climb
+                && at.y <= max.y
+                && self.door_of[i] == NONE
+            {
+                self.door_of[i] = id as u32;
+            }
+        }
+        self.polys.clear();
+        self.build_polys();
+        self.changed = true;
+        id
+    }
+
+    /// Opens or shuts the door `door` ([`add_door`](Self::add_door)): no path leads through a shut
+    /// one. Agents walking ([`ai_navigation_system`](crate::ai_navigation_system)) look for another
+    /// way in the same frame. A number no door has does nothing.
+    pub fn set_door_open(&mut self, door: usize, open: bool) {
+        if let Some(closed) = self.closed.get_mut(door) {
+            self.changed |= *closed == open;
+            *closed = !open;
+        }
+    }
+
+    /// Whether the door `door` is open; `true` for a number no door has.
+    #[must_use]
+    pub fn is_door_open(&self, door: usize) -> bool {
+        !self.closed.get(door).copied().unwrap_or(false)
+    }
+
+    /// Whether a door moved since this was last asked, or the mesh is new.
+    pub(crate) fn take_change(&mut self) -> bool {
+        std::mem::take(&mut self.changed)
+    }
+
+    /// Whether cell `c` is in a shut doorway.
+    fn is_shut(&self, c: u32) -> bool {
+        self.door_of
+            .get(c as usize)
+            .is_some_and(|&d| d != NONE && self.closed[d as usize])
+    }
+
+    /// Whether polygon `p` is in a shut doorway: a polygon lies wholly in one door or in none.
+    fn is_poly_shut(&self, p: u32) -> bool {
+        self.is_shut(self.polys[p as usize].cells[0])
     }
 
     /// Adds a way across that is not walked (see [`NavLink`]) and returns its number. Links are kept
@@ -666,7 +760,10 @@ impl NavMesh {
             if self.poly_of[start as usize] != NONE {
                 continue;
             }
-            let free = |poly_of: &[u32], c: u32| c != NONE && poly_of[c as usize] == NONE;
+            let door = |c: u32| self.door_of.get(c as usize).copied().unwrap_or(NONE);
+            let free = |poly_of: &[u32], c: u32| {
+                c != NONE && poly_of[c as usize] == NONE && door(c) == door(start)
+            };
             let mut row = vec![start];
             while row.len() < MAX_SIDE {
                 let next = self.cells[*row.last().unwrap() as usize].links[PX];
@@ -886,6 +983,10 @@ impl NavMesh {
                 return Some(route);
             }
             for (k, portal) in self.polys[p].portals.iter().enumerate() {
+                // Into a shut doorway only to stand in it; one who does already walks out of it.
+                if portal.to != goal && self.is_poly_shut(portal.to) {
+                    continue;
+                }
                 let q = portal.to as usize;
                 let mid = (portal.a + portal.b) * 0.5;
                 let step = if portal.to == goal {
@@ -1053,7 +1154,7 @@ impl NavMesh {
         let dir_z = if sz > 0 { PZ } else { NZ };
         let step = |c: u32, d: usize| {
             let l = self.cells[c as usize].links[d];
-            (l != NONE).then_some(l)
+            (l != NONE && !self.is_shut(l)).then_some(l)
         };
         let mut cell = start;
         for _ in 0..(self.width + self.depth) as usize * 2 + 4 {

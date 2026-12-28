@@ -15,6 +15,7 @@
 //! accelerating. Kinematic agents are the case that stays level.
 
 use crate::components::NavAgent;
+use crate::navmesh::NavMesh;
 use crate::pathfinding::NavGrid;
 use crate::steering;
 use gizmo_core::Entity;
@@ -67,10 +68,10 @@ pub fn ai_frame(world: &mut World, dt: f32) {
 /// with no `PhysicsWorld` at all gets the fallback grid rather than nothing, so a test (or a game
 /// that steers without simulating) still navigates.
 ///
-/// Does nothing when a grid already exists, so a game that builds its own — coarser cells, tighter
+/// Does nothing in a world with a [`NavMesh`], whose agents walk on that, or when a grid already exists, so a game that builds its own — coarser cells, tighter
 /// bounds, hand-placed obstacles — keeps it.
 pub fn ensure_nav_grid(world: &mut World) {
-    if world.get_resource::<NavGrid>().is_some() {
+    if world.get_resource::<NavGrid>().is_some() || world.get_resource::<NavMesh>().is_some() {
         return;
     }
     if world.query::<&NavAgent>().is_empty() {
@@ -150,8 +151,23 @@ const MAX_AVOIDED: usize = 10;
 /// next waypoint and writes the result into `Velocity::linear`. `dt` is the frame time in
 /// seconds.
 ///
-/// Requires a [`NavGrid`] resource; without one the system returns immediately and leaves every
-/// agent's velocity untouched. Agents missing a `Transform` or a `Velocity` are skipped.
+/// Requires a [`NavGrid`] or a [`NavMesh`] resource; without either the system returns immediately and
+/// leaves every agent's velocity untouched. Agents missing a `Transform` or a `Velocity` are skipped.
+///
+/// # On a `NavMesh`
+///
+/// **With a [`NavMesh`] in the world the agents walk on it, floor to floor**, and a grid is not looked
+/// at: the target's height counts, a route goes up the stairs, a shut door
+/// ([`NavMesh::set_door_open`]) sends every agent looking for another way, and agents on the floor
+/// above push nobody. The vertical velocity then follows the mesh's floor, so an agent without a
+/// `CharacterController` climbs too; its feet are the bottom of its `Collider`, or its origin without
+/// one. What belongs to a grid — water, road speeds, gates, flow fields — the mesh does not have, and
+/// its [links](crate::navmesh::NavLink) the game crosses itself.
+///
+/// # A `CharacterController`
+///
+/// decides its own velocity from what it is asked for, so an agent that has one is steered through its
+/// `target_velocity`, on either ground, while it has a target.
 ///
 /// Per agent, in order:
 ///
@@ -201,21 +217,25 @@ const MAX_AVOIDED: usize = 10;
 /// touches those two component types mutably.
 #[tracing::instrument(skip_all, name = "ai_navigation_system")]
 pub fn ai_navigation_system(world: &World, dt: f32) {
-    let mut grid = match world.get_resource_mut::<NavGrid>() {
-        Some(g) => g,
-        None => {
+    let mut mesh_guard = world.get_resource_mut::<NavMesh>();
+    let mut grid_guard = match mesh_guard {
+        Some(_) => None,
+        None => world.get_resource_mut::<NavGrid>(),
+    };
+    // A wall placed or removed since the last frame, or a door: every route may be wrong now.
+    let (grid_changed, mut failures) = match (&mut mesh_guard, &mut grid_guard) {
+        (Some(mesh), _) => (mesh.take_change(), std::mem::take(&mut mesh.failures)),
+        (_, Some(grid)) => (grid.take_change(), std::mem::take(&mut grid.failures)),
+        _ => {
             tracing::trace!("[AI] NavGrid resource yok, navigasyon atlanıyor");
             return;
         }
     };
-    // A wall placed or removed since the last frame: every route may be wrong now.
-    let grid_changed = grid.take_change();
-    let mut failures = std::mem::take(&mut grid.failures);
-    let grid_guard = grid;
-    let grid = &*grid_guard;
+    let mesh = mesh_guard.as_deref();
+    let grid = grid_guard.as_deref();
     // The agents are still steered in XZ (see `NavPlane`): on another plane they would walk off
     // their grid, so say so once rather than let them.
-    if grid.plane() != crate::pathfinding::NavPlane::Xz {
+    if let Some(grid) = grid.filter(|g| g.plane() != crate::pathfinding::NavPlane::Xz) {
         static WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         if !world.query::<&NavAgent>().is_empty()
             && !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed)
@@ -285,7 +305,7 @@ pub fn ai_navigation_system(world: &World, dt: f32) {
         .iter()
         .zip(agent_entities.iter())
         .map(|(p, &id)| {
-            let ground = p.map_or(1.0, |p| grid.speed_at_world(p));
+            let ground = p.zip(grid).map_or(1.0, |(p, grid)| grid.speed_at_world(p));
             let (affinity, bonus) = agents
                 .get_mut(id)
                 .map_or((1.0, 1.0), |a| (a.road_affinity, a.road_bonus));
@@ -301,7 +321,23 @@ pub fn ai_navigation_system(world: &World, dt: f32) {
         .iter()
         .map(|&id| agents.get_mut(id).is_some_and(|a| a.travel.is_afloat()))
         .collect();
-    let crowd = Crowd::new(positions, others, groups, terrain, moving, afloat, cell);
+    let storey = mesh.map_or(f32::INFINITY, |m| m.settings().agent_height);
+    let crowd = Crowd::new(
+        positions, others, groups, terrain, moving, afloat, cell, storey,
+    );
+    // How far each agent's origin is above its feet: only the mesh asks what floor it is on.
+    let colliders = world.query::<&gizmo_physics_core::Collider>();
+    let feet = |id: Entity, t: &Transform| {
+        let below = colliders.get(id).map(|c| {
+            let hull = c.compute_aabb(Vec3::ZERO, t.rotation);
+            hull.min.y
+        });
+        Vec3::new(0.0, below.filter(|b| b.is_finite()).unwrap_or(0.0), 0.0)
+    };
+    // SAFETY: as for `agents` below: a component type of its own, which no other view here has.
+    let mut characters = unsafe {
+        world.query_unchecked::<&mut gizmo_physics_core::components::CharacterController>()
+    };
     let mut nearby: Vec<usize> = Vec::new();
 
     // Pass 1, in agent order: stuck detection and the replan decision — everything that changes
@@ -332,11 +368,15 @@ pub fn ai_navigation_system(world: &World, dt: f32) {
             target_pos,
             dt,
             grid_changed,
+            mesh.is_some(),
             &mut tally,
         ) {
             requests.push(RouteRequest {
                 index,
-                from: t.position,
+                from: match mesh {
+                    Some(_) => t.position + feet(agent_id, t),
+                    None => t.position,
+                },
                 to,
                 group: agent.flow_goal,
                 who: agent.mover(),
@@ -349,8 +389,14 @@ pub fn ai_navigation_system(world: &World, dt: f32) {
     // order. A crowd that gets a new target on one frame — spawned together, or an RTS "all of
     // you, there" — used to pay every search on one thread: measured, 1000 agents on a 100 × 100
     // grid, 44 ms that frame against a 2.9 ms median; 4000 agents, 168 ms.
-    let mut flows = world.get_resource_mut::<crate::flow::FlowFields>();
-    let routes = find_routes(grid, flows.as_deref_mut(), &requests);
+    let routes = match (mesh, grid) {
+        (Some(mesh), _) => search_all(&requests, |r| mesh.find_path(r.from, r.to)),
+        (_, Some(grid)) => {
+            let mut flows = world.get_resource_mut::<crate::flow::FlowFields>();
+            find_routes(grid, flows.as_deref_mut(), &requests)
+        }
+        _ => return,
+    };
     let mut planned: Vec<Option<Option<Vec<Vec3>>>> = vec![None; agent_entities.len()];
     for (request, route) in requests.into_iter().zip(routes) {
         planned[request.index] = Some(route);
@@ -365,6 +411,7 @@ pub fn ai_navigation_system(world: &World, dt: f32) {
             continue;
         };
         let mut agent = agents.get_mut(agent_id).unwrap();
+        let (sent, fall) = (agent.target.is_some(), v.linear.y);
         steer(
             &mut agent,
             &mut v,
@@ -377,7 +424,30 @@ pub fn ai_navigation_system(world: &World, dt: f32) {
             dt,
             &mut tally,
         );
-        keep_to_its_ground(grid, agent.travel, &mut v, t.position, dt);
+        if let Some(grid) = grid {
+            keep_to_its_ground(grid, agent.travel, &mut v, t.position, dt);
+        }
+        if let Some(mut character) = characters.get_mut(agent_id) {
+            // The controller walks as it is asked and falls by itself.
+            if sent {
+                let walk = Vec3::new(v.linear.x, 0.0, v.linear.z);
+                character.target_velocity = match agent.target {
+                    Some(_) => walk,
+                    None => Vec3::ZERO,
+                };
+                v.linear.y = fall;
+            }
+        } else if let (Some(mesh), true) = (mesh, dt > 0.0) {
+            let below = feet(agent_id, t);
+            let next = t.position + below + Vec3::new(v.linear.x, 0.0, v.linear.z) * dt;
+            let step = mesh.settings().max_climb;
+            if let Some(floor) = mesh.floor_under(next) {
+                // Onto the floor at a step's height a tenth of a second at most: up a stair, not
+                // thrown onto it.
+                let most = (step * 10.0).max(1.0);
+                v.linear.y = ((floor - next.y) / dt).clamp(-most, most);
+            }
+        }
     }
 
     let NavTally {
@@ -420,8 +490,11 @@ pub fn ai_navigation_system(world: &World, dt: f32) {
             "[AI] Ajanlar hedeflerine yol bulamadı (son uyarıdan beri `failed` kez; örneği `entity`)"
         );
     }
-    let mut grid = grid_guard;
-    grid.failures = failures;
+    match (&mut mesh_guard, &mut grid_guard) {
+        (Some(mesh), _) => mesh.failures = failures,
+        (_, Some(grid)) => grid.failures = failures,
+        _ => {}
+    }
 }
 
 /// An agent's reach: how far it looks for neighbours, to separate from or to avoid (what it could
@@ -467,6 +540,8 @@ struct Crowd {
     /// Whether each agent is afloat ([`Travel::is_afloat`](crate::pathfinding::Travel::is_afloat)):
     /// it meets only agents that are as it is — boats boats, the rest the rest.
     afloat: Vec<bool>,
+    /// Agents further apart in height than this are on different floors and do not meet.
+    storey: f32,
     /// The widest agent's radius.
     widest: f32,
     buckets: std::collections::HashMap<(i32, i32), Vec<usize>>,
@@ -479,6 +554,7 @@ const YIELD_GAP: f32 = 0.25;
 
 impl Crowd {
     /// The crowd, bucketed in XZ cells `cell` wide.
+    #[allow(clippy::too_many_arguments)]
     fn new(
         positions: Vec<Option<Vec3>>,
         others: Vec<(Vec3, f32, bool)>,
@@ -487,6 +563,7 @@ impl Crowd {
         moving: Vec<bool>,
         afloat: Vec<bool>,
         cell: f32,
+        storey: f32,
     ) -> Self {
         let widest = others.iter().map(|o| o.1).fold(0.0, f32::max);
         let mut crowd = Crowd {
@@ -496,6 +573,7 @@ impl Crowd {
             terrain,
             moving,
             afloat,
+            storey,
             widest,
             buckets: std::collections::HashMap::new(),
             cell,
@@ -543,6 +621,9 @@ impl Crowd {
                 continue;
             };
             let reach = radius + self.others[k].1 + YIELD_GAP;
+            if (at.y - p.y).abs() > self.storey {
+                continue;
+            }
             let away = Vec3::new(at.x - p.x, 0.0, at.z - p.z);
             let d = away.length();
             if d > f32::EPSILON && d < reach {
@@ -614,7 +695,8 @@ impl Crowd {
                 if k == index || self.afloat[k] != self.afloat[index] {
                     continue;
                 }
-                if let Some(p) = self.positions[k] {
+                let level = |p: &Vec3| (p.y - t.position.y).abs() <= self.storey;
+                if let Some(p) = self.positions[k].filter(level) {
                     let dist_sq = (p - t.position).length_squared();
                     // Separated from everyone, or — with a group — from its own group alone.
                     let pushes = agent
@@ -644,7 +726,7 @@ impl Crowd {
 }
 
 /// Pass 1 for one agent with a target: stuck detection, and whether its route is planned again
-/// this frame — `Some(target)`, flattened onto the agent's height, when it is.
+/// this frame — `Some(target)`, flattened onto the agent's height unless there are `floors`, when it is.
 #[allow(clippy::too_many_arguments)]
 fn decide_replan(
     agent: &mut NavAgent,
@@ -653,6 +735,7 @@ fn decide_replan(
     mut target_pos: Vec3,
     dt: f32,
     grid_changed: bool,
+    floors: bool,
     tally: &mut NavTally,
 ) -> Option<Vec3> {
     // Stuck Algılama
@@ -681,8 +764,11 @@ fn decide_replan(
         agent.last_agent_pos = Some(t.position);
     }
 
-    // Ajanın sadece XZ düzleminde yürümesi için (pathfinding'in çökmesini engeller)
-    target_pos.y = t.position.y;
+    // On a grid agents walk in XZ alone (pathfinding would fail otherwise); on a mesh the target's
+    // height says which floor.
+    if !floors {
+        target_pos.y = t.position.y;
+    }
 
     agent.recalc.timer -= dt;
     // Forced: no route yet, the route is used up, a wall moved, or the target moved > 2 m.
@@ -808,7 +894,14 @@ fn find_routes(
             (None, _) => grid.find_smooth_path_as(r.from, r.to, r.who),
         }
     };
-    let requests = requests.as_slice();
+    search_all(&requests, route)
+}
+
+/// The answer to each request, in their order, searched for on all cores when there are many.
+fn search_all(
+    requests: &[RouteRequest],
+    route: impl Fn(&RouteRequest) -> Option<Vec<Vec3>> + Send + Sync,
+) -> Vec<Option<Vec<Vec3>>> {
     {
         // A handful of searches is cheaper on this thread than spread over the pool.
         #[cfg(not(target_arch = "wasm32"))]
