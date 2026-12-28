@@ -13,8 +13,8 @@
 //! ```
 //!
 //! **Where it lives:** on the desktop, `<data dir>/<game>/save.json` (`~/.local/share` on Linux,
-//! `%APPDATA%` on Windows, `~/Library/Application Support` on macOS); in the browser,
-//! `localStorage` under `gizmo:<game>`.
+//! `%APPDATA%` on Windows, `~/Library/Application Support` on macOS); on Android,
+//! `<the app's own storage>/<game>/save.json`; in the browser, `localStorage` under `gizmo:<game>`.
 //!
 //! **What it promises:**
 //! - **A write never leaves a half-written file.** It goes to `save.json.tmp`, then is renamed over
@@ -210,6 +210,18 @@ fn segment(game: &str) -> String {
     }
 }
 
+/// Where the platform keeps an application's files.
+#[cfg(not(target_arch = "wasm32"))]
+fn data_dir() -> Option<PathBuf> {
+    // An Android app may write to no folder but its own, which only its activity knows; there is no
+    // home for `dirs` to find.
+    #[cfg(all(target_os = "android", feature = "window"))]
+    if let Some(dir) = crate::android::app().and_then(|app| app.internal_data_path()) {
+        return Some(dir);
+    }
+    dirs::data_dir()
+}
+
 impl SaveData {
     /// The save for `game` in the platform's place for it, loaded if it exists — see the
     /// [module docs](self) for where, and for what happens to a file that cannot be read.
@@ -217,10 +229,8 @@ impl SaveData {
     pub fn open(game: &str) -> Self {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let dir = dirs::data_dir()
-                .unwrap_or_else(|| PathBuf::from("."))
-                .join(segment(game));
-            Self::at(dir.join("save.json"))
+            let dir = data_dir().unwrap_or_else(|| PathBuf::from("."));
+            Self::at(dir.join(segment(game)).join("save.json"))
         }
         #[cfg(target_arch = "wasm32")]
         {
