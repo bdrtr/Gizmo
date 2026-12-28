@@ -815,6 +815,14 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A rough sea no longer opens along `ocean_grid`'s rings.** Each ring leaves out the waves its cells are
+  too coarse to carry, and a point where two rings meet was moved by one ring's waves on one side and the
+  other's on the other: thin black slits on the backs of a storm's waves. Such a point now carries the
+  coarser ring's size on both sides.
+- **Water is cheaper to shade**, its picture the same but for a step or two in one pixel of a thousand: the
+  bubbles of its foam, the finer lace and the fine streaks are worked out only where they can show. With
+  the wave sums tidied, 1.27 to 1.17 ms in Karayel at 1080p (RTX 4060).
+
 - **Close surfaces flickered through each other far from the origin.** A vertex was projected from its
   world position by one matrix, whose terms cancel to centimetres of depth a kilometre out: a door's
   frame three millimetres before a wall showed it. Every pass that draws or tests the scene's depth
