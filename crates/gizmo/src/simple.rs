@@ -685,6 +685,7 @@ impl GpuFrames {
         height: u32,
         setup: impl FnOnce(&mut SceneBuilder, &mut SimpleSceneState),
     ) -> Self {
+        gizmo_core::heap::return_large_blocks();
         let mut world = World::new();
         world.insert_resource(gizmo_core::cvar::CVarRegistry::new());
         world.insert_resource(gizmo_core::window::WindowInfo {
