@@ -2072,6 +2072,8 @@ impl<'a> RenderContextExt for crate::renderer::RenderContext<'a> {
 }
 
 mod batching;
+#[cfg(test)]
+pub(crate) use batching::kept_batches;
 pub use batching::{clear_render_cache, draws_blended, DrawItem, RenderCache};
 use batching::{BakedRoute, CullStep};
 mod kept;

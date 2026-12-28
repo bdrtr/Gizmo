@@ -30,7 +30,7 @@
 use crate::core::component::Parent;
 use crate::core::{Entity, World};
 use crate::math::{Mat4, Quat, Vec3};
-use gizmo_physics_core::components::{CharacterController, GlobalTransform};
+use gizmo_physics_core::components::CharacterController;
 use gizmo_physics_core::{Collider, Transform};
 use gizmo_physics_rigid::components::{RigidBody, Velocity};
 
@@ -361,6 +361,7 @@ pub fn keep_held_in_time(world: &mut World) {
 mod tests {
     use super::*;
     use crate::core::hierarchy::HierarchyExt;
+    use gizmo_physics_core::components::GlobalTransform;
     use gizmo_physics_rigid::world::PhysicsWorld;
 
     fn character(world: &mut World, at: Vec3) -> Entity {

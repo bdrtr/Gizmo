@@ -83,10 +83,18 @@ pub(super) fn impostor_culls() -> Vec<std::sync::Arc<Cull>> {
 /// else empties a cache nothing uses. A batch nothing has drawn for a few collections leaves it on
 /// its own (`IDLE_COLLECTIONS`), so this is not needed to keep it from growing.
 pub fn clear_render_cache() {
-    RENDER_CACHE.with(|rc| {
-        let mut cache = rc.borrow_mut();
-        *cache = RenderCache::default();
+    // (Nothing to do on a thread that is ending, its cache gone already, or in a frame being unwound.)
+    let _ = RENDER_CACHE.try_with(|rc| {
+        if let Ok(mut cache) = rc.try_borrow_mut() {
+            *cache = RenderCache::default();
+        }
     });
+}
+
+/// How many batches the calling thread has kept: for the tests.
+#[cfg(test)]
+pub(crate) fn kept_batches() -> usize {
+    RENDER_CACHE.with(|rc| rc.borrow().batches.len())
 }
 
 /// One object of a collection, before it is dealt into its batch's run.
