@@ -141,9 +141,13 @@ pub fn record_sprites(
             };
             t.matrix
         } else {
+            // A screen sprite on no node keeps its own `ZIndex` too, as a screen `Text` does: a window
+            // drawn with sprites over the HUD's labels covers them.
+            state.set_overlay_layer(lookups.layer(entity));
             Mat4::IDENTITY
         };
         state.queue(sprite, model, view_proj, screen);
+        state.set_overlay_layer(0);
     }
     // A tilemap is a run of world sprites sharing one image: queued here, it is sorted and
     // batched with them, so a whole map is one draw call on both draw paths.
