@@ -4,6 +4,8 @@
 //! cargo test -p gizmo-engine --test haze -- --ignored
 //! ```
 
+#![cfg(all(feature = "window", feature = "render", feature = "physics"))]
+
 use gizmo::core::input::Input;
 use gizmo::prelude::*;
 use gizmo::renderer::components::LightRole;
