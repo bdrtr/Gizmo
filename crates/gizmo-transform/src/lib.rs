@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
 //! Transform components: an entity's authored local placement, and the world matrix
 //! composed from it.
 //!
@@ -6,6 +8,10 @@
 //! world matrix a hierarchy-propagation pass composes from those locals. [`TransformData`]
 //! is only the serialized form of `Transform` — the cached matrix is derived data and is
 //! rebuilt on load rather than persisted.
+//!
+//! A crate of its own so that what only needs to know where a thing is — a tween, a sound, a
+//! picture — does not build collision detection for it. `gizmo-physics-core` re-exports all three
+//! types at the paths they had when they were defined there.
 
 #[cfg(feature = "reflect")]
 use bevy_reflect::Reflect;
@@ -66,7 +72,7 @@ pub struct Transform {
     /// Non-uniform and negative values are stored as given.
     ///
     /// The physics crates do not feed `scale` into collision or solver math — a body's
-    /// extents come from its [`Collider`](crate::components::Collider) shape — so scaling a
+    /// extents come from its `Collider` shape — so scaling a
     /// transform does not resize the collider that moves with it.
     pub scale: Vec3,
     /// Cached local-to-parent matrix: `Mat4::from_scale_rotation_translation(scale,

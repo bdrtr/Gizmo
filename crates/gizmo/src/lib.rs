@@ -65,8 +65,8 @@
 // `headless` feature. Gate at the narrowest level that still compiles: a whole module
 // where every item needs the dependency, individual items where the split is inside.
 //
-// `Transform` lives in `gizmo-physics-core`, so anything touching transforms needs the
-// `physics` feature — that is why several purely-logical modules are gated on it.
+// `Transform` is `gizmo-transform`'s, reached here through `gizmo-physics-core`, which is always
+// built: what is gated on `physics` below needs the simulation, or the spawner that does.
 
 /// The path↔UUID bridge between an asset registry and the scene format. Defined in `gizmo-app`,
 /// the first layer that holds both halves; re-exported here so `gizmo::asset_identity` works.
@@ -101,6 +101,7 @@ pub mod systems;
 mod test_gpu;
 
 // === Motor Alt Sistemleri ===
+#[cfg(feature = "ai")]
 pub use gizmo_ai as ai;
 #[cfg(feature = "analysis")]
 pub use gizmo_analysis as analysis;
@@ -137,10 +138,12 @@ pub mod pointer;
 
 // A strategy game's selection, control groups, orders and placement; its docs are its own `//!`
 // (an outer `///` here would be read in this module's scope, where its links do not resolve).
+#[cfg(feature = "rts")]
 pub mod rts;
 
 // The ground a game owns — heights, footprints levelled for buildings, painted layers — and, with
 // `render`, the layered surface that draws it; its docs are its own `//!`.
+#[cfg(feature = "terrain")]
 pub mod terrain;
 
 // Sık kullanılan matematik tiplerini lib.rs'ten doğrudan aç:
@@ -221,8 +224,14 @@ fn register_facade_components(reg: &mut scene::registry::SceneRegistry) {
         };
     }
     // A strategy game's units keep being selectable, with their bars and ring colours.
+    #[cfg(feature = "rts")]
     reg_or_warn!(gizmo_rts::Selectable, "Selectable");
-    #[cfg(all(feature = "render", feature = "physics", feature = "ui"))]
+    #[cfg(all(
+        feature = "rts",
+        feature = "render",
+        feature = "physics",
+        feature = "ui"
+    ))]
     {
         reg_or_warn!(rts::HealthBar, "HealthBar");
         reg_or_warn!(rts::RingColour, "RingColour");

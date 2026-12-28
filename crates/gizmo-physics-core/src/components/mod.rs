@@ -24,7 +24,12 @@ pub mod hitbox;
 /// Contact surface response (friction, restitution) and the [`CombineMode`] rules that mix
 /// the two materials meeting in a contact.
 pub mod physics_material;
-pub mod transform;
+/// Placement: [`Transform`], [`GlobalTransform`] and the serialized
+/// [`TransformData`](transform::TransformData) — the `gizmo-transform` crate's, at the path they had
+/// when they were defined here.
+pub mod transform {
+    pub use gizmo_transform::{GlobalTransform, Transform, TransformData};
+}
 
 pub use character::CharacterController;
 pub use collider::{

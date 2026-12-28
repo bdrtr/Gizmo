@@ -1,0 +1,26 @@
+[package]
+name = "gizmo-transform"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+description = "Where a thing is: the Gizmo engine's Transform and GlobalTransform components. Usable without an ECS."
+keywords = ["transform", "gamedev", "game-engine", "ecs", "math"]
+categories = ["game-development"]
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+
+[features]
+# Default ON, as in `gizmo-physics-core`. OFF drops `gizmo-core`, and with it only the `Component`
+# impls: the types are plain data.
+default = ["ecs"]
+ecs = ["dep:gizmo-core"]
+# Optional `bevy_reflect` integration (see `gizmo-core`'s `reflect` feature). OFF by default.
+reflect = ["dep:bevy_reflect", "ecs", "gizmo-core/reflect"]
+
+[dependencies]
+serde = { version = "1.0.228", features = ["derive"] }
+gizmo-core = { path = "../gizmo-core", version = "0.15.0", optional = true }
+gizmo-math = { path = "../gizmo-math", version = "0.15.0" }
+bevy_reflect = { version = "0.19", features = ["glam"], optional = true }

@@ -2137,7 +2137,7 @@ mod shadow_indices_render_tests;
 #[cfg(test)]
 mod outline_render_tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "terrain"))]
 mod ground_render_tests;
 
 #[cfg(test)]

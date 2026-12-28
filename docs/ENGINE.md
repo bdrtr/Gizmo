@@ -2069,6 +2069,7 @@ The staging itself:
 
 - **Stage A (may go 1.x):** dependency-light crates whose surface we own —
   gizmo-math, -core, -physics-{core,rigid,dynamics,soft}, -scene, -net, -audio, -ai,
+  -transform (`Transform` and `GlobalTransform`, over math; core optional; added 2026-12-28),
   -animation, -rts (pure strategy-game rules over math and core; added 2026-11-29), -terrain (the
   ground a game owns, over math and physics-core; added 2026-12-06). "May go" is a candidacy, not a clearance. **gizmo-physics-rigid was BLOCKED on the
   `rustc-hash` leak; that block was CLEARED 2026-08-09** by the `EntityIndexMap` seal in the
@@ -2748,7 +2749,7 @@ test that the policy is reached.
 
 **Two notes from the particle fix.** The bridge sits in the facade rather than in `gizmo-renderer`
 because it needs both halves and they are in different crates — `GpuParticleSystem` is in the
-renderer and `Transform` is in `gizmo-physics-core`, which the renderer does not depend on. And it
+renderer and `Transform` was in `gizmo-physics-core`, which the renderer did not depend on. And it
 does its spawn jitter with a private four-line xorshift seeded from `Time::frame()` and the entity
 id, where the code it replaces called `rand::rng()`: the facade would otherwise gain a dependency
 that everyone building `gizmo-engine` pays for, and a deterministic engine emitting
@@ -3628,10 +3629,10 @@ the *slope* gate is the one that guards it.
   `gizmo-physics-core` costs nothing a consumer would notice (no solver, no rayon — arrayvec,
   core, math, rustc-hash, serde, tracing), `gizmo-core` is one of only three Stage A crates with
   no glam on its surface, and physics-core's `gizmo-core` dependency is *optional*, so `Transform`
-  works without an ECS today — a move would end that. If it is ever paid for, the two shapes are
-  (a) core takes glam, or (b) a separate spatial crate in the shape of `transform`; the
-  trigger is D1 (packaging the physics crates independently) actually happening, or a consumer who
-  wants the type without the physics vocabulary.
+  works without an ECS today — a move would end that. **Shape (b) was built 2026-12-28**: a crate of
+  its own, `gizmo-transform`, over `gizmo-math` with `gizmo-core` optional, re-exported by
+  `gizmo-physics-core` at the old paths. The consumer who wanted the type without the physics
+  vocabulary was `gizmo-animation`. Core still takes no glam.
 - **The prototype's four egui-0.34 limits** (left-aligned button labels, Lucide icons, a 2 px
   separator between sections, an offset focus ring). Not defects, toolkit limits — recorded in
   the `gizmo_editor::theme` module docs so they are not rediscovered as bugs. (Until 2026-11-21

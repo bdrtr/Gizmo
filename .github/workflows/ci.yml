@@ -140,7 +140,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev pkg-config libwayland-dev libxkbcommon-dev
       - uses: Swatinem/rust-cache@v2
       - name: Test Stage A crates with `reflect`
-        run: cargo test --locked -p gizmo-core -p gizmo-physics-core -p gizmo-physics-rigid -p gizmo-scene --features reflect
+        run: cargo test --locked -p gizmo-core -p gizmo-transform -p gizmo-physics-core -p gizmo-physics-rigid -p gizmo-scene --features reflect
       # `tracing-layer` is gizmo-core's other default-off seal (the `tracing_subscriber::Layer`
       # impl), and it needs BOTH halves run here, in this job, on purpose.
       #
@@ -184,6 +184,16 @@ jobs:
             RUSTFLAGS="-D warnings" cargo test --locked -p gizmo-engine --lib --tests \
               --no-default-features --features "$features" --no-run
           done
+
+      # A renderer without physics, asked of cargo itself: a feature that turns another on is not in
+      # the manifests' dependency lists, which is all `crate_staging.rs` reads.
+      - name: Drawing alone builds no rigid-body solver
+        run: |
+          tree=$(cargo tree --locked -p gizmo-engine --no-default-features --features render,animation \
+            -e normal --prefix none)
+          if echo "$tree" | grep -E "^gizmo-(physics-(rigid|dynamics|soft)|ai|rts) "; then
+            echo "render,animation builds the crates above"; exit 1
+          fi
 
   # ── Feature composition: every feature combination of the two entry crates must build ──
   # A workspace build only ever exercises the DEFAULT feature set, which is how the facade
@@ -370,7 +380,7 @@ jobs:
       - name: Build simulation core for wasm32
         run: |
           cargo build --locked --target wasm32-unknown-unknown \
-            -p gizmo-math -p gizmo-core -p gizmo-physics-core -p gizmo-physics-rigid \
+            -p gizmo-math -p gizmo-core -p gizmo-transform -p gizmo-physics-core -p gizmo-physics-rigid \
             -p gizmo-physics-soft -p gizmo-ai -p gizmo-animation -p gizmo-scene -p gizmo-rts -p gizmo-terrain \
             -p gizmo-scripting
       - name: Build browser graphics stack for wasm32 (renderer + app + facade)
@@ -389,7 +399,7 @@ jobs:
       - name: Clippy wasm32 (the arms the native lint job cannot see)
         run: |
           cargo clippy --locked --target wasm32-unknown-unknown \
-            -p gizmo-math -p gizmo-core -p gizmo-physics-core -p gizmo-physics-rigid \
+            -p gizmo-math -p gizmo-core -p gizmo-transform -p gizmo-physics-core -p gizmo-physics-rigid \
             -p gizmo-physics-soft -p gizmo-ai -p gizmo-animation -p gizmo-scene -p gizmo-rts -p gizmo-terrain \
             -p gizmo-renderer -p gizmo-scripting \
             -- -D warnings -A clippy::too_many_arguments -A clippy::type_complexity

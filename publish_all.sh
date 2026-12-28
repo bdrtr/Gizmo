@@ -42,6 +42,7 @@ DRY_RUN="${DRY_RUN:-0}"
 crates=(
     "crates/gizmo-math"             # [A] foundation; glam
     "crates/gizmo-core"             # [A] ECS
+    "crates/gizmo-transform"        # [A] Transform; MUST precede gizmo-physics-core and gizmo-animation
     "crates/gizmo-physics-core"     # [A]
     "crates/gizmo-physics-rigid"    # [A]
     "crates/gizmo-net"              # [A]

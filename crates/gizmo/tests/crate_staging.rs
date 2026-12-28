@@ -11,13 +11,15 @@
 //! that is the decision; and a crate that is in neither list fails, so the decision cannot be
 //! skipped by adding a crate.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// Crates whose surface we own, listed in ENGINE.md §4 as candidates for 1.x.
 const STAGE_A: &[&str] = &[
     "gizmo-math",
     "gizmo-core",
+    // `Transform` and `GlobalTransform`: gizmo-math, and gizmo-core for the `Component` impls.
+    "gizmo-transform",
     "gizmo-physics-core",
     "gizmo-physics-rigid",
     "gizmo-physics-dynamics",
@@ -64,12 +66,33 @@ fn workspace() -> PathBuf {
 }
 
 /// `crate name -> its in-workspace dependencies`, read from the manifests.
+fn graph() -> BTreeMap<String, Vec<String>> {
+    graph_of(|_| true)
+}
+
+/// Every crate of ours that building `root` cannot avoid: its dependencies that are not optional,
+/// and theirs.
+fn always_built_with(root: &str) -> BTreeSet<String> {
+    let graph = graph_of(|line| !line.contains("optional = true"));
+    let mut seen = BTreeSet::new();
+    let mut next = vec![root.to_string()];
+    while let Some(name) = next.pop() {
+        for dep in graph.get(&name).into_iter().flatten() {
+            if seen.insert(dep.clone()) {
+                next.push(dep.clone());
+            }
+        }
+    }
+    seen
+}
+
+/// The dependencies whose line in the manifest `keep` accepts.
 ///
 /// Deliberately naive parsing: a `[dependencies]`-section line whose key starts with `gizmo`. It
 /// is enough because every in-workspace dependency in this repo is written on one line with a
 /// `path = "../…"`, and being naive is what keeps this test from needing a TOML crate to check a
 /// property about crate dependencies.
-fn graph() -> BTreeMap<String, Vec<String>> {
+fn graph_of(keep: impl Fn(&str) -> bool) -> BTreeMap<String, Vec<String>> {
     let mut out = BTreeMap::new();
     let dir = workspace().join("crates");
     for entry in std::fs::read_dir(&dir)
@@ -101,7 +124,7 @@ fn graph() -> BTreeMap<String, Vec<String>> {
             }
             // Only real dependencies: dev-dependencies are not part of the published surface, and
             // a Stage A crate testing against a Stage B one breaks no promise.
-            if section == "[dependencies]" && t.starts_with("gizmo") {
+            if section == "[dependencies]" && t.starts_with("gizmo") && keep(t) {
                 let dep = t.split(['=', ' ', '.']).next().unwrap_or("").trim();
                 if !dep.is_empty() {
                     deps.push(dep.to_string());
@@ -203,5 +226,38 @@ fn the_two_root_crates_depend_on_nothing_of_ours() {
             deps.is_empty(),
             "{root} now depends on {deps:?} — it is supposed to be the floor"
         );
+    }
+}
+
+/// A game that moves a door with a tween does not build collision detection for it: `Transform` is a
+/// crate of its own, and the animation crate needs nothing else of the physics.
+#[test]
+fn animation_does_not_build_physics() {
+    let built = always_built_with("gizmo-animation");
+    assert!(built.contains("gizmo-transform"), "{built:?}");
+    let physics: Vec<_> = built
+        .iter()
+        .filter(|name| name.starts_with("gizmo-physics"))
+        .collect();
+    assert!(physics.is_empty(), "gizmo-animation builds {physics:?}");
+}
+
+/// What a game can leave out stays out: with every feature off the facade builds neither the
+/// rigid-body solver nor the navigation, strategy and terrain crates. (`gizmo-ai` was always built
+/// until 2026-12-28, and brought the solver with it.) CI asks cargo the same of `render` alone.
+#[test]
+fn the_facade_without_features_builds_no_optional_subsystem() {
+    let built = always_built_with("gizmo-engine");
+    assert!(built.contains("gizmo-physics-core"), "{built:?}");
+    for optional in [
+        "gizmo-physics-rigid",
+        "gizmo-physics-dynamics",
+        "gizmo-physics-soft",
+        "gizmo-ai",
+        "gizmo-rts",
+        "gizmo-terrain",
+        "gizmo-renderer",
+    ] {
+        assert!(!built.contains(optional), "{optional} is always built");
     }
 }

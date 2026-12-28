@@ -28,8 +28,17 @@ all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
 [features]
-default = ["window", "render", "audio", "physics", "physics-dynamics", "physics-soft", "scene", "editor", "ui", "animation", "network", "gamepad"]
-headless = ["physics", "network", "animation", "gizmo-app/headless"]
+default = ["window", "render", "audio", "physics", "physics-dynamics", "physics-soft", "scene", "editor", "ui", "animation", "network", "gamepad", "ai", "rts", "terrain"]
+headless = ["physics", "network", "animation", "ai", "rts", "terrain", "gizmo-app/headless"]
+# Navigation and behaviour trees (`gizmo::ai`), stepped by the play loop. `scene` and `scripting` turn
+# it on: a scene can hold a `NavAgent` and a script can send one somewhere, and an agent that loads
+# but never walks would say nothing about why.
+ai = ["dep:gizmo-ai"]
+# A strategy game's selection, orders and placement (`gizmo::rts`). `terrain` with it: the ground under
+# the cursor is the world's `HeightField` where it has one.
+rts = ["dep:gizmo-rts", "terrain"]
+# The ground a game owns (`gizmo::terrain`): heights, levelled sites, painted layers.
+terrain = ["dep:gizmo-terrain"]
 network = ["dep:gizmo-net", "gizmo-app/network"]
 # The authoritative-server half of the netcode (`gizmo::net::client_server`, on renet). `network`
 # alone brings only rollback, and until 2026-11-04 nothing in the facade could reach this half.
@@ -45,19 +54,18 @@ audio = ["dep:gizmo-audio", "gizmo-app/audio"]
 egui = ["dep:egui", "gizmo-app/egui", "render", "gizmo-analysis?/egui"]
 # The full in-engine editor, layered on top of `egui` and `scene`.
 editor = ["egui", "scene", "dep:gizmo-editor", "gizmo-app/editor"]
-scripting = ["dep:gizmo-scripting"]
+scripting = ["dep:gizmo-scripting", "ai"]
 # Physical game controllers. Nothing to gate here but the app layer's feature — the input types
 # live in `gizmo-core` and exist unconditionally, so a game can write its pad handling with this
 # off; it simply never sees a pad. Off on wasm regardless (browsers use a different API).
 gamepad = ["gizmo-app/gamepad"]
-scene = ["dep:gizmo-scene", "gizmo-app/scene"]
-# `gizmo-physics-core` is intentionally NOT gated here: it defines `Transform`,
-# `GlobalTransform`, `Collider` and the AABB/shape vocabulary that the renderer, the audio
-# listener and the scene format all need. Gating it made `--features render` and
+scene = ["dep:gizmo-scene", "gizmo-app/scene", "ai"]
+# `gizmo-physics-core` is intentionally NOT gated here: it defines `Collider` and the AABB/shape
+# vocabulary that the glTF spawner and the scene format need, and re-exports `gizmo-transform`'s
+# `Transform`, which the renderer and the audio listener need. Gating it made `--features render` and
 # `--features audio` fail to compile, because you cannot draw or spatialise anything without
 # a transform. `physics` therefore gates the *simulation* (the rigid-body solver), not the
-# spatial types. Moving `Transform` into `gizmo-core` where it belongs is tracked in
-# docs/ENGINE.md; until then this is the honest split.
+# spatial types.
 # `gizmo-physics-dynamics` comes with it: `gizmo-app/physics` builds that crate anyway (the app's
 # `PhysicsPlugin` steps characters and vehicles with `physics` alone), and `FixedPhysics` has to
 # step the same things. Until 2026-12-19 its controller step sat behind `physics-dynamics`: a
@@ -95,9 +103,9 @@ gizmo-physics-soft = { path = "../gizmo-physics-soft", version = "0.15.0", optio
 gizmo-physics-dynamics = { path = "../gizmo-physics-dynamics", version = "0.15.0", optional = true }
 gizmo-app = { path = "../gizmo-app" , version = "0.15.0", default-features = false }
 gizmo-analysis = { path = "../gizmo-analysis", version = "0.15.0", optional = true, default-features = false }
-gizmo-ai = { path = "../gizmo-ai" , version = "0.15.0" }
-gizmo-rts = { path = "../gizmo-rts" , version = "0.15.0" }
-gizmo-terrain = { path = "../gizmo-terrain", version = "0.15.0" }
+gizmo-ai = { path = "../gizmo-ai", version = "0.15.0", optional = true }
+gizmo-rts = { path = "../gizmo-rts", version = "0.15.0", optional = true }
+gizmo-terrain = { path = "../gizmo-terrain", version = "0.15.0", optional = true }
 gizmo-audio = { path = "../gizmo-audio", optional = true , version = "0.15.0" }
 gizmo-scripting = { path = "../gizmo-scripting", optional = true , version = "0.15.0" }
 gizmo-scene = { path = "../gizmo-scene", optional = true , version = "0.15.0" }

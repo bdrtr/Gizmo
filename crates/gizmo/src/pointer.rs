@@ -76,6 +76,7 @@ pub fn cursor_on_plane(world: &World, point: Vec3, normal: Vec3) -> Option<Vec3>
 /// Where the ray under the cursor first meets the ground `field` (a
 /// [`HeightField`](crate::terrain::HeightField) centred on the world origin): [`cursor_on_plane`]
 /// for ground with hills. `None` without a ray, or when the ray misses the field's heights.
+#[cfg(feature = "terrain")]
 pub fn cursor_on_heights(world: &World, field: &crate::terrain::HeightField) -> Option<Vec3> {
     ray_on_heights(&cursor_ray(world)?, field)
 }
@@ -84,6 +85,7 @@ pub fn cursor_on_heights(world: &World, field: &crate::terrain::HeightField) -> 
 /// from above: marched between the field's highest and lowest heights a quarter cell at a time,
 /// then halved down to a thousandth of a millimetre — so a ray that grazes a crest thinner than a
 /// quarter cell may pass it. `None` when the ray never gets below the ground.
+#[cfg(feature = "terrain")]
 pub fn ray_on_heights(ray: &Ray, field: &crate::terrain::HeightField) -> Option<Vec3> {
     let (low, high) = field.height_range();
     let (origin, direction) = (Vec3::from(ray.origin), Vec3::from(ray.direction));
