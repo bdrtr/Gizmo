@@ -16,11 +16,13 @@ pub mod interpolation;
 pub mod link;
 pub mod prediction;
 pub mod protocol;
+pub mod session;
 
 /// Authoritative server-side connection: a renet server plus its netcode transport, bound to a
-/// public address and capped at 64 clients.
+/// public address.
 ///
-/// Authentication is `ServerAuthentication::Unsecure` — there is no token exchange and clients
-/// pick their own id, so anything reachable from the open internet needs its own gate in front.
+/// By default it takes 64 clients with `ServerAuthentication::Unsecure` — there is no token exchange
+/// and clients pick their own id, so anything reachable from the open internet needs a gate in front:
+/// a [`session::JoinCode`] is one ([`server::ServerOptions`]).
 /// See [`protocol::PlayerInput::dt`] for the matching caution about trusting client-sent input.
 pub mod server;
