@@ -1,4 +1,5 @@
 use super::super::*;
+use crate::renderer::csm::CascadeFootprint;
 use crate::renderer::pipeline::MeshPipeline;
 
 /// What a draw casts with: a game's surface its own pipeline, anything else the engine's, by whether
@@ -116,8 +117,9 @@ fn casts_into_shadow_maps(renderer: &Renderer, item: &DrawItem, stops: Stops) ->
 }
 
 /// One depth pass into `target`, through the shadow pass group `light`, drawing the casters whose
-/// chunks meet `view_proj`'s frustum (`gizmo_renderer::shadow_culling`). Returns the instances it
-/// drew.
+/// chunks meet `view_proj`'s frustum (`gizmo_renderer::shadow_culling`), and only into `footprint` of the
+/// map where there is one: what can be read of a cascade (`csm::cascade_footprints`). Returns the instances
+/// it drew.
 ///
 /// `local`: a local light's layer, where every caster is drawn by both faces — a light can be inside
 /// a solid, which its front faces alone would let it shine out of. The sun's cascades draw a closed
@@ -132,11 +134,14 @@ fn record_caster_pass(
     target: &wgpu::TextureView,
     light: &wgpu::BindGroup,
     view_proj: Mat4,
+    footprint: Option<CascadeFootprint>,
     local: bool,
     stops: Stops,
     clear: bool,
 ) -> u32 {
-    let frustum = crate::math::Frustum::from_matrix(&view_proj);
+    let frustum = crate::math::Frustum::from_matrix(&footprint.map_or(view_proj, |part| {
+        part.narrowed(view_proj, renderer.scene.shadow_depth_texture.width())
+    }));
     let mut drawn = 0;
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some(label),
@@ -157,6 +162,12 @@ fn record_caster_pass(
         occlusion_query_set: None,
         multiview_mask: None,
     });
+    if let Some(part) = footprint {
+        if part.width == 0 || part.height == 0 {
+            return 0;
+        }
+        pass.set_scissor_rect(part.x, part.y, part.width, part.height);
+    }
     // Every shadow pipeline has the same groups: the light's matrix, the material (read by a
     // cut-out), the skeleton and the instances.
     pass.set_bind_group(0, light, &[]);
@@ -227,6 +238,7 @@ pub fn record_rain_map(
         target,
         &renderer.scene.rain_map.bind_group,
         view_proj,
+        None,
         true,
         Stops::Rain,
         !cleared,
@@ -282,16 +294,22 @@ pub fn record_shadow_passes(
     renderer: &Renderer,
     draw_items: &[DrawItem],
     uploaded_instances: u32,
-    cascades: Option<&[Mat4; crate::renderer::CASCADE_COUNT]>,
+    cascades: Option<(
+        &[Mat4; crate::renderer::CASCADE_COUNT],
+        &[CascadeFootprint; crate::renderer::CASCADE_COUNT],
+    )>,
     local_layers: &[gizmo_renderer::local_shadows::LocalShadowLayer],
 ) -> (u32, u32, bool) {
     let (mut passes, mut drawn) = (0, 0);
     // The whole array at once where it can be, before any cascade draws into it (`clear_sun_layers`).
     let cleared = cascades.is_some() && clear_sun_layers(encoder, renderer);
+    // The footprints are in texels of maps the size the settings ask for.
+    let fits =
+        renderer.scene.shadow_depth_texture.width() == renderer.shadow_settings.resolution.max(1);
     // As many as this path draws (`CASCADES_DRAWN`: one on the forward-only path).
-    for (i, view_proj) in cascades
+    for (i, (view_proj, footprint)) in cascades
         .into_iter()
-        .flatten()
+        .flat_map(|(projs, footprints)| projs.iter().zip(footprints))
         .take(crate::renderer::csm::CASCADES_DRAWN)
         .enumerate()
     {
@@ -304,6 +322,7 @@ pub fn record_shadow_passes(
             &renderer.scene.shadow_cascade_layer_views[i],
             renderer.scene.view_shadow_pass_bind_group(i),
             *view_proj,
+            fits.then_some(*footprint),
             false,
             Stops::Light,
             !cleared,
@@ -323,6 +342,7 @@ pub fn record_shadow_passes(
             &renderer.scene.local_shadow_maps.layer_views[i],
             renderer.scene.view_local_shadow_pass_bind_group(i),
             layer.view_proj,
+            None,
             true,
             Stops::Light,
             true,

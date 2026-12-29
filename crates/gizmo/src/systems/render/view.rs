@@ -799,6 +799,7 @@ fn scene_setup(
             // Every path draws the sun's cascades and the local lights' layers unless a game says not
             // to (`ShadowSettings::draws_maps`: `enabled`, and on the forward-only path `forward_only`).
             sun_shadow_maps: !simple && renderer.shadow_settings.draws_maps(),
+            eye_in_water: renderer.eye_in_water(cam_pos, elapsed_time),
             local_shadow_maps: !simple && renderer.shadow_settings.draws_maps(),
             elapsed_time,
             light_cookies: renderer.light_cookies.table(),
@@ -1038,7 +1039,9 @@ fn record_shadows(
         renderer,
         draw_items,
         uploaded_instances,
-        setup.draws_cascades().then_some(&setup.cascade_view_projs),
+        setup
+            .draws_cascades()
+            .then_some((&setup.cascade_view_projs, &setup.cascade_footprints)),
         setup.local_shadows.layers(),
     );
     // The sun's cascades and the local lights' layers; the rain map is `gpu.shadows`, after.
