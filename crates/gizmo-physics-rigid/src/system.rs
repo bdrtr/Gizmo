@@ -182,7 +182,7 @@ fn body_collider(
         rebuilt
     } else {
         let mut rebuilt = col.clone();
-        rebuilt.shape = gizmo_physics_core::ColliderShape::Compound(compound_shapes);
+        rebuilt.shape = gizmo_physics_core::ColliderShape::Compound(compound_shapes.into());
         rebuilt
     };
 

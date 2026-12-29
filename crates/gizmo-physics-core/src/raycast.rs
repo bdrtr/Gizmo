@@ -956,7 +956,9 @@ impl Raycast {
             ColliderShape::Compound(shapes) => {
                 let mut closest_dist = f32::MAX;
                 let mut closest_normal = Vec3::ZERO;
-                for (local_t, sub_shape) in shapes {
+                for (local_t, sub_shape) in
+                    shapes.along(ray, transform.position, transform.rotation)
+                {
                     let world_pos =
                         transform.position + transform.rotation.mul_vec3(local_t.position);
                     let world_rot = transform.rotation * local_t.rotation;
@@ -1371,20 +1373,23 @@ mod tests {
     fn compound_raycast_returns_nearest_subshape() {
         use crate::components::BoxShape;
         // Two unit boxes along Z (near at z=0, far at z=10). A ray from -Z hits the near one.
-        let compound = ColliderShape::Compound(vec![
-            (
-                Transform::new(Vec3::new(0.0, 0.0, 0.0)),
-                Box::new(ColliderShape::Box(BoxShape {
-                    half_extents: Vec3::splat(1.0),
-                })),
-            ),
-            (
-                Transform::new(Vec3::new(0.0, 0.0, 10.0)),
-                Box::new(ColliderShape::Box(BoxShape {
-                    half_extents: Vec3::splat(1.0),
-                })),
-            ),
-        ]);
+        let compound = ColliderShape::Compound(
+            vec![
+                (
+                    Transform::new(Vec3::new(0.0, 0.0, 0.0)),
+                    Box::new(ColliderShape::Box(BoxShape {
+                        half_extents: Vec3::splat(1.0),
+                    })),
+                ),
+                (
+                    Transform::new(Vec3::new(0.0, 0.0, 10.0)),
+                    Box::new(ColliderShape::Box(BoxShape {
+                        half_extents: Vec3::splat(1.0),
+                    })),
+                ),
+            ]
+            .into(),
+        );
         let ray = Ray::new(Vec3::new(0.0, 0.0, -5.0), Vec3::Z);
         let (t, _n) = Raycast::ray_shape(&ray, &compound, &Transform::new(Vec3::ZERO)).unwrap();
         // Near box's front face at z = -1 ⇒ distance 4 (not the far box at ~14).

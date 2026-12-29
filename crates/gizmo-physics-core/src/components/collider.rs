@@ -1,7 +1,7 @@
 use gizmo_math::{Quat, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
-use super::{CollisionLayer, PhysicsMaterial, Transform};
+use super::{CollisionLayer, CompoundShape, PhysicsMaterial, Transform};
 
 /// The collision geometry attached to a body, together with the surface response and
 /// the filtering rules that apply to it.
@@ -122,182 +122,7 @@ impl Collider {
     /// - an empty [`ColliderShape::ConvexHull`] or [`ColliderShape::Compound`] *does*
     ///   return that inverted box, and logs a warning — check before feeding it onward.
     pub fn compute_aabb(&self, position: Vec3, rotation: Quat) -> gizmo_math::Aabb {
-        match &self.shape {
-            ColliderShape::Sphere(s) => {
-                let radius_vec = Vec3::splat(s.radius);
-                gizmo_math::Aabb::from_center_half_extents(position, radius_vec)
-            }
-            ColliderShape::Box(b) => {
-                // Rotate the half extents to get world-space AABB
-                let corners = [
-                    Vec3::new(b.half_extents.x, b.half_extents.y, b.half_extents.z),
-                    Vec3::new(-b.half_extents.x, b.half_extents.y, b.half_extents.z),
-                    Vec3::new(b.half_extents.x, -b.half_extents.y, b.half_extents.z),
-                    Vec3::new(b.half_extents.x, b.half_extents.y, -b.half_extents.z),
-                    Vec3::new(-b.half_extents.x, -b.half_extents.y, b.half_extents.z),
-                    Vec3::new(-b.half_extents.x, b.half_extents.y, -b.half_extents.z),
-                    Vec3::new(b.half_extents.x, -b.half_extents.y, -b.half_extents.z),
-                    Vec3::new(-b.half_extents.x, -b.half_extents.y, -b.half_extents.z),
-                ];
-
-                let mut min = Vec3::splat(f32::INFINITY);
-                let mut max = Vec3::splat(f32::NEG_INFINITY);
-
-                for corner in &corners {
-                    let rotated = rotation * (*corner);
-                    let world_pos = position + rotated;
-                    min = min.min(world_pos);
-                    max = max.max(world_pos);
-                }
-
-                gizmo_math::Aabb::new(min, max)
-            }
-            ColliderShape::Capsule(c) => {
-                let axis = rotation * Vec3::Y;
-                let half_height_vec = axis * c.half_height;
-                let radius_vec = Vec3::splat(c.radius);
-                let extent = half_height_vec.abs() + radius_vec;
-                gizmo_math::Aabb::from_center_half_extents(position, extent)
-            }
-            ColliderShape::Cylinder(c) => {
-                // Exact analytically, and conservative numerically: when the axis lands on a
-                // world axis, `sqrt(1 - a_i²)` sits on a square-root singularity, so a
-                // quaternion's last bits of error (ε ≈ 6e-8) come out as ≈ r·sqrt(2ε) — measured
-                // at 1.2e-4 m for a 0.35 m wheel laid on its side. It always errs LARGER, which
-                // is the direction a broadphase bound is allowed to err in.
-                //
-                // Exact, not the capsule's bound with a different radius. A capsule's caps are
-                // spheres, so its extent on every axis grows by the full radius; a cylinder's
-                // are discs, and a disc perpendicular to axis `a` only reaches
-                // `r·sqrt(1 - a_i²)` along world axis `i` — zero along the axis itself. Using
-                // the capsule formula here would inflate an upright cylinder's box by its
-                // radius top and bottom, which is a broadphase false positive on every body
-                // standing on top of another.
-                let axis = rotation * Vec3::Y;
-                let extent = Vec3::new(
-                    (c.half_height * axis.x).abs()
-                        + c.radius * (1.0 - axis.x * axis.x).max(0.0).sqrt(),
-                    (c.half_height * axis.y).abs()
-                        + c.radius * (1.0 - axis.y * axis.y).max(0.0).sqrt(),
-                    (c.half_height * axis.z).abs()
-                        + c.radius * (1.0 - axis.z * axis.z).max(0.0).sqrt(),
-                );
-                gizmo_math::Aabb::from_center_half_extents(position, extent)
-            }
-            ColliderShape::Cone(c) => {
-                // Exact, and NOT the cylinder's box: a cone is an apex plus a base disc, so its
-                // extent is the union of a point and a disc rather than of two discs. Treating it
-                // as a cylinder would inflate the box by the full radius at the apex end — a
-                // broadphase false positive on everything standing above a cone, and on a scene
-                // of traffic cones that is every pair.
-                //
-                // The disc term is the cylinder's, and carries the same measured wrinkle: when
-                // the axis lands on a world axis `sqrt(1 - a_i²)` sits on a square-root
-                // singularity, so a quaternion's last bits come out as ≈ r·sqrt(2ε). It errs
-                // outwards, which is the direction a bound may err in.
-                let axis = rotation * Vec3::Y;
-                let apex = position + axis * c.half_height;
-                let base_center = position - axis * c.half_height;
-                let disc = Vec3::new(
-                    c.radius * (1.0 - axis.x * axis.x).max(0.0).sqrt(),
-                    c.radius * (1.0 - axis.y * axis.y).max(0.0).sqrt(),
-                    c.radius * (1.0 - axis.z * axis.z).max(0.0).sqrt(),
-                );
-                gizmo_math::Aabb {
-                    min: apex.min(base_center - disc).into(),
-                    max: apex.max(base_center + disc).into(),
-                }
-            }
-            ColliderShape::Plane(_) => {
-                // Infinite plane - use a very large AABB
-                let large = 10000.0;
-                gizmo_math::Aabb::new(position - Vec3::splat(large), position + Vec3::splat(large))
-            }
-            ColliderShape::Heightfield(hf) => {
-                // The cached local box through its eight corners, exactly as the triangle mesh
-                // does it: exact for an axis-aligned rotation, a conservative superset otherwise,
-                // and independent of how many samples the field holds.
-                let (lo, hi) = (hf.local_aabb.min, hf.local_aabb.max);
-                let mut min = Vec3::splat(f32::INFINITY);
-                let mut max = Vec3::splat(f32::NEG_INFINITY);
-                for i in 0..8 {
-                    let corner = Vec3::new(
-                        if i & 1 == 0 { lo.x } else { hi.x },
-                        if i & 2 == 0 { lo.y } else { hi.y },
-                        if i & 4 == 0 { lo.z } else { hi.z },
-                    );
-                    let world = position + rotation * corner;
-                    min = min.min(world);
-                    max = max.max(world);
-                }
-                gizmo_math::Aabb::new(min, max)
-            }
-            ColliderShape::TriMesh(tm) => {
-                if tm.vertices.is_empty() {
-                    // Was an inverted (+inf, -inf) box, which this file already recorded as
-                    // "silently breaks broadphase overlap tests". A degenerate box at the body's
-                    // position overlaps nothing either, and does it without poisoning a min/max
-                    // fold somewhere upstream.
-                    tracing::warn!("TriMesh collider has no vertices; its AABB is a point");
-                    return gizmo_math::Aabb::new(position, position);
-                }
-                // Eight corners of the box measured when the collider was built, rather than
-                // every vertex transformed — see `TriMeshShape::local_aabb`. Exact for an
-                // axis-aligned rotation and a conservative superset otherwise, which is what a
-                // broadphase bound is allowed to be.
-                let (lo, hi) = (Vec3::from(tm.local_aabb.min), Vec3::from(tm.local_aabb.max));
-                let mut min = Vec3::splat(f32::INFINITY);
-                let mut max = Vec3::splat(f32::NEG_INFINITY);
-                for i in 0..8 {
-                    let corner = Vec3::new(
-                        if i & 1 == 0 { lo.x } else { hi.x },
-                        if i & 2 == 0 { lo.y } else { hi.y },
-                        if i & 4 == 0 { lo.z } else { hi.z },
-                    );
-                    let p = position + rotation * corner;
-                    min = min.min(p);
-                    max = max.max(p);
-                }
-                gizmo_math::Aabb::new(min, max)
-            }
-            ColliderShape::ConvexHull(ch) => {
-                if ch.vertices.is_empty() {
-                    tracing::warn!(
-                        "ConvexHull collider has no vertices; computed AABB is degenerate (inverted)"
-                    );
-                }
-                let mut min = Vec3::splat(f32::INFINITY);
-                let mut max = Vec3::splat(f32::NEG_INFINITY);
-                for v in ch.vertices.iter() {
-                    let world_pos = position + rotation * (*v);
-                    min = min.min(world_pos);
-                    max = max.max(world_pos);
-                }
-                gizmo_math::Aabb::new(min, max)
-            }
-            ColliderShape::Compound(shapes) => {
-                if shapes.is_empty() {
-                    tracing::warn!(
-                        "Compound collider has no sub-shapes; computed AABB is degenerate (inverted)"
-                    );
-                }
-                let mut min = Vec3::splat(f32::INFINITY);
-                let mut max = Vec3::splat(f32::NEG_INFINITY);
-                for (local_t, sub_shape) in shapes {
-                    let world_pos = position + rotation.mul_vec3(local_t.position);
-                    let world_rot = rotation * local_t.rotation;
-
-                    let temp_col = Collider {
-                        shape: (**sub_shape).clone(),
-                        ..Default::default()
-                    };
-                    let sub_aabb = temp_col.compute_aabb(world_pos, world_rot);
-                    min = min.min(sub_aabb.min.into());
-                    max = max.max(sub_aabb.max.into());
-                }
-                gizmo_math::Aabb::new(min, max)
-            }
-        }
+        self.shape.bounds(position, rotation)
     }
 
     /// A half-space bounded by the plane `dot(x, normal) == distance`, with `normal`
@@ -385,10 +210,13 @@ impl Collider {
     /// as moving the entity.
     pub fn offset_box(offset: Vec3, half_extents: Vec3) -> Self {
         Self {
-            shape: ColliderShape::Compound(vec![(
-                Transform::new(offset),
-                Box::new(ColliderShape::Box(BoxShape { half_extents })),
-            )]),
+            shape: ColliderShape::Compound(
+                vec![(
+                    Transform::new(offset),
+                    Box::new(ColliderShape::Box(BoxShape { half_extents })),
+                )]
+                .into(),
+            ),
             ..Default::default()
         }
     }
@@ -1005,7 +833,10 @@ pub enum ColliderShape {
     /// into each part rather than treating the union as one solid, so a compound is
     /// never reduced to its convex hull; parts are free to overlap, and where they do,
     /// each of them can contribute its own contacts.
-    Compound(Vec<(Transform, Box<ColliderShape>)>),
+    ///
+    /// The parts are a [`CompoundShape`], made from a list with `.into()`: with more than a few of
+    /// them, a query looks only at those it is near.
+    Compound(CompoundShape),
 }
 
 /// A scale given in one frame, as the scale along the axes of a frame rotated by `rotation` inside
@@ -1024,6 +855,192 @@ pub fn scale_along(scale: Vec3, rotation: Quat) -> Vec3 {
 }
 
 impl ColliderShape {
+    /// [`Collider::compute_aabb`], of the shape alone.
+    pub(crate) fn bounds(&self, position: Vec3, rotation: Quat) -> gizmo_math::Aabb {
+        match self {
+            ColliderShape::Sphere(s) => {
+                let radius_vec = Vec3::splat(s.radius);
+                gizmo_math::Aabb::from_center_half_extents(position, radius_vec)
+            }
+            ColliderShape::Box(b) => {
+                // Rotate the half extents to get world-space AABB
+                let corners = [
+                    Vec3::new(b.half_extents.x, b.half_extents.y, b.half_extents.z),
+                    Vec3::new(-b.half_extents.x, b.half_extents.y, b.half_extents.z),
+                    Vec3::new(b.half_extents.x, -b.half_extents.y, b.half_extents.z),
+                    Vec3::new(b.half_extents.x, b.half_extents.y, -b.half_extents.z),
+                    Vec3::new(-b.half_extents.x, -b.half_extents.y, b.half_extents.z),
+                    Vec3::new(-b.half_extents.x, b.half_extents.y, -b.half_extents.z),
+                    Vec3::new(b.half_extents.x, -b.half_extents.y, -b.half_extents.z),
+                    Vec3::new(-b.half_extents.x, -b.half_extents.y, -b.half_extents.z),
+                ];
+
+                let mut min = Vec3::splat(f32::INFINITY);
+                let mut max = Vec3::splat(f32::NEG_INFINITY);
+
+                for corner in &corners {
+                    let rotated = rotation * (*corner);
+                    let world_pos = position + rotated;
+                    min = min.min(world_pos);
+                    max = max.max(world_pos);
+                }
+
+                gizmo_math::Aabb::new(min, max)
+            }
+            ColliderShape::Capsule(c) => {
+                let axis = rotation * Vec3::Y;
+                let half_height_vec = axis * c.half_height;
+                let radius_vec = Vec3::splat(c.radius);
+                let extent = half_height_vec.abs() + radius_vec;
+                gizmo_math::Aabb::from_center_half_extents(position, extent)
+            }
+            ColliderShape::Cylinder(c) => {
+                // Exact analytically, and conservative numerically: when the axis lands on a
+                // world axis, `sqrt(1 - a_i²)` sits on a square-root singularity, so a
+                // quaternion's last bits of error (ε ≈ 6e-8) come out as ≈ r·sqrt(2ε) — measured
+                // at 1.2e-4 m for a 0.35 m wheel laid on its side. It always errs LARGER, which
+                // is the direction a broadphase bound is allowed to err in.
+                //
+                // Exact, not the capsule's bound with a different radius. A capsule's caps are
+                // spheres, so its extent on every axis grows by the full radius; a cylinder's
+                // are discs, and a disc perpendicular to axis `a` only reaches
+                // `r·sqrt(1 - a_i²)` along world axis `i` — zero along the axis itself. Using
+                // the capsule formula here would inflate an upright cylinder's box by its
+                // radius top and bottom, which is a broadphase false positive on every body
+                // standing on top of another.
+                let axis = rotation * Vec3::Y;
+                let extent = Vec3::new(
+                    (c.half_height * axis.x).abs()
+                        + c.radius * (1.0 - axis.x * axis.x).max(0.0).sqrt(),
+                    (c.half_height * axis.y).abs()
+                        + c.radius * (1.0 - axis.y * axis.y).max(0.0).sqrt(),
+                    (c.half_height * axis.z).abs()
+                        + c.radius * (1.0 - axis.z * axis.z).max(0.0).sqrt(),
+                );
+                gizmo_math::Aabb::from_center_half_extents(position, extent)
+            }
+            ColliderShape::Cone(c) => {
+                // Exact, and NOT the cylinder's box: a cone is an apex plus a base disc, so its
+                // extent is the union of a point and a disc rather than of two discs. Treating it
+                // as a cylinder would inflate the box by the full radius at the apex end — a
+                // broadphase false positive on everything standing above a cone, and on a scene
+                // of traffic cones that is every pair.
+                //
+                // The disc term is the cylinder's, and carries the same measured wrinkle: when
+                // the axis lands on a world axis `sqrt(1 - a_i²)` sits on a square-root
+                // singularity, so a quaternion's last bits come out as ≈ r·sqrt(2ε). It errs
+                // outwards, which is the direction a bound may err in.
+                let axis = rotation * Vec3::Y;
+                let apex = position + axis * c.half_height;
+                let base_center = position - axis * c.half_height;
+                let disc = Vec3::new(
+                    c.radius * (1.0 - axis.x * axis.x).max(0.0).sqrt(),
+                    c.radius * (1.0 - axis.y * axis.y).max(0.0).sqrt(),
+                    c.radius * (1.0 - axis.z * axis.z).max(0.0).sqrt(),
+                );
+                gizmo_math::Aabb {
+                    min: apex.min(base_center - disc).into(),
+                    max: apex.max(base_center + disc).into(),
+                }
+            }
+            ColliderShape::Plane(_) => {
+                // Infinite plane - use a very large AABB
+                let large = 10000.0;
+                gizmo_math::Aabb::new(position - Vec3::splat(large), position + Vec3::splat(large))
+            }
+            ColliderShape::Heightfield(hf) => {
+                // The cached local box through its eight corners, exactly as the triangle mesh
+                // does it: exact for an axis-aligned rotation, a conservative superset otherwise,
+                // and independent of how many samples the field holds.
+                let (lo, hi) = (hf.local_aabb.min, hf.local_aabb.max);
+                let mut min = Vec3::splat(f32::INFINITY);
+                let mut max = Vec3::splat(f32::NEG_INFINITY);
+                for i in 0..8 {
+                    let corner = Vec3::new(
+                        if i & 1 == 0 { lo.x } else { hi.x },
+                        if i & 2 == 0 { lo.y } else { hi.y },
+                        if i & 4 == 0 { lo.z } else { hi.z },
+                    );
+                    let world = position + rotation * corner;
+                    min = min.min(world);
+                    max = max.max(world);
+                }
+                gizmo_math::Aabb::new(min, max)
+            }
+            ColliderShape::TriMesh(tm) => {
+                if tm.vertices.is_empty() {
+                    // Was an inverted (+inf, -inf) box, which this file already recorded as
+                    // "silently breaks broadphase overlap tests". A degenerate box at the body's
+                    // position overlaps nothing either, and does it without poisoning a min/max
+                    // fold somewhere upstream.
+                    tracing::warn!("TriMesh collider has no vertices; its AABB is a point");
+                    return gizmo_math::Aabb::new(position, position);
+                }
+                // Eight corners of the box measured when the collider was built, rather than
+                // every vertex transformed — see `TriMeshShape::local_aabb`. Exact for an
+                // axis-aligned rotation and a conservative superset otherwise, which is what a
+                // broadphase bound is allowed to be.
+                let (lo, hi) = (Vec3::from(tm.local_aabb.min), Vec3::from(tm.local_aabb.max));
+                let mut min = Vec3::splat(f32::INFINITY);
+                let mut max = Vec3::splat(f32::NEG_INFINITY);
+                for i in 0..8 {
+                    let corner = Vec3::new(
+                        if i & 1 == 0 { lo.x } else { hi.x },
+                        if i & 2 == 0 { lo.y } else { hi.y },
+                        if i & 4 == 0 { lo.z } else { hi.z },
+                    );
+                    let p = position + rotation * corner;
+                    min = min.min(p);
+                    max = max.max(p);
+                }
+                gizmo_math::Aabb::new(min, max)
+            }
+            ColliderShape::ConvexHull(ch) => {
+                if ch.vertices.is_empty() {
+                    tracing::warn!(
+                        "ConvexHull collider has no vertices; computed AABB is degenerate (inverted)"
+                    );
+                }
+                let mut min = Vec3::splat(f32::INFINITY);
+                let mut max = Vec3::splat(f32::NEG_INFINITY);
+                for v in ch.vertices.iter() {
+                    let world_pos = position + rotation * (*v);
+                    min = min.min(world_pos);
+                    max = max.max(world_pos);
+                }
+                gizmo_math::Aabb::new(min, max)
+            }
+            ColliderShape::Compound(shapes) => {
+                if shapes.is_empty() {
+                    tracing::warn!(
+                        "Compound collider has no sub-shapes; computed AABB is degenerate (inverted)"
+                    );
+                }
+                let mut min = Vec3::splat(f32::INFINITY);
+                let mut max = Vec3::splat(f32::NEG_INFINITY);
+                // Of many parts, the eight corners of what holds them all, as a mesh's: exact for an
+                // unturned collider and a little wide for a turned one.
+                if let Some(whole) = shapes.kept_bounds() {
+                    for corner in whole.corners() {
+                        let world = position + rotation * Vec3::from(corner);
+                        min = min.min(world);
+                        max = max.max(world);
+                    }
+                    return gizmo_math::Aabb::new(min, max);
+                }
+                for (local_t, sub_shape) in shapes {
+                    let sub_aabb = sub_shape.bounds(
+                        position + rotation.mul_vec3(local_t.position),
+                        rotation * local_t.rotation,
+                    );
+                    min = min.min(sub_aabb.min.into());
+                    max = max.max(sub_aabb.max.into());
+                }
+                gizmo_math::Aabb::new(min, max)
+            }
+        }
+    }
+
     /// Half the shape's thinnest width, or less: how far another body may get into it before the
     /// shortest way out is its far side. The same however the shape is turned.
     ///
@@ -1899,10 +1916,13 @@ mod tests {
         // A box turned a quarter about Y in a compound: its X is the outer Z, so it takes 0.5 there.
         let turned = Transform::new(Vec3::new(1.0, 0.0, 0.0))
             .with_rotation(Quat::from_rotation_y(std::f32::consts::FRAC_PI_2));
-        let compound = ColliderShape::Compound(vec![(
-            turned,
-            Box::new(Collider::box_collider(Vec3::new(1.0, 1.0, 1.0)).shape),
-        )]);
+        let compound = ColliderShape::Compound(
+            vec![(
+                turned,
+                Box::new(Collider::box_collider(Vec3::new(1.0, 1.0, 1.0)).shape),
+            )]
+            .into(),
+        );
         let ColliderShape::Compound(parts) = compound.scaled(s) else {
             panic!()
         };

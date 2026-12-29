@@ -111,20 +111,23 @@ fn update_inertia_from_collider_can_produce_a_nonzero_centre_of_mass() {
     use gizmo_physics_core::ColliderShape;
 
     let mut rb = RigidBody::new(1.0, true);
-    let compound = Collider::from_shape(ColliderShape::Compound(vec![
-        (
-            Transform::new(Vec3::new(1.0, 0.0, 0.0)),
-            Box::new(ColliderShape::Box(gizmo_physics_core::BoxShape {
-                half_extents: Vec3::splat(0.5),
-            })),
-        ),
-        (
-            Transform::new(Vec3::new(-0.2, 0.0, 0.0)),
-            Box::new(ColliderShape::Box(gizmo_physics_core::BoxShape {
-                half_extents: Vec3::splat(0.1),
-            })),
-        ),
-    ]));
+    let compound = Collider::from_shape(ColliderShape::Compound(
+        vec![
+            (
+                Transform::new(Vec3::new(1.0, 0.0, 0.0)),
+                Box::new(ColliderShape::Box(gizmo_physics_core::BoxShape {
+                    half_extents: Vec3::splat(0.5),
+                })),
+            ),
+            (
+                Transform::new(Vec3::new(-0.2, 0.0, 0.0)),
+                Box::new(ColliderShape::Box(gizmo_physics_core::BoxShape {
+                    half_extents: Vec3::splat(0.1),
+                })),
+            ),
+        ]
+        .into(),
+    ));
     rb.update_inertia_from_collider(&compound);
 
     assert!(
@@ -133,4 +136,20 @@ fn update_inertia_from_collider_can_produce_a_nonzero_centre_of_mass() {
          premise of the joint fix needs re-checking",
         rb.center_of_mass
     );
+}
+
+/// A scene file holds a compound's parts as it did when they were a plain list, and reads them back.
+#[test]
+fn a_file_holds_a_compounds_parts_alone() {
+    let floor = Collider::compound((0..40).map(|i| {
+        let at = Transform::new(Vec3::new(i as f32, 0.0, 0.5));
+        (at, Collider::box_collider(Vec3::splat(0.5)))
+    }));
+    let gizmo_physics_core::ColliderShape::Compound(parts) = &floor.shape else {
+        panic!("a compound");
+    };
+    let text = serde_json::to_string(parts).unwrap();
+    assert_eq!(text, serde_json::to_string(&parts.to_vec()).unwrap());
+    let read: gizmo_physics_core::components::CompoundShape = serde_json::from_str(&text).unwrap();
+    assert_eq!(&read, parts);
 }
