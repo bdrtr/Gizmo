@@ -1584,6 +1584,9 @@ impl SceneData {
                     "[Scene] prefab metin değil — bu dosya başka bir (muhtemelen ikili, eski) \
                      biçimde yazılmış",
                 );
+            } else if e.kind() == std::io::ErrorKind::NotFound {
+                // As in `load_into`: the caller has the answer.
+                tracing::warn!(path = %file_path, "[Scene] prefab dosyası yok");
             } else {
                 tracing::error!(path = %file_path, error = %e, "[Scene] prefab dosyası okunamadı");
             }
