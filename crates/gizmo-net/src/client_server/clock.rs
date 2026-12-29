@@ -56,6 +56,14 @@ use std::collections::VecDeque;
 /// server that stalled) is taken at once. With no messages at all it runs on with the local
 /// clock.
 ///
+/// **A server that stalled is noticed in a quarter of a second.** Its time stands still while it does,
+/// and from then every message is late by as much — while the fast ones from before are in the window
+/// for the rest of it. A clock that went by those was ahead of the server until they left, and everyone
+/// drawn by it stood at their last state for a second. So when the latest messages (a dozen of them, a
+/// quarter second at least) are all later than the window's fastest by more than twice what they differ
+/// among themselves, it is the timeline that moved, not the messages that were held up, and what was
+/// heard before them is forgotten.
+///
 /// **A state can be newer than `now`.** While the clock is still closing on a faster crossing
 /// than it had settled on, a state that came by that crossing is stamped a little after `now`.
 /// `now - server_time` is then negative, and it means what it says: draw the state that far
@@ -123,6 +131,7 @@ impl ServerClock {
         {
             self.heard.pop_front();
         }
+        self.forget_before_a_stall(local_time);
         let fastest = self
             .heard
             .iter()
@@ -142,6 +151,33 @@ impl ServerClock {
             _ => fastest,
         });
         self.last_local = local_time;
+    }
+
+    /// Drops what was heard before the latest messages, if those say that the server's timeline has
+    /// fallen back since: see the type.
+    fn forget_before_a_stall(&mut self, local_time: f64) {
+        /// The latest messages: so many, over so long.
+        const LATEST: usize = 12;
+        const SPAN: f64 = 0.25;
+        /// A smaller step than this is no more than frames falling between ticks.
+        const STEP: f64 = 0.02;
+        let bounds = |heard: &mut dyn Iterator<Item = &(f64, f64)>| {
+            heard.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), &(_, d)| {
+                (lo.min(d), hi.max(d))
+            })
+        };
+        let latest = (self.heard.iter().rev())
+            .take_while(|&&(at, _)| local_time - at <= SPAN)
+            .count()
+            .max(LATEST);
+        let Some(before) = self.heard.len().checked_sub(latest) else {
+            return;
+        };
+        let (slowest, fastest) = bounds(&mut self.heard.iter().skip(before));
+        let (_, was) = bounds(&mut self.heard.iter().take(before));
+        if was - fastest > (2.0 * (fastest - slowest)).max(STEP) {
+            self.heard.drain(..before);
+        }
     }
 
     /// The server's time at `local_time`, for the fastest recent crossing; `None` until a message
@@ -381,5 +417,53 @@ mod tests {
             "after a stall the clock is {:.3} s off",
             now - (server - 0.040)
         );
+    }
+
+    /// **After a server stalls, its clock is its own again in a third of a second**, over a link that
+    /// jitters too, and does not run ahead of it for as long as the messages from before are remembered.
+    #[test]
+    fn a_stall_is_over_soon_after_it_is_over() {
+        for stall in [0.4, 1.0, 3.0] {
+            let mut roll = rolls(5);
+            let mut clock = ServerClock::new();
+            let (mut local, mut server) = (5.0, 100.0);
+            for _ in 0..180 {
+                (local, server) = (local + TICK, server + TICK);
+                clock.observe(server - 0.065 - 0.030 * roll(), local);
+            }
+            local += stall;
+            for _ in 0..20 {
+                (local, server) = (local + TICK, server + TICK);
+                clock.observe(server - 0.065 - 0.030 * roll(), local);
+            }
+            let ahead = clock.now(local).expect("heard") - (server - 0.065);
+            assert!(
+                ahead.abs() < 0.02,
+                "a third of a second after {stall} s of standing still, the clock is {ahead:.3} s off"
+            );
+        }
+    }
+
+    /// Messages that were only held up — the network stood still for a moment, not the server — change
+    /// nothing: they come all at once, each less late than the one before.
+    #[test]
+    fn a_held_up_network_is_not_a_stall() {
+        let mut clock = ServerClock::new();
+        let (mut local, mut server) = (5.0, 100.0);
+        for _ in 0..120 {
+            (local, server) = (local + TICK, server + TICK);
+            clock.observe(server - 0.065, local);
+        }
+        local += 0.5;
+        for _ in 0..30 {
+            server += TICK;
+            clock.observe(server - 0.065, local);
+        }
+        for _ in 0..60 {
+            (local, server) = (local + TICK, server + TICK);
+            clock.observe(server - 0.065, local);
+            let off = clock.now(local).expect("heard") - (server - 0.065);
+            assert!(off.abs() < 1e-6, "the clock moved {off:.4} s");
+        }
     }
 }
