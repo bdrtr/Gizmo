@@ -641,7 +641,7 @@ pub struct SceneSetupInputs {
     /// or culled for them.
     pub sun_shadow_maps: bool,
     /// Whether the eye is in the water (`Renderer::eye_in_water`), whose light is looked up outside the
-    /// view: the cascades' maps are then drawn whole.
+    /// view: the last cascade's map is then drawn whole.
     pub eye_in_water: bool,
     /// Whether this path draws the local lights' layers. The forward-only path does not, and must leave
     /// it off: nothing is planned or culled for maps it never draws, and the lookups would otherwise read
@@ -714,18 +714,17 @@ pub fn collect_scene_setup(world: &World, inputs: &SceneSetupInputs) -> SceneSet
     );
     let cascade_view_projs = cascades.view_projs;
     let resolution = inputs.shadow_settings.resolution.max(1);
-    let cascade_footprints = if inputs.eye_in_water {
-        [crate::renderer::csm::CascadeFootprint::whole(resolution); 4]
-    } else {
-        crate::renderer::csm::cascade_footprints(
-            inputs.camera.view_proj,
-            inputs.camera.position,
-            inputs.camera.forward,
-            &cascades,
-            resolution,
-            lights.sun_angular_radius > 0.0,
-        )
-    };
+    let mut cascade_footprints = crate::renderer::csm::cascade_footprints(
+        inputs.camera.view_proj,
+        inputs.camera.position,
+        inputs.camera.forward,
+        &cascades,
+        resolution,
+        lights.sun_angular_radius > 0.0,
+    );
+    if inputs.eye_in_water {
+        cascade_footprints[3] = crate::renderer::csm::CascadeFootprint::whole(resolution);
+    }
 
     let local_shadows = if inputs.local_shadow_maps {
         LocalShadows::plan(lights.shadow_casters.iter().copied())
@@ -816,6 +815,7 @@ pub fn collect_scene_setup(world: &World, inputs: &SceneSetupInputs) -> SceneSet
                     inputs.shadow_settings.normal_offset,
                 ],
                 resolution: inputs.shadow_settings.resolution,
+                cascade_drawn: cascade_footprints.map(|part| part.uv(resolution)),
             },
             environment: inputs.environment,
             elapsed_time: inputs.elapsed_time,
@@ -1171,12 +1171,13 @@ mod tests {
             [lit.local_shadows.layers()[0].view_proj],
             "then the spot's layer"
         );
-        // Each pass draws the part of its map the view can read; an eye in the water reads all of it.
+        // Each pass draws the part of its map the view can read; an eye in the water reads all of
+        // the last.
         let whole = |s: &SceneSetup| {
-            let part = s.cascade_footprints[0];
+            let part = s.cascade_footprints[3];
             part.width == part.height && part.width == inputs.shadow_settings.resolution
         };
-        assert!(!whole(&lit), "{:?}", lit.cascade_footprints[0]);
+        assert!(!whole(&lit), "{:?}", lit.cascade_footprints[3]);
         let below = collect_scene_setup(
             &world,
             &SceneSetupInputs {
@@ -1187,7 +1188,7 @@ mod tests {
                 ..inputs
             },
         );
-        assert!(whole(&below), "{:?}", below.cascade_footprints[0]);
+        assert!(whole(&below), "{:?}", below.cascade_footprints[3]);
 
         // The forward-only path — the browser's, a phone's — draws the sun's cascades and no local
         // light's layer: it plans none, and keeps no off-screen object for them.

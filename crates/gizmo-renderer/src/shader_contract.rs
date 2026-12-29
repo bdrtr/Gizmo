@@ -219,6 +219,10 @@ fn scene_layout() -> Vec<(&'static str, u32)> {
         ("cloud_moved", offset_of!(SceneUniforms, cloud_moved) as u32),
         ("cloud_state", offset_of!(SceneUniforms, cloud_state) as u32),
         ("night", offset_of!(SceneUniforms, night) as u32),
+        (
+            "cascade_drawn",
+            offset_of!(SceneUniforms, cascade_drawn) as u32,
+        ),
     ]
 }
 

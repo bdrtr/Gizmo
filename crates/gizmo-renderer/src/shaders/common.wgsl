@@ -115,6 +115,9 @@ struct SceneUniforms {
     // `Sky::with_stars`, `Sky::with_moon`: x = the stars' brightness, y = one more than the moon's phase
     // (0 = no moon), z = its radius (radians), w = its brightness.
     night: vec4<f32>,
+    // The part of each cascade's map its pass drew, as uv: xy = its first corner, zw = its last. For a lookup
+    // of a place the view does not show (`sun_over` in `water.wgsl`); the others fall in it.
+    cascade_drawn: array<vec4<f32>, 4>,
 };
 
 // Depth bias in METRES, for every shadow lookup that is a surface's: the cascades' and the local

@@ -978,6 +978,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
                 local: crate::local_shadows::LocalShadows::default(),
                 bias_scale: [1.0, 1.0],
                 resolution: crate::csm::SHADOW_MAP_RES,
+                cascade_drawn: [[0.0, 0.0, 1.0, 1.0]; 4],
             },
             environment: EnvironmentFrame::default(),
             elapsed_time: 0.0,
