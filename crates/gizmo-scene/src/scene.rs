@@ -1007,6 +1007,10 @@ impl SceneData {
                     "[Scene] dosya metin değil — sahne/prefab biçimi RON metnidir; bu dosya \
                      başka bir (muhtemelen ikili, eski) biçimde yazılmış",
                 );
+            } else if e.kind() == std::io::ErrorKind::NotFound {
+                // Often a question and not a fault: a game with no save yet asks for one. The caller
+                // has the answer, and a self-test that asked did not fail (`run_self_test`).
+                tracing::warn!(path = %file_path, "[Scene] sahne dosyası yok");
             } else {
                 tracing::error!(path = %file_path, error = %e, "[Scene] sahne dosyası okunamadı");
             }
