@@ -19,6 +19,11 @@
 //! that last saw it, so nothing has to be cleared before painting (a cell is visible when its stamp
 //! is the current update's).
 //!
+//! **Over hills and walls**: [`SightGrid::update_over`] is the same with a [`SightRelief`], the height of what
+//! stands in each cell. A cell within the radius is then visible only if nothing between rises above the line
+//! from the eye to as high over that cell: what is behind a ridge or a wall is dark, and from higher ground less
+//! of it is. Two eyes of one height see each other or neither does.
+//!
 //! Drawing it is the renderer's fog of war: [`SightGrid::write_texels`] turns one player's cells
 //! into one byte a cell, in the order `gizmo_renderer::fog_of_war::FogOfWar::texels` reads them,
 //! and the facade's `gizmo::rts::sight_to_fog_of_war` does that to a `FogOfWar` and bumps its
@@ -77,13 +82,209 @@ pub struct SightSource {
     pub at: Vec2,
     /// How far it sees, metres. A source whose centre or radius is not finite sees nothing.
     pub radius: f32,
+    /// How high its eyes are over the ground of its cell, metres; 1.7 by default. Read only by
+    /// [`SightGrid::update_over`].
+    pub eye: f32,
 }
 
 impl SightSource {
     /// Eyes at `at` (world `x`, `z`) seeing `radius` metres.
     #[must_use]
     pub fn new(at: Vec2, radius: f32) -> Self {
-        Self { at, radius }
+        Self {
+            at,
+            radius,
+            eye: 1.7,
+        }
+    }
+
+    /// With its eyes `eye` metres over the ground: a tower's, a flyer's.
+    #[must_use]
+    pub fn with_eye(mut self, eye: f32) -> Self {
+        self.eye = eye;
+        self
+    }
+}
+
+/// How high each cell of a [`SightGrid`] stands, for a sight that hills and walls cut
+/// ([`SightGrid::update_over`]). Kept in 1/256 of a metre, so that it is decided alike on every machine.
+///
+/// ```
+/// use gizmo_math::Vec2;
+/// use gizmo_rts::sight::{SightGrid, SightRelief, SightSource};
+///
+/// let mut sight = SightGrid::centred(2.0, 64, 64, 1).unwrap();
+/// // The ground (a `HeightField::height_at`), and a wall 4 m high along z = 6.
+/// let mut relief = SightRelief::from_fn(&sight, |at| 0.02 * at.x);
+/// relief.raise(Vec2::new(-20.0, 6.0), Vec2::new(20.0, 6.5), 4.0);
+/// sight.update_over(0, [SightSource::new(Vec2::ZERO, 20.0)], &relief);
+/// assert!(sight.visible(0, Vec2::new(0.0, 6.2)), "the wall itself");
+/// assert!(!sight.visible(0, Vec2::new(0.0, 14.0)), "behind it");
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SightRelief {
+    origin: [u32; 2],
+    cell: u32,
+    width: u32,
+    depth: u32,
+    heights: Vec<i32>,
+}
+
+impl SightRelief {
+    /// The relief of `grid` whose cells stand as high as `height` says of their centres (world `x`, `z`).
+    #[must_use]
+    pub fn from_fn(grid: &SightGrid, mut height: impl FnMut(Vec2) -> f32) -> Self {
+        let centre = |i: u32| (i as f32 + 0.5) * grid.cell;
+        let rows = 0..grid.depth;
+        let cells = rows.flat_map(|z| (0..grid.width).map(move |x| (x, z)));
+        Self {
+            origin: grid.origin.to_array().map(f32::to_bits),
+            cell: grid.cell.to_bits(),
+            width: grid.width,
+            depth: grid.depth,
+            heights: cells
+                .map(|(x, z)| fixed_height(height(grid.origin + Vec2::new(centre(x), centre(z)))))
+                .collect(),
+        }
+    }
+
+    /// How high cell `(x, z)` stands, metres; `None` outside the grid.
+    #[must_use]
+    pub fn height(&self, cell: (i32, i32)) -> Option<f32> {
+        self.at(cell).map(|h| h as f32 / SUB as f32)
+    }
+
+    /// Sets how high cell `(x, z)` stands, metres. Nothing outside the grid.
+    pub fn set(&mut self, (x, z): (i32, i32), height: f32) {
+        if x >= 0 && z >= 0 && (x as u32) < self.width && (z as u32) < self.depth {
+            self.heights[z as usize * self.width as usize + x as usize] = fixed_height(height);
+        }
+    }
+
+    /// Raises every cell the world rectangle `min..max` (`x`, `z`) touches to `top` metres at least: a wall, a
+    /// building, a wood. To take it away again, [`set`](Self::set) its cells to the ground's height.
+    pub fn raise(&mut self, min: Vec2, max: Vec2, top: f32) {
+        let (origin, cell) = (self.origin.map(f32::from_bits), f32::from_bits(self.cell));
+        let (lo, hi) = (min.min(max).to_array(), min.max(max).to_array());
+        let side = |axis: usize, cells: u32| {
+            let at = |world: f32| {
+                let cell = (f64::from(world) - f64::from(origin[axis])) / f64::from(cell);
+                cell.floor() as i64
+            };
+            at(lo[axis]).max(0)..=at(hi[axis]).min(i64::from(cells) - 1)
+        };
+        if !(min.is_finite() && max.is_finite()) {
+            return;
+        }
+        let top = fixed_height(top);
+        for z in side(1, self.depth) {
+            for x in side(0, self.width) {
+                let height = &mut self.heights[(z * i64::from(self.width) + x) as usize];
+                *height = (*height).max(top);
+            }
+        }
+    }
+
+    fn at(&self, (x, z): (i32, i32)) -> Option<i32> {
+        (x >= 0 && z >= 0 && (x as u32) < self.width && (z as u32) < self.depth)
+            .then(|| self.heights[z as usize * self.width as usize + x as usize])
+    }
+
+    /// Whether it is of `grid`'s cells.
+    fn fits(&self, grid: &SightGrid) -> bool {
+        self.origin == grid.origin.to_array().map(f32::to_bits)
+            && self.cell == grid.cell.to_bits()
+            && (self.width, self.depth) == (grid.width, grid.depth)
+    }
+
+    /// Whether nothing between the cells `from` and `to` rises above the line from `eye` over the one to `eye`
+    /// over the other. The same both ways round.
+    ///
+    /// The line is followed a cell at a time along its longer axis, by the cell nearest to it across that axis;
+    /// where it runs as near to two, by either. From a cell to one that touches it by a corner it goes unless
+    /// both cells beside that corner are in its way.
+    fn clear(&self, from: (i32, i32), to: (i32, i32), eye: i64) -> bool {
+        let (dx, dz) = (
+            i64::from(to.0) - i64::from(from.0),
+            i64::from(to.1) - i64::from(from.1),
+        );
+        let steps = dx.abs().max(dz.abs());
+        if steps < 2 {
+            return true;
+        }
+        let along_x = dx.abs() == steps;
+        let (forward, across) = if along_x {
+            (dx.signum(), dz)
+        } else {
+            (dz.signum(), dx)
+        };
+        // Off the grid an eye stands on the height of the nearest cell, and nothing is in the way.
+        let (width, depth) = (i64::from(self.width), i64::from(self.depth));
+        let ground = |(x, z): (i32, i32)| {
+            let (x, z) = (
+                i64::from(x).clamp(0, width - 1),
+                i64::from(z).clamp(0, depth - 1),
+            );
+            i64::from(self.heights[(z * width + x) as usize]) + eye
+        };
+        let (start, end) = (ground(from), ground(to));
+        // Whether the cell `step` along and `side` across stands above the line, `half` half steps along it.
+        let above = |step: i64, side: i64, half: i64| {
+            let (x, z) = if along_x {
+                (forward * step, side)
+            } else {
+                (side, forward * step)
+            };
+            let (x, z) = (i64::from(from.0) + x, i64::from(from.1) + z);
+            x >= 0
+                && z >= 0
+                && x < width
+                && z < depth
+                && i64::from(self.heights[(z * width + x) as usize]) * 2 * steps
+                    > start * (2 * steps - half) + end * half
+        };
+        // The cells the line can have come by at the last step: the lower of the two across, and which are open.
+        let (mut last, mut open) = (0, [true, false]);
+        for step in 1..=steps {
+            let twice = 2 * across * step + steps;
+            let (nearest, tie) = (
+                twice.div_euclid(2 * steps),
+                twice.rem_euclid(2 * steps) == 0,
+            );
+            // (halfway between two, `nearest` is the upper)
+            let low = nearest - i64::from(tie);
+            let reached = |side: i64| {
+                if step < steps && above(step, side, 2 * step) {
+                    return false;
+                }
+                (0..2).any(|k| {
+                    let was = last + k;
+                    open[k as usize]
+                        && (was == side
+                            || (was - side).abs() == 1
+                                && !(above(step, was, 2 * step - 1)
+                                    && above(step - 1, side, 2 * step - 1)))
+                })
+            };
+            open = [reached(low), tie && reached(low + 1)];
+            if open == [false, false] {
+                return false;
+            }
+            last = low;
+        }
+        true
+    }
+}
+
+/// Metres in 1/[`SUB`] of one. What is not a number is no height at all.
+fn fixed_height(metres: f32) -> i32 {
+    // (kept far enough inside `i64` to be multiplied by a grid's width)
+    const HIGH: f64 = (1 << 28) as f64;
+    let q = (f64::from(metres) * SUB as f64).round();
+    if q.is_nan() {
+        0
+    } else {
+        q.clamp(-HIGH, HIGH) as i32
     }
 }
 
@@ -236,11 +437,39 @@ impl SightGrid {
         player: usize,
         sources: impl IntoIterator<Item = SightSource>,
     ) -> bool {
+        self.update_cut(player, sources, None)
+    }
+
+    /// [`update`](Self::update) where `relief` cuts the sight: a cell within a radius is visible if nothing
+    /// between it and the source's cell rises above the line from the source's [`eye`](SightSource::eye) to as
+    /// high over that cell. The cells next to a source are always in its sight.
+    ///
+    /// It costs the cells between as well as the cells seen, but a cell one source has seen is not worked out
+    /// for the next.
+    ///
+    /// # Panics
+    /// If `player` is not below [`players`](Self::players), or `relief` was made for another grid.
+    pub fn update_over(
+        &mut self,
+        player: usize,
+        sources: impl IntoIterator<Item = SightSource>,
+        relief: &SightRelief,
+    ) -> bool {
+        assert!(relief.fits(self), "sight: the relief is another grid's");
+        self.update_cut(player, sources, Some(relief))
+    }
+
+    fn update_cut(
+        &mut self,
+        player: usize,
+        sources: impl IntoIterator<Item = SightSource>,
+        relief: Option<&SightRelief>,
+    ) -> bool {
         let count = self.players.len();
         let (width, depth) = (i64::from(self.width), i64::from(self.depth));
         // A radius past the grid's width plus its depth covers all of it from anywhere in it.
         let reach = (width + depth) * SUB;
-        let quantised: Vec<(i64, i64, i64)> = sources
+        let quantised: Vec<(i64, i64, i64, i64)> = sources
             .into_iter()
             .filter(|s| s.at.is_finite() && s.radius.is_finite())
             .map(|s| {
@@ -250,6 +479,7 @@ impl SightGrid {
                     self.fixed(s.at.x, self.origin.x),
                     self.fixed(s.at.y, self.origin.y),
                     r.min(reach),
+                    i64::from(fixed_height(s.eye)),
                 )
             })
             .collect();
@@ -289,7 +519,7 @@ impl SightGrid {
         // A cell's centre is at `c * SUB + SUB / 2`; `floor` and `ceil` of a division by `SUB`.
         let floor = |a: i64| a.div_euclid(SUB);
         let ceil = |a: i64| -(-a).div_euclid(SUB);
-        for &(qx, qz, r) in &quantised {
+        for &(qx, qz, r, eye) in &quantised {
             // The cell it stands in, whatever its radius.
             let (cx, cz) = (floor(qx), floor(qz));
             if (0..width).contains(&cx) && (0..depth).contains(&cz) {
@@ -309,7 +539,16 @@ impl SightGrid {
                     floor(qx + span - SUB / 2).min(width - 1),
                 );
                 for col in first..=last {
-                    mark(stamps, (row * width + col) as usize);
+                    let cell = (row * width + col) as usize;
+                    if let Some(relief) = relief {
+                        // (an eye so far off that its cell is no `i32` reaches no cell)
+                        let from = (cx as i32, cz as i32);
+                        if stamps[cell] == now || !relief.clear(from, (col as i32, row as i32), eye)
+                        {
+                            continue;
+                        }
+                    }
+                    mark(stamps, cell);
                 }
             }
         }
@@ -481,6 +720,146 @@ mod tests {
             SightState::Unexplored,
             "player 1 saw nothing"
         );
+    }
+
+    /// Flat ground cuts nothing: the same cells as without it, wherever the eyes are, off the grid as well.
+    #[test]
+    fn over_flat_ground_sight_is_the_radius() {
+        let eyes: Vec<_> = (0..40)
+            .map(|i| {
+                let at = Vec2::new((i * 37 % 83) as f32 - 9.0, (i * 53 % 79) as f32 - 7.0);
+                SightSource::new(at, 3.0 + (i % 9) as f32)
+            })
+            .collect();
+        let (mut open, mut over) = (grid(), grid());
+        let flat = SightRelief::from_fn(&over, |_| 12.5);
+        for n in [40, 17, 0] {
+            open.update(0, eyes[..n].iter().copied());
+            over.update_over(0, eyes[..n].iter().copied(), &flat);
+            assert!(open.states(0).eq(over.states(0)), "{n} eyes");
+            assert_eq!(open.visible_cells(0), over.visible_cells(0));
+        }
+    }
+
+    /// A wall is seen and what is behind it is not, straight or slantwise, however thin; past its end, and over
+    /// it from a tower, the ground behind is seen.
+    #[test]
+    fn a_wall_hides_what_is_behind_it() {
+        let mut s = grid();
+        let mut relief = SightRelief::from_fn(&s, |_| 0.0);
+        relief.raise(Vec2::new(20.5, 0.0), Vec2::new(21.5, 39.0), 3.0);
+        assert_eq!(relief.height((10, 19)), Some(3.0));
+        assert_eq!(relief.height((10, 20)), Some(0.0));
+        assert_eq!(relief.height((9, 5)), Some(0.0));
+        s.update_over(0, [SightSource::new(centre(5, 5), 30.0)], &relief);
+        for z in 0..12 {
+            assert_eq!(s.cell_state(0, (9, z)), SightState::Visible, "before, {z}");
+            assert_eq!(
+                s.cell_state(0, (10, z)),
+                SightState::Visible,
+                "the wall, {z}"
+            );
+            for x in 11..17 {
+                assert_eq!(s.cell_state(0, (x, z)), SightState::Unexplored, "{x} {z}");
+            }
+        }
+        s.update_over(0, [SightSource::new(centre(9, 24), 12.0)], &relief);
+        assert_eq!(
+            s.cell_state(0, (13, 25)),
+            SightState::Visible,
+            "past its end"
+        );
+        let tower = SightSource::new(centre(5, 5), 30.0).with_eye(20.0);
+        s.update_over(0, [tower], &relief);
+        assert_eq!(s.cell_state(0, (16, 5)), SightState::Visible, "over it");
+
+        // Slantwise, a cell touching the next by its corner alone: no line goes between them.
+        let mut relief = SightRelief::from_fn(&s, |_| 0.0);
+        for i in 0..32 {
+            relief.set((i, 31 - i), 3.0);
+        }
+        let mut s = grid();
+        s.update_over(0, [SightSource::new(centre(12, 12), 60.0)], &relief);
+        for z in 0..32 {
+            for x in 0..32 {
+                let seen = s.cell_state(0, (x, z)) == SightState::Visible;
+                assert_eq!(seen, x + z <= 31, "{x} {z}");
+            }
+        }
+    }
+
+    /// Up on a ridge both sides are in sight; from the foot of it the far side is not.
+    #[test]
+    fn a_ridge_hides_its_far_side_from_below() {
+        let mut s = grid();
+        let relief = SightRelief::from_fn(&s, |at| (12.0 - (at.x - 33.0).abs() * 0.8).max(0.0));
+        s.update_over(0, [SightSource::new(centre(16, 16), 24.0)], &relief);
+        for x in 5..28 {
+            assert_eq!(
+                s.cell_state(0, (x, 16)),
+                SightState::Visible,
+                "from the top, {x}"
+            );
+        }
+        let mut s = grid();
+        s.update_over(0, [SightSource::new(centre(8, 16), 40.0)], &relief);
+        for x in 0..32 {
+            let seen = s.cell_state(0, (x, 16)) == SightState::Visible;
+            if x <= 16 || x >= 19 {
+                assert_eq!(seen, x <= 16, "from the foot, {x}");
+            }
+        }
+    }
+
+    /// Over any relief: what one eye sees sees it, eyes together see what each does and in any order, and a
+    /// higher eye sees no less on flat ground with walls.
+    #[test]
+    fn sight_over_a_relief_is_mutual_and_the_eyes_order_is_nothing() {
+        let mut s = SightGrid::new(Vec2::new(-7.0, 3.0), 1.5, 20, 17, 1).unwrap();
+        let rough = SightRelief::from_fn(&s, |at| {
+            ((at.x * 12.9898 + at.y * 78.233).sin() * 43_758.547)
+                .fract()
+                .abs()
+                * 6.0
+        });
+        let at =
+            |x: i32, z: i32| Vec2::new(-7.0 + 1.5 * (x as f32 + 0.5), 3.0 + 1.5 * (z as f32 + 0.5));
+        let cells: Vec<(i32, i32)> = (0..17).flat_map(|z| (0..20).map(move |x| (x, z))).collect();
+        let sees: Vec<Vec<bool>> = cells
+            .iter()
+            .map(|&(x, z)| {
+                s.update_over(0, [SightSource::new(at(x, z), 100.0)], &rough);
+                s.states(0).map(|c| c == SightState::Visible).collect()
+            })
+            .collect();
+        let mut hidden = 0;
+        for (i, row) in sees.iter().enumerate() {
+            for (j, &seen) in row.iter().enumerate() {
+                assert_eq!(seen, sees[j][i], "{:?} and {:?}", cells[i], cells[j]);
+                hidden += usize::from(!seen);
+                let near = (cells[i].0 - cells[j].0)
+                    .abs()
+                    .max((cells[i].1 - cells[j].1).abs());
+                assert!(seen || near > 1, "neighbours");
+            }
+        }
+        assert!(hidden > 20_000, "a rough ground hides: {hidden}");
+        let some = [7, 130, 222, 301];
+        let eyes = some.map(|i| SightSource::new(at(cells[i].0, cells[i].1), 100.0));
+        for eyes in [eyes, [eyes[2], eyes[0], eyes[3], eyes[1]]] {
+            s.update_over(0, eyes, &rough);
+            for (j, state) in s.states(0).enumerate() {
+                let any = some.iter().any(|&i| sees[i][j]);
+                assert_eq!(state == SightState::Visible, any, "{:?}", cells[j]);
+            }
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "another grid's")]
+    fn a_relief_of_another_grid_is_refused() {
+        let relief = SightRelief::from_fn(&SightGrid::centred(2.0, 32, 32, 1).unwrap(), |_| 0.0);
+        grid().update_over(0, [], &relief);
     }
 
     #[test]

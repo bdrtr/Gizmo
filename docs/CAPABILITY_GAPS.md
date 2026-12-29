@@ -2511,8 +2511,11 @@ soldier-frames), the tower's ghost standing at the height last seen while the re
 
 ~~Not done: the edge of sight is the cells' (2 m) staircase, softened only by the texture's bilinear
 filter~~ — **closed 2026-12-30**: `FogOfWar::smooth` draws it through a cubic B-spline, a soft line about a cell
-wider, on both draw paths and for particles; off by default. Line of sight blocked by walls or
-hills is not modelled (the design gives radii, and height only as a bonus the game adds).
+wider, on both draw paths and for particles; off by default. ~~Line of sight blocked by walls or
+hills is not modelled~~ — **closed 2026-12-30**: `SightGrid::update_over` with a `SightRelief`, a height a cell
+(from a function, walls and buildings raised on it). A cell is seen when nothing between rises above the line from
+the eye (`SightSource::eye`, 1.7 m) to as high over the cell; in integers, mutual, and no slantwise wall leaks at its
+corners. 400 eyes of 8–18 m: ~1.0 ms an update on 160 × 160 cells, ~0.4 ms on 80 × 80 (0.11 ms without a relief).
 
 ### C16bg. Ground a game owns: heights, levelled sites, painted layers (2026-12-06, Sovereignty's roadmap [MOTOR #8]; `zemin`)
 
