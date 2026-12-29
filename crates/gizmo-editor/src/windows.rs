@@ -232,7 +232,7 @@ pub fn ui_settings_window(ui: &mut egui::Ui, state: &mut EditorState) {
         ui.separator();
 
         // --- Düzeni Yönet ---
-        egui::CollapsingHeader::new("🪟 Panel Düzeni")
+        egui::CollapsingHeader::new("📐 Panel Düzeni")
             .default_open(false)
             .show(ui, |ui| {
                 if ui.button("💾 Mevcut Düzeni Kaydet").clicked() {

@@ -63,6 +63,9 @@ physics = ["dep:gizmo-physics-core", "dep:gizmo-physics-rigid", "dep:gizmo-physi
 # hook + dev console). It does NOT pull in the editor crate, so a game can use
 # an egui HUD without the full editor.
 egui = ["dep:egui", "dep:egui-winit", "dep:egui-wgpu", "render"]
+# The engine's own faces (`gizmo-renderer`'s feature of the same name) behind egui's in the overlay as
+# well: egui's have no lira sign, tick or cross.
+bundled-font = ["render", "gizmo-renderer/bundled-font"]
 # `editor` is the full in-engine editor (EditorState, scene/game viewport RTT
 # management, scene save/load). It is layered on top of `egui`, and needs
 # `scene` for its save/load request handling.

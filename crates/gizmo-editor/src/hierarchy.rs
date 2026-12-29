@@ -664,7 +664,7 @@ fn row_context_menu(ui: &mut egui::Ui, row: &Row, state: &mut EditorState) {
     }
 
     // Dövüş oyunu kısayolları
-    if ui.button("🥊 Hitbox Ekle (Çocuk)").clicked() {
+    if ui.button("💥 Hitbox Ekle (Çocuk)").clicked() {
         state.spawn_request = Some(crate::editor_state::SpawnKind::Empty);
         state.pending_child_parent = Some(entity);
         state.pending_child_components.push("Hitbox".to_string());

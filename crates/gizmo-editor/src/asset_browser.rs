@@ -178,7 +178,7 @@ fn poll_workspace_pick(state: &mut EditorState) {
 /// The title row: back, the workspace picker and the text filter.
 fn header(ui: &mut egui::Ui, state: &mut EditorState) {
     ui.horizontal(|ui| {
-        ui.heading("🗂️ Asset Browser");
+        ui.heading("📂 Asset Browser");
         ui.separator();
 
         // Geri git

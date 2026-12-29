@@ -851,6 +851,9 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Arrows and shapes in the egui overlay**: `→ ← ▼ ● ▸` and their like drew as empty boxes in its proportional text.
+  The monospace face, which has them, now stands behind it, and with `bundled-font` the engine's Noto Sans too: `₺`.
+  The editor no longer writes the eight signs no face of its had.
 - **A particle stands in the fog of war where it is**, not where the ground behind it is: smoke from a chimney in
   sight was drawn black against unexplored ground, and an unseen fire's sparks in full light against seen ground.
   **Breaking**: `GpuParticleSystem::create_depth_bind_group` takes the renderer's `PostProcessState`. On a GPU:

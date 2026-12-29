@@ -35,7 +35,7 @@ fn rgba(ui: &mut egui::Ui, value: &mut Vec4) {
     }
 }
 
-/// The sprite rows: its image (dropped from the asset browser; ✕ goes back to the engine's white)
+/// The sprite rows: its image (dropped from the asset browser; ✖ goes back to the engine's white)
 /// and how it is sampled, its normal map, size, colour, anchor, the part of the image drawn, flips,
 /// layer, whether the scene's lights reach it, and where it lives — the world or the window. Each
 /// animatable field has its ◆. (A sprite had no section in the studio until 2026-11-16: it could be
@@ -322,7 +322,7 @@ fn rich_rows(ui: &mut egui::Ui, text: &mut Text, state: &std::cell::RefCell<&mut
                     .changed();
                 if look.is_some()
                     && ui
-                        .small_button("✕")
+                        .small_button("✖")
                         .on_hover_text("Bu parçayı sil")
                         .clicked()
                 {
@@ -401,7 +401,7 @@ fn rich_rows(ui: &mut egui::Ui, text: &mut Text, state: &std::cell::RefCell<&mut
     }
 }
 
-/// The text rows: what it says, its face (dropped from the asset browser; ✕ goes back to the
+/// The text rows: what it says, its face (dropped from the asset browser; ✖ goes back to the
 /// engine's default), size, colour, anchor, alignment, wrap width, the vertical layout, and where it
 /// lives — the window, a point of the window, or the world. Each animatable field has its ◆. A rich
 /// text (with `spans`) is edited as its parts, each with its look. (A text had no section in the studio

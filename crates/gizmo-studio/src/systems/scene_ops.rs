@@ -210,7 +210,7 @@ fn add_requested_component(
     }
 }
 
-/// The inspector's ✕ on a component (`EditorState::remove_component_request`).
+/// The inspector's ✖ on a component (`EditorState::remove_component_request`).
 fn remove_requested_component(
     world: &mut World,
     editor_state: &mut EditorState,
@@ -271,7 +271,7 @@ fn rebuild_nav_grid(world: &mut World, editor_state: &mut EditorState) {
         })
         .is_some();
     if existing {
-        editor_state.log_info("🤖 Gezinme ızgarasının yeniden kurulması istendi...");
+        editor_state.log_info("🔄 Gezinme ızgarasının yeniden kurulması istendi...");
     } else {
         let grid = match world.get_resource::<gizmo::physics::world::PhysicsWorld>() {
             Some(physics) => gizmo::ai::pathfinding::NavGrid::fitted_to(
@@ -286,7 +286,7 @@ fn rebuild_nav_grid(world: &mut World, editor_state: &mut EditorState) {
             ),
         };
         editor_state.log_info(&format!(
-            "🤖 NavGrid yoktu — statik geometriye göre kuruldu ({}×{} hücre, {} m)",
+            "🔄 NavGrid yoktu — statik geometriye göre kuruldu ({}×{} hücre, {} m)",
             grid.width, grid.height, grid.cell_size
         ));
         world.insert_resource(grid);
@@ -1089,7 +1089,7 @@ mod tests {
         e
     }
 
-    /// **The hierarchy's "🥊 Hitbox Ekle (Çocuk)" makes a child under the entity, carrying a
+    /// **The hierarchy's "💥 Hitbox Ekle (Çocuk)" makes a child under the entity, carrying a
     /// `Hitbox` and named after it** — linked both ways, in the same frame. The link went through a
     /// hand-written copy of `add_child`, and the component through arms of its own for `Hitbox` and
     /// `Hurtbox` beside the ➕ menu's (2026-11-22: `add_child`, and the menu's own path).

@@ -213,7 +213,7 @@ fn plain_shortcuts(
         }
         editor_state.clear_selection();
         if count > 0 {
-            editor_state.status_message = format!("👁‍🗨 {} obje gizlendi (Alt+H ile göster)", count);
+            editor_state.status_message = format!("👁 {} obje gizlendi (Alt+H ile göster)", count);
         }
     }
 

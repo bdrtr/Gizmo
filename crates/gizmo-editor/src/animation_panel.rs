@@ -93,7 +93,7 @@ pub fn ui_animation(ui: &mut egui::Ui, world: &World, state: &mut EditorState) {
         }
         empty(ui, "Seçili varlıkta animasyon oynatıcısı yok.");
         if ui
-            .button("＋ Dönüşüm animasyonu")
+            .button("➕ Dönüşüm animasyonu")
             .on_hover_text("Bu varlığın konumunu, dönüşünü ve ölçeğini anahtarla")
             .clicked()
         {
