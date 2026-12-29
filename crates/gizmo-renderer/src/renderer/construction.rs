@@ -944,6 +944,7 @@ pub(crate) fn native_device_features(adapter: &wgpu::Adapter) -> wgpu::Features 
             & (crate::gpu_timer::GpuTimer::FEATURES
                 | wgpu::Features::INDIRECT_FIRST_INSTANCE
                 | wgpu::Features::MULTIVIEW
+                | wgpu::Features::DUAL_SOURCE_BLENDING
                 | wgpu::Features::SHADER_EARLY_DEPTH_TEST))
 }
 

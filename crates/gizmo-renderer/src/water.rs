@@ -822,8 +822,13 @@ pub(crate) struct InsidePasses {
     even: wgpu::RenderPipeline,
     water: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
-    /// The shafts of a frame this size, as marched and evened: each a target, and it as group 1.
-    targets: Option<((u32, u32), [(wgpu::TextureView, wgpu::BindGroup); 2])>,
+    /// Whether `water` blends over the frame — what it lets through of it, and what it adds — rather than
+    /// reading a copy of it.
+    blends: bool,
+    /// The shafts of a frame this size, as marched and evened.
+    targets: Option<((u32, u32), [wgpu::TextureView; 2])>,
+    /// What is bound as the air's light where there is none.
+    no_air: wgpu::TextureView,
 }
 
 /// How much sun, and how long the line was: a length in metres wants the range, not the bits.
@@ -832,21 +837,32 @@ const SHAFTS_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
 
 #[cfg(not(gizmo_forward_only))]
 impl InsidePasses {
+    /// `may_blend`: whether the water is blended over the frame where the device can.
     pub(crate) fn new(
         device: &wgpu::Device,
         global: &wgpu::BindGroupLayout,
         shadow: &wgpu::BindGroupLayout,
+        may_blend: bool,
     ) -> Self {
-        let shader = crate::pipeline::load_shader_composed(
+        let blends = may_blend
+            && device
+                .features()
+                .contains(wgpu::Features::DUAL_SOURCE_BLENDING);
+        let shader = crate::pipeline::shaders::load_shader_composed_with(
             device,
             "demo/assets/shaders/water.wgsl",
             include_str!("shaders/water.wgsl"),
             "Underwater Shader",
+            &[(
+                "INSIDE_BLENDS",
+                naga_oil::compose::ShaderDefValue::Bool(blends),
+            )],
         );
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("underwater shafts"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 9,
+            // The shafts, and the air's light the water is laid over (`t_air`).
+            entries: &[9, 10].map(|binding| wgpu::BindGroupLayoutEntry {
+                binding,
                 visibility: wgpu::ShaderStages::FRAGMENT,
                 ty: wgpu::BindingType::Texture {
                     multisampled: false,
@@ -854,9 +870,9 @@ impl InsidePasses {
                     sample_type: wgpu::TextureSampleType::Float { filterable: false },
                 },
                 count: None,
-            }],
+            }),
         });
-        let pipeline = |label, entry, own, format, write_mask| {
+        let pipeline = |label, entry, own, format, blend, write_mask| {
             let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some(label),
                 bind_group_layouts: &[Some(global), own, Some(shadow)],
@@ -877,7 +893,7 @@ impl InsidePasses {
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format,
-                        blend: None,
+                        blend,
                         write_mask,
                     })],
                 }),
@@ -888,12 +904,27 @@ impl InsidePasses {
                 cache: None,
             })
         };
+        // (a texel of no light, as wgpu clears it)
+        let no_air = device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("no air over the water"),
+                size: wgpu::Extent3d::default(),
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba16Float,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+            .create_view(&wgpu::TextureViewDescriptor::default());
         Self {
+            no_air,
             shafts: pipeline(
                 "underwater shafts",
                 "fs_shafts",
                 None,
                 SHAFTS_FORMAT,
+                None,
                 wgpu::ColorWrites::ALL,
             ),
             even: pipeline(
@@ -901,6 +932,7 @@ impl InsidePasses {
                 "fs_shafts_even",
                 Some(&layout),
                 SHAFTS_FORMAT,
+                None,
                 wgpu::ColorWrites::ALL,
             ),
             water: pipeline(
@@ -908,15 +940,30 @@ impl InsidePasses {
                 "fs_inside",
                 Some(&layout),
                 wgpu::TextureFormat::Rgba16Float,
+                blends.then_some(wgpu::BlendState {
+                    color: wgpu::BlendComponent {
+                        src_factor: wgpu::BlendFactor::One,
+                        dst_factor: wgpu::BlendFactor::Src1,
+                        operation: wgpu::BlendOperation::Add,
+                    },
+                    alpha: wgpu::BlendComponent::REPLACE,
+                }),
                 // The HDR target's alpha is the fog of war's weight, which this keeps.
                 wgpu::ColorWrites::COLOR,
             ),
             layout,
+            blends,
             targets: None,
         }
     }
 
-    /// Draws them over `frame`, whose size is `size`.
+    /// Whether the frame's colour need not be copied for it.
+    pub(crate) fn blends(&self) -> bool {
+        self.blends
+    }
+
+    /// Draws them over `frame`, whose size is `size`, and the air's light first (`air`, the march's texture:
+    /// `volumetric.rs`) — which it lays on itself only where it [blends](Self::blends).
     pub(crate) fn record(
         &mut self,
         device: &wgpu::Device,
@@ -924,10 +971,11 @@ impl InsidePasses {
         (frame, size): (&wgpu::TextureView, (u32, u32)),
         global: &wgpu::BindGroup,
         shadow: &wgpu::BindGroup,
+        air: Option<&wgpu::TextureView>,
     ) {
         if self.targets.as_ref().is_none_or(|t| t.0 != size) {
             let target = || {
-                let view = device
+                device
                     .create_texture(&wgpu::TextureDescriptor {
                         label: Some("underwater shafts"),
                         size: wgpu::Extent3d {
@@ -943,22 +991,27 @@ impl InsidePasses {
                             | wgpu::TextureUsages::TEXTURE_BINDING,
                         view_formats: &[],
                     })
-                    .create_view(&wgpu::TextureViewDescriptor::default());
-                let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("underwater shafts"),
-                    layout: &self.layout,
-                    entries: &[wgpu::BindGroupEntry {
-                        binding: 9,
-                        resource: wgpu::BindingResource::TextureView(&view),
-                    }],
-                });
-                (view, group)
+                    .create_view(&wgpu::TextureViewDescriptor::default())
             };
             self.targets = Some((size, [target(), target()]));
         }
-        let Some((_, [(marched, marched_group), (even, even_group)])) = &self.targets else {
+        let Some((_, [marched, even])) = &self.targets else {
             return;
         };
+        // (made a frame at a time: the air's texture is another's to make again)
+        let own = |shafts: &wgpu::TextureView| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("underwater shafts"),
+                layout: &self.layout,
+                entries: &[(9, shafts), (10, air.unwrap_or(&self.no_air))].map(
+                    |(binding, view)| wgpu::BindGroupEntry {
+                        binding,
+                        resource: wgpu::BindingResource::TextureView(view),
+                    },
+                ),
+            })
+        };
+        let (marched_group, even_group) = (own(marched), own(even));
         let clear = wgpu::LoadOp::Clear(wgpu::Color::BLACK);
         for (label, pipeline, view, load, own) in [
             ("Underwater shafts", &self.shafts, marched, clear, None),
@@ -967,14 +1020,14 @@ impl InsidePasses {
                 &self.even,
                 even,
                 clear,
-                Some(marched_group),
+                Some(&marched_group),
             ),
             (
                 "Underwater",
                 &self.water,
                 frame,
                 wgpu::LoadOp::Load,
-                Some(even_group),
+                Some(&even_group),
             ),
         ] {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

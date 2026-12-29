@@ -1,3 +1,6 @@
+enable dual_source_blending;
+// (For `fs_inside` under `INSIDE_BLENDS`; the first line, as naga_oil takes a directive nowhere else. A module
+// that does not use it is composed without it.)
 // SceneUniforms from gizmo::common. Elapsed time is `cascade_params.z` — this file read it from
 // `camera_pos.w` until 2026-08-24, which is a slot `frame_uniforms.rs` fills with a constant 1.0
 // and `gpu_types.rs` documents as unused. Nothing caught it because no pass had ever bound this
@@ -1263,6 +1266,32 @@ fn vs_inside(@builtin(vertex_index) vi: u32) -> InsideOutput {
 @group(1) @binding(9)
 var t_shafts: texture_2d<f32>;
 
+#ifdef INSIDE_BLENDS
+// The air's light before the frame (`volumetric.wgsl`'s march: a = how far each texel's line went).
+@group(1) @binding(10)
+var t_air: texture_2d<f32>;
+
+// The march's four texels round `uv` for a line `dist` long: `volumetric_apply.wgsl`, whose pass this is in the
+// water's place.
+fn air_here(uv: vec2<f32>, dist: f32) -> vec3<f32> {
+    let low = vec2<i32>(textureDimensions(t_air));
+    let p = uv * vec2<f32>(low) - 0.5;
+    let base = vec2<i32>(floor(p));
+    let f = p - floor(p);
+    var sum = vec3<f32>(0.0);
+    var weight = 0.0;
+    for (var k = 0; k < 4; k += 1) {
+        let corner = vec2<i32>(k & 1, k >> 1);
+        let texel = textureLoad(t_air, clamp(base + corner, vec2<i32>(0), low - 1), 0);
+        let bilinear = select(1.0 - f.x, f.x, corner.x == 1) * select(1.0 - f.y, f.y, corner.y == 1);
+        let w = bilinear / (0.01 + abs(texel.a - dist) / max(dist, 0.1));
+        sum += texel.rgb * w;
+        weight += w;
+    }
+    return sum / max(weight, 1e-6);
+}
+#endif
+
 // How far along a line `dist` long the shafts are marched: past it the water has taken them.
 fn shaft_reach(dist: f32) -> f32 {
     return min(dist, 1.4 / water.extinction.g);
@@ -1369,8 +1398,20 @@ fn shafts_here(at: vec2<f32>, dist: f32) -> f32 {
     return sum / max(weight, 1.0e-6);
 }
 
+// The water over the frame: what it adds, and how much of what stands behind it it lets through — blended
+// by the target where the device can take both from one shader, or else laid over a copy of the frame. (A
+// frame's copy is a millisecond's quarter at 1080p on a laptop's GPU, for a pixel read back in its own place.)
+struct InsideColour {
+#ifdef INSIDE_BLENDS
+    @location(0) @blend_src(0) added: vec4<f32>,
+    @location(0) @blend_src(1) kept: vec4<f32>,
+#else
+    @location(0) colour: vec4<f32>,
+#endif
+};
+
 @fragment
-fn fs_inside(in: InsideOutput) -> @location(0) vec4<f32> {
+fn fs_inside(in: InsideOutput) -> InsideColour {
     let pixel = vec2<i32>(in.position.xy);
     let dims = vec2<f32>(textureDimensions(t_behind_depth));
     let eye = scene.camera_pos.xyz;
@@ -1383,13 +1424,23 @@ fn fs_inside(in: InsideOutput) -> @location(0) vec4<f32> {
     let near = scene.cascade_params.x;
     let start = ray * (near / max(dot(ray, scene.camera_forward.xyz), 0.1));
     let under = in.surface.x + dot(in.surface.yz, start.xz) - (eye.y + start.y);
+    let there = behind_point(pixel);
+    // (as far as the march reports a line to the sky)
+    var dist = 1.0e4;
+#ifdef INSIDE_BLENDS
+    if (there.w > 0.0) {
+        dist = distance(there.xyz, eye);
+    }
+    let air = air_here(uv, dist);
+    if (under <= 0.0) {
+        return InsideColour(vec4<f32>(air, 1.0), vec4<f32>(1.0));
+    }
+#else
     if (under <= 0.0) {
         discard;
     }
-
-    var colour = textureLoad(t_behind, pixel, 0).rgb;
-    let there = behind_point(pixel);
-    var dist = 1.0e4;
+#endif
+    var kept = vec3<f32>(1.0);
     let to_sun = sun_in_water();
     let has_sun = scene.sun_direction.w;
     if (there.w > 0.0) {
@@ -1398,7 +1449,7 @@ fn fs_inside(in: InsideOutput) -> @location(0) vec4<f32> {
         // on what is turned up, softer the deeper it falls.
         let deep = max(water.shape.y - there.y, 0.0);
         if (deep > 0.25) {
-            colour *= exp(-down_loss() * deep);
+            kept *= exp(-down_loss() * deep);
             let across = behind_point(pixel + vec2<i32>(1, 0));
             let down = behind_point(pixel + vec2<i32>(0, 1));
             var face = cross(across.xyz - there.xyz, down.xyz - there.xyz);
@@ -1411,7 +1462,7 @@ fn fs_inside(in: InsideOutput) -> @location(0) vec4<f32> {
                 let entry = there.xyz + to_sun * (deep / to_sun.y);
                 let sharp = clamp(deep * 0.7, 0.0, 1.0) * exp(-deep * 0.05) * exp(-dist * 0.03);
                 let net = light_net(entry.xz, t) - 1.0;
-                colour *= max(1.0 + water.inside.a * has_sun * turned * sharp * net * 0.9 * sun_over(mix(there.xyz + to_sun * 0.3, entry, water.open.x)), 0.15);
+                kept *= max(1.0 + water.inside.a * has_sun * turned * sharp * net * 0.9 * sun_over(mix(there.xyz + to_sun * 0.3, entry, water.open.x)), 0.15);
             }
         }
     }
@@ -1434,9 +1485,17 @@ fn fs_inside(in: InsideOutput) -> @location(0) vec4<f32> {
         let marched = (1.0 - exp(-loss.g * reach)) / max(1.0 - exp(-loss.g * dist), 1.0e-4);
         shafts = mix(open, shafts_here(in.position.xy, dist), clamp(marched, 0.0, 1.0) * strength);
     }
-    colour = colour * exp(-loss * dist)
-        + (water_glow(ray, in.sky_light) + water_sunglow(ray) * shafts) * gathered;
+    kept *= exp(-loss * dist);
+    let added = (water_glow(ray, in.sky_light) + water_sunglow(ray) * shafts) * gathered;
     // The waterline: the skin of water drawn up against the glass, a dark edge.
     let skin = clamp(under / (0.05 * near), 0.0, 1.0);
-    return vec4<f32>(colour * mix(0.35, 1.0, skin), 1.0);
+    let dark = mix(0.35, 1.0, skin);
+    var out: InsideColour;
+#ifdef INSIDE_BLENDS
+    out.added = vec4<f32>((air * kept + added) * dark, 1.0);
+    out.kept = vec4<f32>(kept * dark, 1.0);
+#else
+    out.colour = vec4<f32>((textureLoad(t_behind, pixel, 0).rgb * kept + added) * dark, 1.0);
+#endif
+    return out;
 }

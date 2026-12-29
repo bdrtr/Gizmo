@@ -1834,6 +1834,64 @@ fn the_sun_s_haze_stays_over_the_water() {
     assert!(under.abs() < 0.002, "the air's haze under water: {under}");
 }
 
+/// **The water blended over the frame is the water laid over a copy of it** (`inside_water_reads_a_copy`), the
+/// air's light under it too: from the deep, and with the waterline across the picture.
+#[cfg(not(gizmo_forward_only))]
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn water_blended_over_the_frame_is_water_over_its_copy() {
+    let seen = |height: f32, copied: bool, haze: f32| {
+        draw(move |scene| {
+            let inside = Underwater::new(Vec3::new(0.02, 0.17, 0.24), 30.0);
+            let water = Water::new(Sea::still(0.0)).with_inside(inside);
+            scene.renderer.set_water(water);
+            if copied {
+                scene.renderer.draw_inside_water_over_a_copy();
+                assert!(scene.renderer.inside_water_reads_a_copy());
+            }
+            scene.renderer.enable_volumetric();
+            if let Some(air) = scene.renderer.volumetric.as_mut() {
+                air.enabled = true;
+                air.params.bulb_scatter = haze;
+            }
+            let world = &mut *scene.world;
+            water_surface(world, 0.5, 96, 1.0);
+            marker(
+                world,
+                Vec3::new(1.5, -1.0, -6.0),
+                1.0,
+                Vec4::new(0.9, 0.3, 0.1, 1.0),
+            );
+            for y in [-1.0, 1.0] {
+                world.spawn_bundle((
+                    Transform::new(Vec3::new(-1.0, y, -5.0)),
+                    GlobalTransform::default(),
+                    PointLight::new(Vec3::ONE, 60.0, 12.0),
+                ));
+            }
+            let ahead = -std::f32::consts::FRAC_PI_2;
+            camera(world, Vec3::new(0.0, height, 0.0), ahead, 0.0);
+        })
+    };
+    let worst = |a: &[[u8; 3]], b: &[[u8; 3]]| {
+        let apart = |(a, b): (&[u8; 3], &[u8; 3])| (0..3).map(|i| a[i].abs_diff(b[i])).max();
+        a.iter().zip(b).filter_map(apart).max().unwrap_or(0)
+    };
+    for height in [-2.0, 0.0] {
+        let (Some(blended), Some(copied), Some(clear)) = (
+            seen(height, false, 0.02),
+            seen(height, true, 0.02),
+            seen(height, false, 0.0),
+        ) else {
+            return;
+        };
+        let (apart, haze) = (worst(&blended, &copied), worst(&blended, &clear));
+        eprintln!("eye at {height}: {apart} levels apart, the air's light {haze}");
+        assert!(haze > 8, "no light in the air to look at: {haze} levels");
+        assert!(apart <= 2, "eye at {height}: {apart} levels apart");
+    }
+}
+
 /// From over the water, its inside changes nothing.
 #[test]
 #[ignore = "requires a GPU adapter"]

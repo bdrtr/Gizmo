@@ -307,8 +307,11 @@ pub(crate) fn shader_dir_copy(file: &str) -> Option<String> {
 fn engine_composer() -> Result<naga_oil::compose::Composer, String> {
     use naga_oil::compose::{ComposableModuleDescriptor, Composer, ShaderLanguage};
     // And half floats in a word, as a compact set's copies have them: every device wgpu has takes them.
-    let capabilities =
-        naga::valid::Capabilities::default() | naga::valid::Capabilities::SHADER_FLOAT16_IN_FLOAT32;
+    // And two colours of one shader to blend with, which not every device has: the pipeline that asks for
+    // them looks first (`water::InsidePasses`), and wgpu checks the composed shader against the device.
+    let capabilities = naga::valid::Capabilities::default()
+        | naga::valid::Capabilities::SHADER_FLOAT16_IN_FLOAT32
+        | naga::valid::Capabilities::DUAL_SOURCE_BLENDING;
     let mut composer = Composer::default().with_capabilities(capabilities);
     // pbr_ext imports gizmo::common, so it must be registered after common. Only shaders that
     // `#import gizmo::pbr_ext` pull it in; registering it is otherwise inert. Material after
