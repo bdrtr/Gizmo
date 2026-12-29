@@ -66,6 +66,11 @@ const EXCEPTIONS: &[(&str, &str)] = &[
          from anything that reads movement.",
     ),
     (
+        "crates/gizmo-app/src/windowed/android_input.rs",
+        "the same layer on Android: where each of its keycodes is on a keyboard, for the events read \
+         there while a gamepad is connected. Every key is in it; it PRODUCES codes and reads none.",
+    ),
+    (
         "crates/gizmo-app/src/windowed/keys.rs",
         "the same layer's keys by letter: the alphabet's key codes, which it PRODUCES from what a key \
          writes (`App::with_keys_by_letter`). W is in it as Q is.",
