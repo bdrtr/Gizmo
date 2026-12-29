@@ -10,6 +10,7 @@ use wgpu::util::DeviceExt;
 pub mod error;
 pub mod loaders;
 mod moving;
+pub(crate) mod pace;
 pub mod preload;
 pub mod primitives;
 /// Meshes generated in code rather than loaded — extrusions and solids.

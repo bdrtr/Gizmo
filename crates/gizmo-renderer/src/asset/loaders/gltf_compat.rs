@@ -15,6 +15,7 @@ use std::path::Path;
 use serde_json::{json, Map, Value};
 
 use super::meshopt::{self, Filter};
+use crate::asset::pace::{at_once, Pace};
 
 const MESHOPT: &str = "EXT_meshopt_compression";
 const QUANT: &str = "KHR_mesh_quantization";
@@ -478,51 +479,69 @@ fn glb(json: &Value, bin: &[u8]) -> Vec<u8> {
     out
 }
 
+type Imported = (
+    gltf::Document,
+    Vec<gltf::buffer::Data>,
+    Vec<gltf::image::Data>,
+);
+
 /// `gltf::import` for a path, through [`normalize`] when the file requires what the `gltf` crate refuses.
 ///
 /// The file is read through [`gizmo_core::vfs`], so a mounted one (a pack in the browser or an
 /// APK) imports as one on disk does. A file that names buffers or images beside it is imported from
 /// its folder by the `gltf` crate, which reads only the disk.
-pub(crate) fn import(
-    path: &str,
-) -> Result<
-    (
-        gltf::Document,
-        Vec<gltf::buffer::Data>,
-        Vec<gltf::image::Data>,
-    ),
-    gltf::Error,
-> {
-    let bytes = gizmo_core::vfs::read(path).map_err(gltf::Error::Io)?;
-    let base = Path::new(path).parent();
-    match normalize(&bytes, base) {
-        Ok(Some(plain)) => gltf::import_slice(&plain),
-        // (from the bytes read: `gltf::import(path)` went to the disk again, where a mounted
-        // file is not, and every model in a phone's pack failed to load)
-        Ok(None) => match gltf::import_slice(&bytes) {
-            Err(gltf::Error::ExternalReferenceInSliceImport) => gltf::import(path),
-            imported => imported,
-        },
-        Err(e) => Err(gltf::Error::Io(std::io::Error::other(e.to_string()))),
-    }
+pub(crate) fn import(path: &str) -> Result<Imported, gltf::Error> {
+    at_once(import_paced(path, &Pace::default()))
 }
 
 /// `gltf::import_slice`, through [`normalize`] when the bytes require what the `gltf` crate refuses.
-pub(crate) fn import_slice(
-    bytes: &[u8],
-) -> Result<
-    (
-        gltf::Document,
-        Vec<gltf::buffer::Data>,
-        Vec<gltf::image::Data>,
-    ),
-    gltf::Error,
-> {
-    match normalize(bytes, None) {
-        Ok(Some(plain)) => gltf::import_slice(&plain),
-        Ok(None) => gltf::import_slice(bytes),
-        Err(e) => Err(gltf::Error::Io(std::io::Error::other(e.to_string()))),
+pub(crate) fn import_slice(bytes: &[u8]) -> Result<Imported, gltf::Error> {
+    at_once(import_slice_paced(bytes, &Pace::default()))
+}
+
+/// [`import`], stopping as `pace` says.
+pub(crate) async fn import_paced(path: &str, pace: &Pace) -> Result<Imported, gltf::Error> {
+    let bytes = gizmo_core::vfs::read(path).map_err(gltf::Error::Io)?;
+    pace.rest().await;
+    match plain(&bytes, Path::new(path).parent())? {
+        Some(plain) => import_plain(&plain, pace).await,
+        // (from the bytes read: `gltf::import(path)` went to the disk again, where a mounted
+        // file is not, and every model in a phone's pack failed to load)
+        None => match import_plain(&bytes, pace).await {
+            Err(gltf::Error::ExternalReferenceInSliceImport) => gltf::import(path),
+            imported => imported,
+        },
     }
+}
+
+/// [`import_slice`], stopping as `pace` says.
+pub(crate) async fn import_slice_paced(bytes: &[u8], pace: &Pace) -> Result<Imported, gltf::Error> {
+    match plain(bytes, None)? {
+        Some(plain) => import_plain(&plain, pace).await,
+        None => import_plain(bytes, pace).await,
+    }
+}
+
+fn plain(bytes: &[u8], base: Option<&Path>) -> Result<Option<Vec<u8>>, gltf::Error> {
+    normalize(bytes, base).map_err(|e| gltf::Error::Io(std::io::Error::other(e.to_string())))
+}
+
+/// `gltf::import_slice`, an image at a time: decoding them is most of an import.
+async fn import_plain(bytes: &[u8], pace: &Pace) -> Result<Imported, gltf::Error> {
+    pace.rest().await;
+    let gltf::Gltf { document, blob } = gltf::Gltf::from_slice(bytes)?;
+    pace.rest().await;
+    let buffers = gltf::import_buffers(&document, None, blob)?;
+    let mut images = Vec::with_capacity(document.images().len());
+    for image in document.images() {
+        pace.rest().await;
+        images.push(gltf::image::Data::from_source(
+            image.source(),
+            None,
+            &buffers,
+        )?);
+    }
+    Ok((document, buffers, images))
 }
 
 #[cfg(test)]

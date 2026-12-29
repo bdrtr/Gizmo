@@ -1012,6 +1012,7 @@ mod closed_tests {
     #[test]
     fn meshes_uploaded_together_are_what_each_is_alone() {
         use super::PreparedMesh;
+        use crate::asset::pace::{at_once, Pace};
         let device = noop();
         let lists = [
             crate::asset::AssetManager::plane_subdivided_data(2.0, 3),
@@ -1023,7 +1024,11 @@ mod closed_tests {
             let of = |(i, list): (usize, &Vec<_>)| (PreparedMesh::welded(list), format!("m{i}"));
             lists.iter().enumerate().map(of).collect::<Vec<_>>()
         };
-        let shared = PreparedMesh::upload_together(&device, prepared());
+        let shared = at_once(PreparedMesh::upload_together(
+            &device,
+            prepared(),
+            &Pace::default(),
+        ));
         let size = std::mem::size_of::<crate::gpu_types::GpuVertex>() as u64;
         let (mut vertex, mut index) = (0, 0);
         for (mesh, (alone, source)) in shared.iter().zip(prepared()) {
@@ -1059,7 +1064,12 @@ mod closed_tests {
         assert_eq!(shared[1].lod_vbufs.len(), 1, "a second level is among them");
         assert_eq!(u64::from(vertex) * size, shared[0].vbuf.size());
 
-        let split = PreparedMesh::upload_within(&device, prepared(), shared[0].vbuf.size() - 1);
+        let split = at_once(PreparedMesh::upload_within(
+            &device,
+            prepared(),
+            shared[0].vbuf.size() - 1,
+            &Pace::default(),
+        ));
         assert_eq!(split.len(), 3);
         assert!(split
             .iter()

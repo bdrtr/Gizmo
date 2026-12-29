@@ -6,6 +6,7 @@ use gizmo_math::{Aabb, Vec3};
 use wgpu::util::DeviceExt;
 
 use super::{lightmap_corners, triangles_close, LightmapCorner, Mesh};
+use crate::asset::pace::Pace;
 use crate::components::MeshData;
 use crate::gpu_types::{pack_vertices, CompactVertex, GpuVertex, Vertex};
 
@@ -50,6 +51,39 @@ impl Indices {
             Indices::Wide(indices)
         }
     }
+}
+
+/// A buffer of `contents`, copied in a piece at a time; `None` for no contents.
+async fn shared_buffer(
+    device: &wgpu::Device,
+    label: &str,
+    contents: &[u8],
+    usage: wgpu::BufferUsages,
+    pace: &Pace,
+) -> Option<Arc<wgpu::Buffer>> {
+    const PIECE: usize = 2 << 20;
+    if contents.is_empty() {
+        return None;
+    }
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(label),
+        size: (contents.len() as u64).next_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT),
+        usage,
+        mapped_at_creation: true,
+    });
+    for (i, piece) in contents.chunks(PIECE).enumerate() {
+        pace.rest().await;
+        let at = (i * PIECE) as u64;
+        // (the last piece may be two bytes short of a range that can be mapped)
+        let len = (piece.len() as u64).next_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT);
+        let mut range = buffer
+            .slice(at..at + len)
+            .get_mapped_range_mut()
+            .expect("mapped when it was made");
+        range.slice(..piece.len()).copy_from_slice(piece);
+    }
+    buffer.unmap();
+    Some(Arc::new(buffer))
 }
 
 impl PreparedMesh {
@@ -183,44 +217,50 @@ impl PreparedMesh {
     ///
     /// One vertex buffer, one of 16-bit indices and one of 32-bit ones — more where the device would
     /// not hold them in one. A compact mesh, which is another vertex layout, has buffers of its own.
-    pub(crate) fn upload_together(
+    pub(crate) async fn upload_together(
         device: &wgpu::Device,
         meshes: Vec<(PreparedMesh, String)>,
+        pace: &Pace,
     ) -> Vec<Mesh> {
-        Self::upload_within(device, meshes, device.limits().max_buffer_size)
+        Self::upload_within(device, meshes, device.limits().max_buffer_size, pace).await
     }
 
     /// [`upload_together`](Self::upload_together), with no shared buffer larger than `limit` bytes.
-    pub(super) fn upload_within(
+    pub(super) async fn upload_within(
         device: &wgpu::Device,
         meshes: Vec<(PreparedMesh, String)>,
         limit: u64,
+        pace: &Pace,
     ) -> Vec<Mesh> {
         let mut done = Vec::with_capacity(meshes.len());
         let mut group = Vec::new();
         let (mut vertices, mut indices) = (0, 0);
         for (mesh, source) in meshes {
             if matches!(mesh.vertices, Vertices::Compact(_)) {
-                done.extend(Self::upload_group(device, std::mem::take(&mut group)));
+                done.extend(Self::upload_group(device, std::mem::take(&mut group), pace).await);
                 (vertices, indices) = (0, 0);
                 done.push(mesh.upload(device, Vec3::ZERO, source));
                 continue;
             }
             let (v, i) = mesh.bytes();
             if vertices + v > limit || indices + i > limit {
-                done.extend(Self::upload_group(device, std::mem::take(&mut group)));
+                done.extend(Self::upload_group(device, std::mem::take(&mut group), pace).await);
                 (vertices, indices) = (0, 0);
             }
             vertices += v;
             indices += i;
             group.push((mesh, source));
         }
-        done.extend(Self::upload_group(device, group));
+        done.extend(Self::upload_group(device, group, pace).await);
         done
     }
 
     /// One set of shared buffers, for `group`: none of it compact.
-    fn upload_group(device: &wgpu::Device, group: Vec<(PreparedMesh, String)>) -> Vec<Mesh> {
+    async fn upload_group(
+        device: &wgpu::Device,
+        group: Vec<(PreparedMesh, String)>,
+        pace: &Pace,
+    ) -> Vec<Mesh> {
         if group.len() < 2 {
             let alone = |(mesh, source): (Self, String)| mesh.upload(device, Vec3::ZERO, source);
             return group.into_iter().map(alone).collect();
@@ -230,6 +270,7 @@ impl PreparedMesh {
         // Where each lies: its vertices, its LOD's, its indices.
         let mut places = Vec::with_capacity(group.len());
         for (mesh, _) in &group {
+            pace.rest().await;
             let Vertices::Full(list) = &mesh.vertices else {
                 unreachable!("a compact mesh has buffers of its own")
             };
@@ -255,24 +296,34 @@ impl PreparedMesh {
             };
             places.push((first_vertex, first_lod, first_index));
         }
-        let buffer = |label, contents: &[u8], usage| {
-            (!contents.is_empty()).then(|| {
-                Arc::new(
-                    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                        label: Some(label),
-                        contents,
-                        usage,
-                    }),
-                )
-            })
-        };
         let bytes = bytemuck::cast_slice(&vertices);
-        let vbuf = buffer("shared VBuf", bytes, wgpu::BufferUsages::VERTEX)
-            .expect("an uploaded mesh is not empty");
+        let vbuf = shared_buffer(
+            device,
+            "shared VBuf",
+            bytes,
+            wgpu::BufferUsages::VERTEX,
+            pace,
+        )
+        .await
+        .expect("an uploaded mesh is not empty");
         let bytes = bytemuck::cast_slice(&narrow);
-        let narrow = buffer("shared 16-bit IBuf", bytes, wgpu::BufferUsages::INDEX);
+        let narrow = shared_buffer(
+            device,
+            "shared 16-bit IBuf",
+            bytes,
+            wgpu::BufferUsages::INDEX,
+            pace,
+        )
+        .await;
         let bytes = bytemuck::cast_slice(&wide);
-        let wide = buffer("shared 32-bit IBuf", bytes, wgpu::BufferUsages::INDEX);
+        let wide = shared_buffer(
+            device,
+            "shared 32-bit IBuf",
+            bytes,
+            wgpu::BufferUsages::INDEX,
+            pace,
+        )
+        .await;
 
         group
             .into_iter()

@@ -66,11 +66,12 @@ pub(super) type NodeMeshes = std::collections::HashMap<(usize, usize), Mesh>;
 ///
 /// Until 2026-12-27 every node had buffers of its own. A level of 664 nodes over 60 meshes was 664
 /// uploads, and as many draws in each pass that saw them all.
-pub(super) fn upload_gltf_meshes(
+pub(super) async fn upload_gltf_meshes(
     device: &wgpu::Device,
     document: &gltf::Document,
     buffers: &[gltf::buffer::Data],
     file_name: &str,
+    pace: &Pace,
 ) -> NodeMeshes {
     // Each node of the scenes once, whatever the graph (see `parse_gltf_node`).
     let mut reached = std::collections::HashSet::new();
@@ -95,6 +96,7 @@ pub(super) fn upload_gltf_meshes(
             if primitive.mode() != gltf::mesh::Mode::Triangles {
                 continue;
             }
+            pace.rest().await;
             let source = mesh_source(file_name, node, at);
             let key = (node.index(), at);
             // glTF geometri burada düz üçgen listesi olarak açılıyor (primitive indekslerinden birebir
@@ -121,7 +123,8 @@ pub(super) fn upload_gltf_meshes(
             }
         }
     }
-    let uploaded = PreparedMesh::upload_together(device, together);
+    pace.rest().await;
+    let uploaded = PreparedMesh::upload_together(device, together, pace).await;
     for (mesh, nodes) in uploaded.into_iter().zip(drawn_by) {
         for (key, source) in nodes {
             let mut mesh = mesh.clone();
@@ -461,7 +464,13 @@ mod tests {
             }
         }
         let doc = gltf::Gltf::from_slice(json.as_bytes()).expect("the fixture parses");
-        let mut made = upload_gltf_meshes(&noop(), &doc, &[gltf::buffer::Data(bytes)], "f.glb");
+        let mut made = at_once(upload_gltf_meshes(
+            &noop(),
+            &doc,
+            &[gltf::buffer::Data(bytes)],
+            "f.glb",
+            &Pace::default(),
+        ));
         assert_eq!(made.len(), 5, "each node of the scene, once");
         let mut take = |node: usize| made.remove(&(node, 0)).expect("drawn");
         let (a, b, c, pane, other) = (take(0), take(1), take(2), take(3), take(4));

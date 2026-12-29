@@ -203,7 +203,10 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   first asked for it: a level of 14 MB held that frame 871 ms, one of 56 MB 1069 ms, one of 77 MB 922 ms;
   asked for ahead, the longest frame is 50, 33 and 25 ms, of which 42, 31 and 25 are drawing the model. And
   no imported file ever left: 256 MB of the second stay on the GPU no longer. A `GltfModel` of a file still
-  on its way waits for it. In a browser, which has no thread for it, the import is in the next frame.
+  on its way waits for it. A browser has no thread for it: there the import takes 4 ms of each frame, an image
+  or a mesh at a time (`ModelPreloads::over_frames` sets how much, and does the same on a desktop). Until
+  2026-12-29 it was all in the next frame, and a level of 18 MB held that one 336 ms in Chrome; the longest
+  is now 26, of 40.
   Found writing `dipkent`. On a GPU: `cargo test -p gizmo-engine --test preload -- --ignored`.
 - **Water is seen from inside.** `Water::with_inside(Underwater::new(colour, visibility))`: a camera under
   the surface looks through water. Light goes with distance, the red first, into the water's own colour,

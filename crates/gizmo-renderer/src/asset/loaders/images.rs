@@ -3,6 +3,8 @@
 //! `classify_gltf_image_srgb` are consumed by `material.rs` + `load_gltf_from_import`.
 //! Self-contained: only `gltf`/`wgpu`/`tracing` (no `use super::*`).
 
+use crate::asset::pace::Pace;
+
 fn convert_image_to_rgba8(image: &gltf::image::Data, idx: usize, file_path: &str) -> Vec<u8> {
     let (w, h) = (image.width as usize, image.height as usize);
     let pixel_count = w * h;
@@ -146,13 +148,14 @@ fn pixels_hash(bytes: &[u8]) -> [u64; 2] {
 /// Upload every glTF image to the GPU with the correct colour space, returning
 /// index-aligned [`GpuImage`]s. An image already in `shared` — the same pixels, size and colour
 /// space, from any file loaded before — is that texture, not uploaded again; a new one is added.
-pub(super) fn upload_gltf_images(
+pub(super) async fn upload_gltf_images(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     file_path: &str,
     images: &[gltf::image::Data],
     srgb_flags: &[bool],
     shared: &mut std::collections::HashMap<GltfImageKey, GpuImage>,
+    pace: &Pace,
 ) -> Vec<GpuImage> {
     let mut out = Vec::with_capacity(images.len());
     let mut reused = 0usize;
@@ -168,6 +171,7 @@ pub(super) fn upload_gltf_images(
     let mut recorded_any = false;
 
     for (i, image) in images.iter().enumerate() {
+        pace.rest().await;
         let (width, height) = (image.width, image.height);
         let rgba: Vec<u8> = convert_image_to_rgba8(image, i, file_path);
 
@@ -266,6 +270,7 @@ pub(super) fn upload_gltf_images(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::asset::pace::at_once;
 
     fn image(pixel: [u8; 4]) -> gltf::image::Data {
         gltf::image::Data {
@@ -288,36 +293,39 @@ mod tests {
         };
         let (atlas, other) = (image([200, 120, 40, 255]), image([10, 20, 30, 255]));
         let mut shared = std::collections::HashMap::new();
-        upload_gltf_images(
+        at_once(upload_gltf_images(
             &device,
             &queue,
             "house.glb",
             std::slice::from_ref(&atlas),
             &[true],
             &mut shared,
-        );
+            &Pace::default(),
+        ));
         assert_eq!(shared.len(), 1);
-        let second = upload_gltf_images(
+        let second = at_once(upload_gltf_images(
             &device,
             &queue,
             "barracks.glb",
             &[atlas.clone(), other],
             &[true, true],
             &mut shared,
-        );
+            &Pace::default(),
+        ));
         assert_eq!(
             (second.len(), shared.len()),
             (2, 2),
             "the atlas again, and one new image"
         );
-        upload_gltf_images(
+        at_once(upload_gltf_images(
             &device,
             &queue,
             "normals.glb",
             &[atlas],
             &[false],
             &mut shared,
-        );
+            &Pace::default(),
+        ));
         assert_eq!(
             shared.len(),
             3,
