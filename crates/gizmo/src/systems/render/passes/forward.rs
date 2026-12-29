@@ -193,11 +193,14 @@ pub fn record_forward_and_fluid(
         if in_water {
             // (The surface to a mark of its own: a sea's grid seen from below is not the water before the eye.)
             renderer.gpu_mark(encoder, "gpu.water");
-            // (The air's light first: it stands over the water, and the water takes it with the rest.)
-            super::screen_space::record_screen_space_effects(encoder, renderer);
-            renderer.gpu_mark(encoder, "gpu.air");
-            capture_behind(encoder, renderer, None, false);
-            renderer.gpu_mark(encoder, "gpu.behind");
+            // (The air's light first: it stands over the water, and the water takes it with the rest. Blended
+            // over the frame, the water lays it on itself: a pass over the whole frame less.)
+            if renderer.inside_water_reads_a_copy() {
+                super::screen_space::record_screen_space_effects(encoder, renderer);
+                renderer.gpu_mark(encoder, "gpu.air");
+                capture_behind(encoder, renderer, None, false);
+                renderer.gpu_mark(encoder, "gpu.behind");
+            }
             renderer.record_inside_water(encoder);
             renderer.gpu_mark(encoder, "gpu.underwater");
         }

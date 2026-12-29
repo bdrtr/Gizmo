@@ -502,24 +502,11 @@ impl SceneState {
             behind.unwrap_or((&self.behind_fallback, &self.behind_depth_fallback));
         self.behind_view = colour.clone();
         self.behind_depth_view = depth.clone();
-        let view = (&self.behind_view, &self.behind_depth_view);
         let build = |uniform: &wgpu::Buffer, table: &wgpu::Buffer, indices: &wgpu::Buffer| {
-            global_group(
+            self.global_group_behind(
                 device,
-                &self.global_bind_group_layout,
-                "global_bind_group",
                 [uniform, table, indices],
-                view,
-                &self.behind_sampler,
-                self.environment_view(),
-                &self.forward_probes,
-                &self.water.buffer,
-                (&self.shadow_texture_view, &self.shadow_sampler),
-                (
-                    &self.local_shadow_maps.view,
-                    &self.cookies,
-                    &self.forward_decals,
-                ),
+                (&self.behind_view, &self.behind_depth_view),
             )
         };
         let global = build(
@@ -542,6 +529,49 @@ impl SceneState {
         for (v, group) in self.views.iter_mut().zip(views) {
             v.bind_group = group;
         }
+    }
+
+    /// Group 0 over these buffers (uniform, cluster table, cluster indices), with this frame and depth as
+    /// what is behind a surface.
+    fn global_group_behind(
+        &self,
+        device: &wgpu::Device,
+        buffers: [&wgpu::Buffer; 3],
+        behind: (&wgpu::TextureView, &wgpu::TextureView),
+    ) -> wgpu::BindGroup {
+        global_group(
+            device,
+            &self.global_bind_group_layout,
+            "global_bind_group",
+            buffers,
+            behind,
+            &self.behind_sampler,
+            self.environment_view(),
+            &self.forward_probes,
+            &self.water.buffer,
+            (&self.shadow_texture_view, &self.shadow_sampler),
+            (
+                &self.local_shadow_maps.view,
+                &self.cookies,
+                &self.forward_decals,
+            ),
+        )
+    }
+
+    /// [`view_bind_group`](Self::view_bind_group) with the depth behind a surface read from `depth` rather
+    /// than from the copy: for a pass that has no depth attachment, which can read the frame's own.
+    #[cfg(not(gizmo_forward_only))]
+    pub(crate) fn view_group_over(
+        &self,
+        device: &wgpu::Device,
+        depth: &wgpu::TextureView,
+    ) -> wgpu::BindGroup {
+        let (table, indices) = self.view_cluster_buffers();
+        self.global_group_behind(
+            device,
+            [self.view_uniform_buffer(), table, indices],
+            (&self.behind_view, depth),
+        )
     }
 
     /// Points the forward-only path's lit shader at a set of captured reflection probes, or at none. True

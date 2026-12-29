@@ -1209,8 +1209,22 @@ impl Renderer {
                 &self.device,
                 &self.scene.global_bind_group_layout,
                 &self.scene.shadow_bind_group_layout,
+                true,
             ));
         }
+    }
+
+    /// Draws the water before a camera inside it over a copy of the frame, as on a device that cannot blend
+    /// with two colours of one shader: for comparing the two. After [`set_water`](Self::set_water).
+    #[cfg(not(gizmo_forward_only))]
+    #[doc(hidden)]
+    pub fn draw_inside_water_over_a_copy(&mut self) {
+        self.scene.water.inside = Some(crate::water::InsidePasses::new(
+            &self.device,
+            &self.scene.global_bind_group_layout,
+            &self.scene.shadow_bind_group_layout,
+            false,
+        ));
     }
 
     /// Whether a camera at `eye` sees some of the frame from inside the water
@@ -1240,8 +1254,23 @@ impl Renderer {
         }
     }
 
-    /// Puts the water before a camera inside it, over the frame as it was last captured
-    /// ([`behind`](Self::behind)): the water's surface drawn, what blends over it not yet.
+    /// Whether [`record_inside_water`](Self::record_inside_water) reads the frame's colour from its copy
+    /// ([`behind`](Self::behind)), so that the frame has to be copied first: where the device cannot blend
+    /// with two colours of one shader (`DUAL_SOURCE_BLENDING`).
+    #[cfg(not(gizmo_forward_only))]
+    #[must_use]
+    pub fn inside_water_reads_a_copy(&self) -> bool {
+        self.scene
+            .water
+            .inside
+            .as_ref()
+            .is_some_and(|inside| !inside.blends())
+    }
+
+    /// Puts the water before a camera inside it, over the frame as it stands — or as it was last captured,
+    /// where that is what it reads ([`inside_water_reads_a_copy`](Self::inside_water_reads_a_copy)): the
+    /// water's surface drawn, what blends over it not yet. The depth is the frame's own. Where it does not
+    /// read a copy it lays on the air's light too, under the water, which is then not to be applied before.
     #[cfg(not(gizmo_forward_only))]
     pub fn record_inside_water(&mut self, encoder: &mut wgpu::CommandEncoder) {
         // (Taken out while it draws: what it draws with is the rest of the renderer.)
@@ -1253,8 +1282,14 @@ impl Renderer {
             &self.device,
             encoder,
             (&self.post.hdr_texture_view, (frame.width(), frame.height())),
-            self.scene.view_bind_group(),
+            &self
+                .scene
+                .view_group_over(&self.device, &self.depth_texture_view),
             &self.scene.shadow_bind_group,
+            self.volumetric
+                .as_ref()
+                .filter(|air| air.draws())
+                .map(|air| &air.volumetric_view),
         );
         self.scene.water.inside = Some(inside);
     }
