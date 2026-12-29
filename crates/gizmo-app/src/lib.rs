@@ -68,6 +68,11 @@ pub use frame_limit::FrameLimit;
 /// The browser included: gilrs's wasm backend reads the Web Gamepad API and turns the browser's
 /// *polled* snapshot into the same event stream the native backends produce, so nothing above
 /// this module knows which one it is talking to.
+#[cfg(all(
+    feature = "gamepad",
+    any(test, all(target_os = "android", feature = "window"))
+))]
+mod android_pad;
 #[cfg(feature = "gamepad")]
 pub mod gamepad;
 /// High-level gameplay physics systems (vehicle / character controllers) wired

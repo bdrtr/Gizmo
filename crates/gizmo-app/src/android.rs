@@ -109,6 +109,57 @@ static SYSTEM_BARS_DEX: &[u8] = include_bytes!("../android/system_bars.dex");
 /// The loaded `SystemBars` class, kept for the process: its class loader holds the dex.
 static SYSTEM_BARS_CLASS: OnceLock<jni::objects::GlobalRef> = OnceLock::new();
 
+/// The gamepads among the system's input devices: each one's id and name.
+#[cfg(feature = "gamepad")]
+pub(crate) fn gamepads() -> Result<Vec<(i32, String)>, String> {
+    use jni::objects::{JIntArray, JString, JValue};
+    /// `InputDevice.SOURCE_GAMEPAD` and `SOURCE_JOYSTICK`.
+    const PADS: [i32; 2] = [0x401, 0x0100_0010];
+    let app = app().ok_or("the activity was not handed over (set_app)")?;
+    // SAFETY: as in `run_system_bars`: the process's `JavaVM*`, which outlives the app.
+    let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) }.map_err(|e| e.to_string())?;
+    let mut env = vm.attach_current_thread().map_err(|e| e.to_string())?;
+    // (a frame of its own: this thread never returns to Java, which is what frees local references)
+    let found = env.with_local_frame(64, |env| -> jni::errors::Result<Vec<(i32, String)>> {
+        let class = "android/view/InputDevice";
+        let ids = env
+            .call_static_method(class, "getDeviceIds", "()[I", &[])?
+            .l()?;
+        let ids = JIntArray::from(ids);
+        let mut devices = vec![0; env.get_array_length(&ids)? as usize];
+        env.get_int_array_region(&ids, 0, &mut devices)?;
+        let mut pads = Vec::new();
+        for id in devices {
+            let device = env
+                .call_static_method(
+                    class,
+                    "getDevice",
+                    "(I)Landroid/view/InputDevice;",
+                    &[JValue::Int(id)],
+                )?
+                .l()?;
+            if device.is_null() {
+                continue; // unplugged since
+            }
+            let sources = env.call_method(&device, "getSources", "()I", &[])?.i()?;
+            if PADS.iter().any(|pad| sources & pad == *pad) {
+                let name = env
+                    .call_method(&device, "getName", "()Ljava/lang/String;", &[])?
+                    .l()?;
+                let name = JString::from(name);
+                let name: String = env.get_string(&name)?.into();
+                pads.push((id, name));
+            }
+        }
+        Ok(pads)
+    });
+    if found.is_err() && env.exception_check().unwrap_or(false) {
+        let _ = env.exception_describe();
+        let _ = env.exception_clear();
+    }
+    found.map_err(|e| e.to_string())
+}
+
 fn run_system_bars(app: &AndroidApp, visible: bool) -> Result<(), String> {
     use jni::objects::{JClass, JObject, JValue};
     // SAFETY: android-activity hands out the process's `JavaVM*` and the activity's global

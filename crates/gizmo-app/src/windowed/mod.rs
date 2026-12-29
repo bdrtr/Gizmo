@@ -236,6 +236,8 @@ impl<State: 'static> std::fmt::Debug for App<State> {
     }
 }
 
+#[cfg(all(target_os = "android", feature = "gamepad"))]
+mod android_input;
 mod builder;
 mod event;
 mod keys;

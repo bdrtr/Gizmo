@@ -38,6 +38,8 @@ desktop. What is different on a phone:
   `gizmo`'s build scripts): one forward pass, four bind groups, no shadows, deferred lighting,
   SSAO or TAA, and the same render-size budget. An Adreno 618's Vulkan driver allows four bind
   groups, and the desktop path asks for six.
+- **A gamepad** plugged in or paired is `input.gamepad()`, as on the desktop (`gamepad` feature): both
+  sticks, the triggers' travel, the d-pad whether the pad sends it as keys or as an axis. No rumble.
 - **The surface comes and goes.** Android destroys an app's window when it leaves the screen;
   `suspended` lets the surface go and the next `resumed` makes another on the new window, so the
   game picks up where it was.
