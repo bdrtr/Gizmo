@@ -2,7 +2,8 @@
 //!
 //! An import is written once, as an `async fn` that calls [`Pace::rest`] between its parts. A thread runs
 //! it through with [`at_once`]; a frame gives it a slice of time with [`slice`] and comes back to it in the
-//! next. There is no executor and nothing is waited for: the only thing that suspends is `rest`.
+//! next. There is no executor and nothing is waited for: the only thing that suspends is `rest`, and in a browser
+//! an image the browser is decoding (`super::web_image`), which is looked at again each frame.
 
 use std::future::Future;
 use std::pin::{pin, Pin};
@@ -12,19 +13,42 @@ use std::time::Duration;
 
 use gizmo_core::time::Instant;
 
-/// When the work is to stop for now; with none it never does.
+/// When the work is to stop for now; the default never does.
 #[derive(Clone, Default)]
-pub(crate) struct Pace(Option<Arc<Mutex<Instant>>>);
+pub(crate) struct Pace {
+    until: Option<Arc<Mutex<Instant>>>,
+    /// Whether it is come back to, so that it may wait for what is done elsewhere.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    waits: bool,
+}
 
 impl Pace {
     /// One that [`slice`] winds.
     pub(crate) fn sliced() -> Self {
-        Self(Some(Arc::new(Mutex::new(Instant::now()))))
+        Self {
+            until: Some(Arc::new(Mutex::new(Instant::now()))),
+            waits: true,
+        }
+    }
+
+    /// One for work the browser's own executor runs: it goes on without a stop, but may wait.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn waiting() -> Self {
+        Self {
+            until: None,
+            waits: true,
+        }
+    }
+
+    /// Whether the work may wait for what is done elsewhere: a browser's thread.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn waits(&self) -> bool {
+        self.waits
     }
 
     /// Between two parts: goes on while there is time left, and stops until the next slice when not.
     pub(crate) async fn rest(&self) {
-        let Some(until) = &self.0 else { return };
+        let Some(until) = &self.until else { return };
         let over = Instant::now() >= *until.lock().unwrap_or_else(|e| e.into_inner());
         let mut rested = !over;
         std::future::poll_fn(|_| {
@@ -53,7 +77,7 @@ pub(crate) fn slice<T, F: Future<Output = T> + ?Sized>(
     pace: &Pace,
     budget: Duration,
 ) -> Option<T> {
-    if let Some(until) = &pace.0 {
+    if let Some(until) = &pace.until {
         *until.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now() + budget;
     }
     match work.poll(&mut Context::from_waker(Waker::noop())) {

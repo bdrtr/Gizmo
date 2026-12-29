@@ -3,19 +3,28 @@
 //! `classify_gltf_image_srgb` are consumed by `material.rs` + `load_gltf_from_import`.
 //! Self-contained: only `gltf`/`wgpu`/`tracing` (no `use super::*`).
 
+use std::borrow::Cow;
+
 use crate::asset::pace::Pace;
 
-fn convert_image_to_rgba8(image: &gltf::image::Data, idx: usize, file_path: &str) -> Vec<u8> {
+/// What is hashed or sent to the GPU of an image in one part, about: under a millisecond of either.
+const PIECE: usize = 2 << 20;
+
+fn convert_image_to_rgba8<'a>(
+    image: &'a gltf::image::Data,
+    idx: usize,
+    file_path: &str,
+) -> Cow<'a, [u8]> {
     let (w, h) = (image.width as usize, image.height as usize);
     let pixel_count = w * h;
 
-    match image.format {
+    Cow::Owned(match image.format {
         gltf::image::Format::R8G8B8A8 => {
-            // Already in the right format — clone and return.
+            // Already in the right format: as it is.
             // Guard against truncated data so write_texture can't panic.
             let expected = pixel_count * 4;
             if image.pixels.len() >= expected {
-                image.pixels[..expected].to_vec()
+                return Cow::Borrowed(&image.pixels[..expected]);
             } else {
                 // Pad with opaque black.
                 let mut out = image.pixels.clone();
@@ -75,7 +84,7 @@ fn convert_image_to_rgba8(image: &gltf::image::Data, idx: usize, file_path: &str
             out[..copy_len].copy_from_slice(&image.pixels[..copy_len]);
             out
         }
-    }
+    })
 }
 
 /// A GPU-resident glTF image.  Holds the [`wgpu::Texture`] alongside its view so
@@ -128,7 +137,7 @@ pub(crate) struct GltfImageKey {
 /// Two independent FxHash-style passes over the bytes as words: not a cryptographic hash — no file
 /// is out to collide with another — but 128 bits, so two different images of a game's few hundred
 /// never share one by chance. About 0.5 ms for a 1024² image.
-fn pixels_hash(bytes: &[u8]) -> [u64; 2] {
+async fn pixels_hash(bytes: &[u8], pace: &Pace) -> [u64; 2] {
     const K: [u64; 2] = [0x517c_c1b7_2722_0a95, 0x9e37_79b9_7f4a_7c15];
     let mut h = [bytes.len() as u64, !(bytes.len() as u64)];
     let mut mix = |w: u64| {
@@ -136,8 +145,11 @@ fn pixels_hash(bytes: &[u8]) -> [u64; 2] {
         h[1] = (h[1].rotate_left(23) ^ w.rotate_left(32)).wrapping_mul(K[1]);
     };
     let (words, rest) = bytes.as_chunks::<8>();
-    for word in words {
-        mix(u64::from_le_bytes(*word));
+    for piece in words.chunks(PIECE / 8) {
+        for word in piece {
+            mix(u64::from_le_bytes(*word));
+        }
+        pace.rest().await;
     }
     let mut tail = [0u8; 8];
     tail[..rest.len()].copy_from_slice(rest);
@@ -173,7 +185,8 @@ pub(super) async fn upload_gltf_images(
     for (i, image) in images.iter().enumerate() {
         pace.rest().await;
         let (width, height) = (image.width, image.height);
-        let rgba: Vec<u8> = convert_image_to_rgba8(image, i, file_path);
+        let rgba = convert_image_to_rgba8(image, i, file_path);
+        pace.rest().await;
 
         let texture_size = wgpu::Extent3d {
             width,
@@ -183,7 +196,7 @@ pub(super) async fn upload_gltf_images(
 
         let srgb = srgb_flags.get(i).copied().unwrap_or(true);
         let key = GltfImageKey {
-            pixels: pixels_hash(&rgba),
+            pixels: pixels_hash(&rgba, pace).await,
             width,
             height,
             srgb,
@@ -207,26 +220,47 @@ pub(super) async fn upload_gltf_images(
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format,
-            usage: crate::texture_quality::MIPPED_TEXTURE_USAGE,
+            // (a test reads it back)
+            usage: match cfg!(test) {
+                true => {
+                    crate::texture_quality::MIPPED_TEXTURE_USAGE | wgpu::TextureUsages::COPY_SRC
+                }
+                false => crate::texture_quality::MIPPED_TEXTURE_USAGE,
+            },
             label: Some(&format!("{file_path}_tex_{i}")),
             view_formats: &[],
         });
 
-        queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            &rgba,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(4 * width),
-                rows_per_image: Some(height),
-            },
-            texture_size,
-        );
+        let row = 4 * width as usize;
+        let rows = (PIECE / row.max(1)).max(1);
+        for (k, piece) in rgba.chunks((rows * row).max(1)).enumerate() {
+            if k > 0 {
+                pace.rest().await;
+            }
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d {
+                        x: 0,
+                        y: (k * rows) as u32,
+                        z: 0,
+                    },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                piece,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(4 * width),
+                    rows_per_image: None,
+                },
+                wgpu::Extent3d {
+                    width,
+                    height: (piece.len() / row) as u32,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
 
         if mip_level_count > 1 {
             let blitter = if format == wgpu::TextureFormat::Rgba8UnormSrgb {
@@ -333,8 +367,94 @@ mod tests {
         );
     }
 
+    /// An image of more than one [`PIECE`], sent a few rows at a time, is on the GPU row for row as it was; and
+    /// taken in as many slices as it has parts, it is the same texture.
+    #[test]
+    fn a_large_image_sent_in_pieces_arrives_whole() {
+        let _gpu = crate::test_gpu::gpu_lock();
+        let Some((device, queue)) = pollster::block_on(crate::test_gpu::headless_device()) else {
+            eprintln!("no usable GPU adapter; skipping");
+            return;
+        };
+        // (rows of 4 KB, which a copy to a buffer wants in multiples of 256 bytes)
+        let (width, height) = (1024u32, 1111u32);
+        let pixels: Vec<u8> = (0..width * height)
+            .flat_map(|i| (i.wrapping_mul(2_654_435_761)).to_le_bytes())
+            .collect();
+        assert!(pixels.len() > 2 * PIECE);
+        let large = gltf::image::Data {
+            pixels: pixels.clone(),
+            format: gltf::image::Format::R8G8B8A8,
+            width,
+            height,
+        };
+        let mut shared = std::collections::HashMap::new();
+        let images = std::slice::from_ref(&large);
+        let pace = Pace::sliced();
+        let mut slices = 1;
+        let sent = {
+            let mut work = std::pin::pin!(upload_gltf_images(
+                &device,
+                &queue,
+                "large.glb",
+                images,
+                &[false],
+                &mut shared,
+                &pace,
+            ));
+            loop {
+                let none = std::time::Duration::ZERO;
+                if let Some(sent) = crate::asset::pace::slice(work.as_mut(), &pace, none) {
+                    break sent;
+                }
+                slices += 1;
+            }
+        };
+        assert!(slices > 6, "all of it in {slices} slices");
+        let again = at_once(upload_gltf_images(
+            &device,
+            &queue,
+            "again.glb",
+            images,
+            &[false],
+            &mut shared,
+            &Pace::default(),
+        ));
+        assert_eq!((again.len(), shared.len()), (1, 1));
+
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: pixels.len() as u64,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            sent[0].texture.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(4 * width),
+                    rows_per_image: None,
+                },
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+        queue.submit([encoder.finish()]);
+        buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        let drawn = buffer.slice(..).get_mapped_range().expect("mapped");
+        assert!(drawn[..] == pixels[..], "rows are missing or moved");
+    }
+
     #[test]
     fn the_hash_tells_one_texel_apart() {
+        let pixels_hash = |bytes: &[u8]| at_once(super::pixels_hash(bytes, &Pace::default()));
         let a = image([1, 2, 3, 4]);
         let mut b = a.pixels.clone();
         b[777] ^= 1;

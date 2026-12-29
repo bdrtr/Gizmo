@@ -8,6 +8,8 @@ use uuid::Uuid;
 use wgpu::util::DeviceExt;
 
 pub mod error;
+#[cfg(any(target_arch = "wasm32", test))]
+mod image_kind;
 pub mod loaders;
 mod moving;
 pub(crate) mod pace;
@@ -17,6 +19,8 @@ pub mod primitives;
 pub mod procedural;
 /// Texture decoding, upload and the built-in fallback textures.
 pub mod texture;
+#[cfg(target_arch = "wasm32")]
+pub(crate) mod web_image;
 
 pub use error::{AssetError, ObjIndexKind};
 pub use loaders::{read_gltf_clips, GltfNodeData, GltfPrimitive};

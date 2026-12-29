@@ -3,6 +3,8 @@
 //! — call [`AsyncAssetLoader::drain_completed`] each frame and then upload via `AssetManager`.
 
 use crate::asset::error::AssetError;
+#[cfg(target_arch = "wasm32")]
+use crate::asset::pace::Pace;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::asset::{decode_obj_vertices_for_async, decode_rgba_image_file};
 use std::collections::{HashMap, HashSet};
@@ -466,6 +468,11 @@ async fn fetch_and_decode_texture_wasm(path: &str) -> Result<(Vec<u8>, u32, u32)
         Err(_) => native_fetch_bytes(path).await?,
     };
 
+    if let Some(decoding) = crate::asset::web_image::start(&bytes) {
+        if let Some(decoded) = decoding.rgba(&Pace::waiting()).await {
+            return Ok(decoded);
+        }
+    }
     let img = image::load_from_memory(&bytes)
         .map_err(|source| AssetError::ImageDecode {
             path: std::path::PathBuf::from(path),
@@ -489,12 +496,12 @@ async fn fetch_and_parse_gltf_wasm(
 > {
     let bytes = native_fetch_bytes(path).await?;
 
-    crate::asset::loaders::gltf_compat::import_slice(&bytes).map_err(|source| {
-        AssetError::GltfImport {
+    crate::asset::loaders::gltf_compat::import_slice_paced(&bytes, &Pace::waiting())
+        .await
+        .map_err(|source| AssetError::GltfImport {
             path: std::path::PathBuf::from(path),
             source,
-        }
-    })
+        })
 }
 
 #[cfg(target_arch = "wasm32")]

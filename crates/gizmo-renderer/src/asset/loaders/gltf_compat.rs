@@ -526,22 +526,88 @@ fn plain(bytes: &[u8], base: Option<&Path>) -> Result<Option<Vec<u8>>, gltf::Err
     normalize(bytes, base).map_err(|e| gltf::Error::Io(std::io::Error::other(e.to_string())))
 }
 
-/// `gltf::import_slice`, an image at a time: decoding them is most of an import.
+/// `gltf::import_slice`, an image at a time: decoding them is most of an import. In a browser the large ones are
+/// the browser's to decode, a few of them at once, where `pace` lets the import wait for them.
 async fn import_plain(bytes: &[u8], pace: &Pace) -> Result<Imported, gltf::Error> {
     pace.rest().await;
     let gltf::Gltf { document, blob } = gltf::Gltf::from_slice(bytes)?;
     pace.rest().await;
     let buffers = gltf::import_buffers(&document, None, blob)?;
     let mut images = Vec::with_capacity(document.images().len());
+    #[cfg(target_arch = "wasm32")]
+    let mut ahead = Ahead::new(&document, &buffers, pace);
     for image in document.images() {
         pace.rest().await;
+        #[cfg(target_arch = "wasm32")]
+        if let Some(image) = ahead.next().await {
+            images.push(image);
+            continue;
+        }
         images.push(gltf::image::Data::from_source(
             image.source(),
             None,
             &buffers,
         )?);
     }
+    #[cfg(target_arch = "wasm32")]
+    drop(ahead);
     Ok((document, buffers, images))
+}
+
+/// The images of a file the browser decodes, started a few ahead of the one asked for.
+#[cfg(target_arch = "wasm32")]
+struct Ahead<'a> {
+    waiting: std::iter::Map<gltf::iter::Images<'a>, Start<'a>>,
+    started: std::collections::VecDeque<Option<crate::asset::web_image::Decoding>>,
+    pace: &'a Pace,
+}
+
+#[cfg(target_arch = "wasm32")]
+type Start<'a> =
+    Box<dyn FnMut(gltf::Image<'a>) -> Option<crate::asset::web_image::Decoding> + Send + 'a>;
+
+#[cfg(target_arch = "wasm32")]
+impl<'a> Ahead<'a> {
+    /// So many decoded and held at once.
+    const AT_ONCE: usize = 4;
+
+    fn new(
+        document: &'a gltf::Document,
+        buffers: &'a [gltf::buffer::Data],
+        pace: &'a Pace,
+    ) -> Self {
+        let start = move |image: gltf::Image<'a>| {
+            let gltf::image::Source::View { view, .. } = image.source() else {
+                return None;
+            };
+            let end = view.offset().checked_add(view.length())?;
+            let bytes = buffers
+                .get(view.buffer().index())?
+                .get(view.offset()..end)?;
+            crate::asset::web_image::start(bytes)
+        };
+        Self {
+            waiting: document.images().map(Box::new(start)),
+            started: std::collections::VecDeque::new(),
+            pace,
+        }
+    }
+
+    /// The next image, or `None` where it is the engine's to decode.
+    async fn next(&mut self) -> Option<gltf::image::Data> {
+        if !self.pace.waits() {
+            return None;
+        }
+        let more = Self::AT_ONCE - self.started.len().min(Self::AT_ONCE);
+        self.started.extend(self.waiting.by_ref().take(more));
+        let (pixels, width, height) = self.started.pop_front()??.rgba(self.pace).await?;
+        Some(gltf::image::Data {
+            pixels,
+            format: gltf::image::Format::R8G8B8A8,
+            width,
+            height,
+        })
+    }
 }
 
 #[cfg(test)]
