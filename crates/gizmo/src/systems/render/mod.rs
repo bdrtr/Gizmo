@@ -1145,7 +1145,7 @@ pub fn capture_reflection_probes(world: &World, renderer: &mut Renderer) {
     );
 }
 
-/// Bakes the scene's [`IrradianceVolume`] when it asks for it: on the first frame it exists, after it
+/// Bakes the scene's [`IrradianceVolume`]s, each when it asks for it: on the first frame it exists, after it
 /// changes, and after [`IrradianceVolume::request_capture`]. From each probe the scene is drawn six
 /// ways as a reflection probe's faces are — each face **its own submission**, for the reason
 /// [`capture_reflection_probes`] gives — with the sky left out (`FixedView::bounce`), and the faces
@@ -1153,21 +1153,19 @@ pub fn capture_reflection_probes(world: &World, renderer: &mut Renderer) {
 /// ([`IrradianceState`](crate::renderer::irradiance::IrradianceState)'s `begin_bake` and the rest).
 /// TAA, SSGI and the motion history are set aside for it and put back, as for a probe.
 ///
-/// Which volume and which request the uploaded grid was baked from is the renderer's record
-/// (`IrradianceState::baked_from`); the component is never written back. A volume that goes takes
-/// its bake with it; a grid uploaded by hand, with no volume, is left alone.
+/// Which volumes and which requests the uploaded probes were baked from is the renderer's record
+/// (`IrradianceState::holds`); the component is never written back. A volume that goes takes
+/// its bake with it, and leaves the others theirs; a grid uploaded by hand, with no volume, is left alone.
 ///
 /// [`IrradianceVolume`]: crate::renderer::irradiance::IrradianceVolume
 /// [`IrradianceVolume::request_capture`]: crate::renderer::irradiance::IrradianceVolume::request_capture
 pub fn capture_irradiance_volume(world: &World, renderer: &mut Renderer) {
-    use crate::renderer::irradiance::IrradianceVolume;
-    use crate::renderer::reflection::FACES;
-    use std::hash::{Hash, Hasher};
-    let volume = world.query::<&IrradianceVolume>().iter().next().copied();
+    use crate::renderer::irradiance::{IrradianceState, IrradianceVolume, MAX_VOLUMES};
+    let found: Vec<IrradianceVolume> = world.query::<&IrradianceVolume>().iter().copied().collect();
     let Some(def) = renderer.deferred.as_mut() else {
         return;
     };
-    let Some(volume) = volume else {
+    if found.is_empty() {
         // Its volume gone, a bake goes with it.
         if def.irradiance.baked_from.take().is_some() {
             let empty = crate::renderer::gi::ProbeGrid::new(Vec3::ZERO, Vec3::ZERO, [0, 0, 0]);
@@ -1175,26 +1173,53 @@ pub fn capture_irradiance_volume(world: &World, renderer: &mut Renderer) {
                 .upload(&renderer.device, &renderer.queue, &empty);
         }
         return;
-    };
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    for v in [volume.min, volume.max, volume.ambient] {
-        v.to_array()
-            .iter()
-            .for_each(|f| f.to_bits().hash(&mut hasher));
     }
-    volume.resolution.hash(&mut hasher);
-    volume.capture_request().hash(&mut hasher);
-    let fingerprint = hasher.finish();
-    if def.irradiance.baked_from == Some(fingerprint) {
+    let count = found.len();
+    let volumes = IrradianceState::in_order(found);
+    if def.irradiance.holds(&volumes) {
         return;
     }
+    if count > MAX_VOLUMES {
+        tracing::warn!(
+            "[Render] {count} irradiance volumes: the {MAX_VOLUMES} smallest light the scene"
+        );
+    }
 
-    let grid = crate::renderer::gi::ProbeGrid::new(volume.min, volume.max, volume.resolution);
-    def.irradiance
-        .begin_bake(&renderer.device, &renderer.queue, &grid, volume.ambient);
+    let to_bake = def
+        .irradiance
+        .begin_bake(&renderer.device, &renderer.queue, &volumes);
     let taa = renderer.taa.take();
     let ssgi = renderer.ssgi.take();
     let history = renderer.previous_view_proj.take();
+    for &index in &to_bake {
+        bake_irradiance_volume(world, renderer, &volumes[index], index);
+    }
+    if let Some(def) = renderer.deferred.as_mut() {
+        def.irradiance.end_bake(&renderer.queue);
+    }
+    renderer.taa = taa;
+    renderer.ssgi = ssgi;
+    renderer.previous_view_proj = history;
+    renderer.skip_sky = false;
+    tracing::debug!(
+        baked = to_bake.len(),
+        volumes = volumes.len(),
+        "[Render] irradiance volumes baked"
+    );
+}
+
+/// Draws and projects the probes of `volume`, the `index`th of the bake begun.
+fn bake_irradiance_volume(
+    world: &World,
+    renderer: &mut Renderer,
+    volume: &crate::renderer::irradiance::IrradianceVolume,
+    index: usize,
+) {
+    use crate::renderer::reflection::FACES;
+    if let Some(def) = renderer.deferred.as_mut() {
+        def.irradiance.begin_volume(&renderer.device, index);
+    }
+    let grid = volume.grid();
     for (index, probe) in grid.probes.iter().enumerate() {
         for face in 0..FACES {
             let (forward, up) = crate::renderer::reflection::face_basis(face);
@@ -1249,17 +1274,8 @@ pub fn capture_irradiance_volume(world: &World, renderer: &mut Renderer) {
         });
     if let Some(def) = renderer.deferred.as_mut() {
         def.irradiance.record_bake_finish(&mut encoder);
-        def.irradiance.baked_from = Some(fingerprint);
     }
     renderer.queue.submit(std::iter::once(encoder.finish()));
-    renderer.taa = taa;
-    renderer.ssgi = ssgi;
-    renderer.previous_view_proj = history;
-    renderer.skip_sky = false;
-    tracing::debug!(
-        probes = grid.probes.len(),
-        "[Render] irradiance volume baked"
-    );
 }
 
 /// Draws the scene again for each [`PlanarReflection`] `camera` can see from the front, into that

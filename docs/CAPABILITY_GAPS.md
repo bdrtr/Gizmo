@@ -4206,9 +4206,10 @@ no grid built or uploaded by hand. **Since 2026-11-12 it bakes the scene, not th
 captures the lit scene six ways, the sky left out, and projects it into its harmonics on the GPU, so the
 volume holds the light the scene bounces (`an_irradiance_volume_holds_the_light_the_scene_bounces`; the
 §A table's row has the numbers). The analytic bake it replaces put each light's direct light in again,
-unshadowed and 2.25 times too bright. **Still missing, narrower:** one volume a scene — the first found
-is used — so a level cannot place several, nor blend where two meet; and a probe inside a wall sees the
-wall's inside, with nothing marking it invalid.
+unshadowed and 2.25 times too bright. ~~One volume a scene~~ — **several since
+2026-12-30**: up to 16, the smaller over the larger, each fading over its `blend_distance` where two overlap and
+keeping to its own side where two touch; one that comes or changes is baked alone. **Still missing:** a probe inside a
+wall sees the wall's inside, with nothing marking it invalid.
 
 ### F3. The water material route — wired 2026-08-24
 

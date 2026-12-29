@@ -11,16 +11,24 @@
 // need substitution under naga's writeback rules, and both `_pad0` and `pad0` are such — the
 // composer says "Composable module identifiers must not require substitution".
 //
-// So the fourth component of each `vec4` carries a real value instead of a pad. Three vec4s, 48
-// bytes, and the alignment falls out rather than being arranged.
-struct GridMeta {
-    // xyz = grid minimum corner, w = probe count (as a float; the count fits exactly well past
-    // any grid that would fit in memory).
-    grid_min_count: vec4<f32>,
+// So the fourth component of each `vec4` carries a real value instead of a pad. Only vec4s,
+// and the alignment falls out rather than being arranged.
+struct GiVolume {
+    // xyz = the box's minimum corner, w = how far inside its faces it blends with what is there besides it.
+    low_blend: vec4<f32>,
+    // xyz = its maximum corner, w unused.
+    high: vec4<f32>,
     // xyz = cell size, w unused.
     cell_size: vec4<f32>,
-    // xyz = resolution, w unused.
+    // xyz = resolution, w = its first probe.
     resolution: vec4<u32>,
+};
+
+struct GridMeta {
+    // x = how many volumes; the rest unused.
+    count: vec4<u32>,
+    // `irradiance::MAX_VOLUMES` places, the smallest first: `gi_sample` takes them in this order.
+    volumes: array<GiVolume, 16>,
 };
 
 // 28 floats per probe: 27 coefficients (L0, 3×L1, 5×L2, three channels each) + one pad. Flat
@@ -70,9 +78,9 @@ fn gi_evaluate(i: u32, direction: vec3<f32>) -> vec3<f32> {
     return max(r, vec3<f32>(0.0));
 }
 
-fn gi_index(x: u32, y: u32, z: u32) -> u32 {
-    let i = z * gi_meta.resolution.y * gi_meta.resolution.x + y * gi_meta.resolution.x + x;
-    return min(i, u32(gi_meta.grid_min_count.w) - 1u);
+fn gi_index(size: vec4<u32>, x: u32, y: u32, z: u32) -> u32 {
+    let i = z * size.y * size.x + y * size.x + x;
+    return size.w + min(i, size.x * size.y * size.z - 1u);
 }
 
 // Trilinear blend of the eight surrounding probes, evaluated in `normal`.
@@ -80,28 +88,25 @@ fn gi_index(x: u32, y: u32, z: u32) -> u32 {
 // Evaluating each corner and then blending the *results* is not what the CPU path does — it blends
 // the coefficients and evaluates once. For a linear operator the two agree, and SH evaluation is
 // linear in the coefficients, so this is the same number with less arithmetic in the shader.
-fn gi_sample(world_pos: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
-    if (gi_meta.grid_min_count.w < 0.5) {
-        return vec3<f32>(0.0);
-    }
-
-    let local = world_pos - gi_meta.grid_min_count.xyz;
-    let f = max(local / gi_meta.cell_size.xyz - vec3<f32>(0.5), vec3<f32>(0.0));
+fn gi_volume(v: u32, world_pos: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
+    let size = gi_meta.volumes[v].resolution;
+    let local = world_pos - gi_meta.volumes[v].low_blend.xyz;
+    let f = max(local / gi_meta.volumes[v].cell_size.xyz - vec3<f32>(0.5), vec3<f32>(0.0));
 
     // `resolution - 2` is the last cell's low corner. `max(res, 2) - 2` rather than a saturating
     // subtract: a one-probe axis would wrap to a huge u32 and index out of the buffer.
-    let hi = max(gi_meta.resolution.xyz, vec3<u32>(2u)) - vec3<u32>(2u);
+    let hi = max(size.xyz, vec3<u32>(2u)) - vec3<u32>(2u);
     let i0 = min(vec3<u32>(u32(f.x), u32(f.y), u32(f.z)), hi);
     let t = clamp(f - vec3<f32>(f32(i0.x), f32(i0.y), f32(i0.z)), vec3<f32>(0.0), vec3<f32>(1.0));
 
-    let c000 = gi_evaluate(gi_index(i0.x, i0.y, i0.z), normal);
-    let c100 = gi_evaluate(gi_index(i0.x + 1u, i0.y, i0.z), normal);
-    let c010 = gi_evaluate(gi_index(i0.x, i0.y + 1u, i0.z), normal);
-    let c110 = gi_evaluate(gi_index(i0.x + 1u, i0.y + 1u, i0.z), normal);
-    let c001 = gi_evaluate(gi_index(i0.x, i0.y, i0.z + 1u), normal);
-    let c101 = gi_evaluate(gi_index(i0.x + 1u, i0.y, i0.z + 1u), normal);
-    let c011 = gi_evaluate(gi_index(i0.x, i0.y + 1u, i0.z + 1u), normal);
-    let c111 = gi_evaluate(gi_index(i0.x + 1u, i0.y + 1u, i0.z + 1u), normal);
+    let c000 = gi_evaluate(gi_index(size, i0.x, i0.y, i0.z), normal);
+    let c100 = gi_evaluate(gi_index(size, i0.x + 1u, i0.y, i0.z), normal);
+    let c010 = gi_evaluate(gi_index(size, i0.x, i0.y + 1u, i0.z), normal);
+    let c110 = gi_evaluate(gi_index(size, i0.x + 1u, i0.y + 1u, i0.z), normal);
+    let c001 = gi_evaluate(gi_index(size, i0.x, i0.y, i0.z + 1u), normal);
+    let c101 = gi_evaluate(gi_index(size, i0.x + 1u, i0.y, i0.z + 1u), normal);
+    let c011 = gi_evaluate(gi_index(size, i0.x, i0.y + 1u, i0.z + 1u), normal);
+    let c111 = gi_evaluate(gi_index(size, i0.x + 1u, i0.y + 1u, i0.z + 1u), normal);
 
     let c00 = mix(c000, c100, t.x);
     let c01 = mix(c001, c101, t.x);
@@ -110,4 +115,54 @@ fn gi_sample(world_pos: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
     let c0 = mix(c00, c10, t.y);
     let c1 = mix(c01, c11, t.y);
     return mix(c0, c1, t.z);
+}
+
+// The light at a place: of the volumes it is in, the smallest first, each over what the ones before it left,
+// and fading out over its blend distance towards its faces; in none, of the nearest. One volume lights
+// everything, as far from it as may be.
+fn gi_sample(world_pos: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
+    let count = gi_meta.count.x;
+    if (count == 0u) {
+        return vec3<f32>(0.0);
+    }
+    if (count == 1u) {
+        return gi_volume(0u, world_pos, normal);
+    }
+    var light = vec3<f32>(0.0);
+    var left = 1.0;
+    var nearest = 1e30;
+    for (var v = 0u; v < count; v++) {
+        let blend = gi_meta.volumes[v].low_blend.w;
+        // A room's walls and floor lie on its box's faces: asked of the place their face looks into, they
+        // are as far inside as a thing standing there.
+        let place = world_pos + normal * blend;
+        let below = place - gi_meta.volumes[v].low_blend.xyz;
+        let above = gi_meta.volumes[v].high.xyz - place;
+        let depth = min(below, above);
+        let inside = min(depth.x, min(depth.y, depth.z));
+        if (inside > 0.0) {
+            let weight = left * min(inside / blend, 1.0);
+            light += weight * gi_volume(v, world_pos, normal);
+            left -= weight;
+            if (left <= 0.0) {
+                return light;
+            }
+        }
+        nearest = min(nearest, length(max(-depth, vec3<f32>(0.0))));
+    }
+    if (left < 1.0) {
+        return light / (1.0 - left);
+    }
+    var total = 0.0;
+    for (var v = 0u; v < count; v++) {
+        let blend = gi_meta.volumes[v].low_blend.w;
+        let place = world_pos + normal * blend;
+        let depth = min(place - gi_meta.volumes[v].low_blend.xyz, gi_meta.volumes[v].high.xyz - place);
+        let weight = 1.0 - (length(max(-depth, vec3<f32>(0.0))) - nearest) / blend;
+        if (weight > 0.0) {
+            light += weight * gi_volume(v, world_pos, normal);
+            total += weight;
+        }
+    }
+    return light / max(total, 1e-4);
 }

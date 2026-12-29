@@ -50,6 +50,10 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **An irradiance volume a room**: up to 16 `IrradianceVolume`s light a scene, where the first found was the only one.
+  The smaller stands over the larger, two that overlap pass into each other over `IrradianceVolume::blend_distance`,
+  and one that comes, changes or goes leaves the others' bakes. `IrradianceState::begin_bake` takes the volumes, and
+  `begin_volume` and `end_bake` stand beside it.
 - **Hills and walls hide what is behind them** (`gizmo_rts`): `SightGrid::update_over` takes a `SightRelief`, how high
   each cell stands, and leaves dark what a source has no line of sight to. `SightSource::eye` is how high it looks
   from. `SightGrid::update` sees by the radius alone, as before.

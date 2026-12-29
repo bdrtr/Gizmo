@@ -7705,6 +7705,141 @@ fn deband_dither_breaks_up_flat_runs() {
 }
 
 #[cfg(not(gizmo_forward_only))] // The forward-only path has no irradiance volumes.
+/// **Several `IrradianceVolume`s light a scene, each its own part of it.** On a floor seen from above, two that
+/// touch, red and green, and a small blue one inside the green: each part of the floor has its own volume's
+/// colour, up to the line where two touch, the small one stands over the large, and past them all it is the
+/// nearest one's. Two that overlap pass one into the other. One baked again, or gone, leaves the others'
+/// probes as they were.
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn several_irradiance_volumes_each_light_their_own_part() {
+    use crate::renderer::irradiance::IrradianceVolume;
+    const SIDE: usize = 128;
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    // The floor's colour at `x`, on the picture's middle row; `HALF` metres of it either side.
+    const HALF: f32 = 12.0;
+    let at = |f: &[u8], x: f32| -> [i32; 3] {
+        let col = ((x / HALF * 0.5 + 0.5) * SIDE as f32) as usize;
+        let i = (SIDE / 2 * SIDE + col) * 4;
+        [f[i], f[i + 1], f[i + 2]].map(i32::from)
+    };
+    // Which channel stands out, and by how much over the next.
+    let hue = |c: [i32; 3]| {
+        let most = (0..3).max_by_key(|&k| c[k]).unwrap();
+        let next = (0..3).filter(|&k| k != most).map(|k| c[k]).max().unwrap();
+        (most, c[most] - next)
+    };
+    let volume = |x0: f32, x1: f32, z: f32, light: Vec3| {
+        IrradianceVolume::new(Vec3::new(x0, 0.0, -z), Vec3::new(x1, 4.0, z), [2; 3])
+            .with_ambient(light)
+    };
+    let (red, green, blue) = (Vec3::X * 0.4, Vec3::Y * 0.4, Vec3::Z * 0.4);
+    pollster::block_on(async {
+        let mut renderer = crate::test_gpu::headless_renderer(SIDE as u32, SIDE as u32).await;
+        renderer.taa = None;
+        renderer.ssgi = None;
+        renderer.ssr = None;
+        renderer.bloom_intensity = 0.0;
+        renderer.vignette_intensity = 0.0;
+        renderer.film_grain_intensity = 0.0;
+        let mut world = World::new();
+        let tex = AssetManager::new().create_white_texture(
+            &renderer.device,
+            &renderer.queue,
+            &renderer.scene.texture_bind_group_layout,
+        );
+        let floor = |light: f32| {
+            Material::new(tex.clone()).with_pbr(Vec4::new(light, light, light, 1.0), 0.9, 0.0)
+        };
+        let ground = world.spawn_bundle((
+            Transform::new(Vec3::new(0.0, -0.2, 0.0)).with_scale(Vec3::new(40.0, 0.2, 40.0)),
+            GlobalTransform::default(),
+            AssetManager::create_cube(&renderer.device),
+            floor(0.8),
+            MeshRenderer::new(),
+        ));
+        let height = 20.0;
+        world.spawn_bundle(CameraBundle {
+            position: Vec3::new(0.0, height, 0.0),
+            yaw: -std::f32::consts::FRAC_PI_2,
+            pitch: -1.5706,
+            fov: 2.0 * (HALF / height).atan(),
+            primary: true,
+            ..Default::default()
+        });
+        let left = world.spawn_bundle((volume(-8.0, 0.0, 6.0, red),));
+        let right = world.spawn_bundle((volume(0.0, 8.0, 6.0, green),));
+        let small = world.spawn_bundle((volume(3.0, 5.0, 1.5, blue),));
+        let frame = render_world(&mut renderer, &mut world).await;
+        let row: Vec<_> = [-11.0, -4.0, -0.2, 0.2, 2.0, 4.0, 6.0, 11.0]
+            .into_iter()
+            .map(|x| (x, at(&frame, x)))
+            .collect();
+        eprintln!("{row:?}");
+        for (&(x, c), want) in row.iter().zip([0, 0, 0, 1, 1, 2, 1, 1]) {
+            let (most, over) = hue(c);
+            assert!(most == want && over > 25, "at x = {x}: {c:?}");
+        }
+
+        let probes = |renderer: &Renderer| {
+            let irradiance = &renderer.deferred.as_ref().unwrap().irradiance;
+            assert_eq!(irradiance.probe_count % 8, 0);
+            let probes = irradiance.read_probes(&renderer.device, &renderer.queue);
+            let floats: Vec<_> = probes.iter().map(|p| p.to_gpu_data()).collect();
+            floats.chunks(8).map(<[_]>::to_vec).collect::<Vec<_>>()
+        };
+        let before = probes(&renderer);
+        assert_eq!(before.len(), 3);
+        // A darker floor, and only the small one asked to look again.
+        world
+            .query_mut::<&mut Material>()
+            .get_mut(ground)
+            .unwrap()
+            .albedo = Vec4::new(0.1, 0.1, 0.1, 1.0);
+        world
+            .query_mut::<&mut IrradianceVolume>()
+            .get_mut(small)
+            .unwrap()
+            .request_capture();
+        let _ = render_world(&mut renderer, &mut world).await;
+        let after = probes(&renderer);
+        assert!(after[0] != before[0], "the small one is baked again");
+        assert!(after[1..] == before[1..], "and the others are kept");
+
+        *world.query_mut::<&mut Material>().get_mut(ground).unwrap() = floor(0.8);
+        world.despawn(small);
+        let frame = render_world(&mut renderer, &mut world).await;
+        assert!(
+            probes(&renderer) == before[1..],
+            "one gone, the others kept"
+        );
+        assert_eq!(hue(at(&frame, 4.0)).0, 1, "green where the blue one was");
+
+        // Three metres of each in the other: over them red goes and green comes.
+        world.despawn(left);
+        world.despawn(right);
+        world.spawn_bundle((volume(-8.0, 1.5, 6.0, red).with_blend_distance(2.0),));
+        world.spawn_bundle((volume(-1.5, 8.0, 6.0, green).with_blend_distance(2.0),));
+        let frame = render_world(&mut renderer, &mut world).await;
+        let row: Vec<_> = (0..=20)
+            .map(|i| at(&frame, -2.0 + 0.2 * i as f32))
+            .collect();
+        eprintln!("{row:?}");
+        for two in row.windows(2) {
+            let (r, g) = (two[1][0] - two[0][0], two[1][1] - two[0][1]);
+            assert!((-40..=2).contains(&r) && (-2..=40).contains(&g), "{two:?}");
+        }
+        assert!(row[0][0] > row[0][1] + 25 && row[20][1] > row[20][0] + 25);
+    });
+}
+
+#[cfg(not(gizmo_forward_only))] // The forward-only path has no irradiance volumes.
 /// **An `IrradianceVolume` holds the light the scene bounces, and no copy of a light's own.** A white
 /// floor beside a red wall, the sun on both: with a volume the floor near the wall takes the wall's
 /// red, measured as the mean red − blue over the floor in front of it. A floor under a lamp, nothing
