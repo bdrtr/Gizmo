@@ -12,6 +12,10 @@ const COMMON_WGSL: &str = include_str!("../shaders/common.wgsl");
 /// in front of themselves (`post_process::post_shader_source`).
 pub(crate) const FOG_WGSL: &str = include_str!("../shaders/fog.wgsl");
 
+/// The tone curves, the display encoding and the fog of war's darkening (`#define_import_path gizmo::display`),
+/// which the post composites also put in front of themselves.
+pub(crate) const DISPLAY_WGSL: &str = include_str!("../shaders/display.wgsl");
+
 /// Deferred-specific PBR extensions (`#define_import_path gizmo::pbr_ext`): anisotropic GGX,
 /// clear-coat, and the Lazarov env-BRDF LUT. Imports `gizmo::common`, so it is registered
 /// AFTER it below.
@@ -318,6 +322,7 @@ fn engine_composer() -> Result<naga_oil::compose::Composer, String> {
     // `surface`, which it imports.
     for (source, file_path) in [
         (FOG_WGSL, "gizmo/fog.wgsl"),
+        (DISPLAY_WGSL, "gizmo/display.wgsl"),
         (COMMON_WGSL, "gizmo/common.wgsl"),
         (PBR_EXT_WGSL, "gizmo/pbr_ext.wgsl"),
         (SURFACE_WGSL, "gizmo/surface.wgsl"),

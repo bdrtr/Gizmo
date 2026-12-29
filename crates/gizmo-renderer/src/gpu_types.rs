@@ -1244,6 +1244,13 @@ mod tonemap_default_tests {
             192
         );
         assert_eq!(std::mem::offset_of!(PostProcessUniforms, fog_of_war), 256);
+        // `particle_render.wgsl` reads these by their place, in fours.
+        assert_eq!(std::mem::offset_of!(PostProcessUniforms, exposure), 8);
+        assert_eq!(std::mem::offset_of!(PostProcessUniforms, tonemap_curve), 64);
+        assert_eq!(
+            std::mem::offset_of!(PostProcessUniforms, tonemap_white_point),
+            68
+        );
         assert_eq!(std::mem::offset_of!(PostProcessUniforms, display_fog), 320);
     }
 }

@@ -99,7 +99,7 @@ pub fn create_particle_pipelines(
         "fs_main",
         &[Some(wgpu::ColorTargetState {
             format: output_format,
-            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+            blend: Some(particle_blend()),
             write_mask: wgpu::ColorWrites::ALL,
         })],
         // Depth attachment YOK: particle'lar ayrı pass'te (soft-particle derinlik örneklemesi
@@ -129,11 +129,26 @@ pub fn create_particle_pipelines(
     }
 }
 
+/// Over what is behind by the particle's alpha. The target's alpha is how much the composite's fog of war
+/// darkens the pixel by the ground behind it (`crate::fog_of_war`): a particle takes the share it covers out of
+/// that, and darkens itself.
+fn particle_blend() -> wgpu::BlendState {
+    wgpu::BlendState {
+        color: wgpu::BlendState::ALPHA_BLENDING.color,
+        alpha: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::Zero,
+            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+            operation: wgpu::BlendOperation::Add,
+        },
+    }
+}
+
 /// The billboard draws' groups 1 and 2.
 ///
 /// Group 1: the scene's depth (soft particles, read with `textureLoad`), and what a lit particle is
 /// lit by at its centre, in the vertex stage: the view's clustered lights — the same buffers group 0
-/// has, bound again here because there they are the fragment stage's alone — and the spots' cookies.
+/// has, bound again here because there they are the fragment stage's alone — and the spots' cookies. And
+/// the fog of war's cells and shape, which darken a particle by where it is.
 ///
 /// Group 2: the flipbook atlas (filterable) and its sampler, and the flipbook's config uniform
 /// (x = tiles per side, y = on 1 / off 0), which the vertex stage reads too: whether the particles
@@ -167,6 +182,8 @@ fn billboard_layouts(device: &wgpu::Device) -> (wgpu::BindGroupLayout, wgpu::Bin
                 filtered,
             ),
             sampler_entry(4, ShaderStages::VERTEX, SamplerBindingType::Filtering),
+            texture_entry(5, ShaderStages::VERTEX, TextureViewDimension::D2, filtered),
+            buffer_entry(6, ShaderStages::VERTEX_FRAGMENT, BufferBindingType::Uniform),
         ],
     });
     let flipbook = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {

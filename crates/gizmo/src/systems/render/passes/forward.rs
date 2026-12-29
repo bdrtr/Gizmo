@@ -400,6 +400,7 @@ fn record_veil_depth(
                     &renderer.depth_texture_view,
                     renderer.scene.view_cluster_buffers(),
                     &renderer.scene.cookies,
+                    &renderer.post,
                 ),
             )
         });

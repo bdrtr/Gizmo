@@ -534,7 +534,7 @@ impl GpuParticleSystem {
 
     /// Builds group 1 for the draw: the scene's depth (`depth_view`, for soft particles), the view's
     /// clustered lights (`clusters`, `SceneState::view_cluster_buffers`) and the spots' `cookies`, which
-    /// light a lit particle. The depth view changes on resize and the clusters with the view, so this is
+    /// light a lit particle; and the fog of war (`post`) it stands in. The depth view changes on resize and the clusters with the view, so this is
     /// built every frame (it is cheap).
     pub fn create_depth_bind_group(
         &self,
@@ -542,6 +542,7 @@ impl GpuParticleSystem {
         depth_view: &wgpu::TextureView,
         clusters: (&wgpu::Buffer, &wgpu::Buffer),
         cookies: &crate::cookies::CookieTextures,
+        post: &crate::post_process::PostProcessState,
     ) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("particle_depth_bind_group"),
@@ -566,6 +567,19 @@ impl GpuParticleSystem {
                 wgpu::BindGroupEntry {
                     binding: 4,
                     resource: wgpu::BindingResource::Sampler(&cookies.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::TextureView(&post.fow_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: &post.post_params_buffer,
+                        offset: 0,
+                        // As far as the fog of war's end.
+                        size: wgpu::BufferSize::new(320),
+                    }),
                 },
             ],
         })

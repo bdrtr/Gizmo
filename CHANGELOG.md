@@ -833,6 +833,10 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A particle stands in the fog of war where it is**, not where the ground behind it is: smoke from a chimney in
+  sight was drawn black against unexplored ground, and an unseen fire's sparks in full light against seen ground.
+  **Breaking**: `GpuParticleSystem::create_depth_bind_group` takes the renderer's `PostProcessState`. On a GPU:
+  `cargo test -p gizmo-engine --lib a_particle_stands -- --ignored`.
 - **A screen sprite on no UI node is painted on its `ZIndex`**, as a screen `Text` already was. It was always
   painted on layer 0, so a window drawn with sprites went under the HUD's labels, whatever its index said.
 - **TAA costs a tenth to a fifth less, for the same picture.** What only temporal upscaling asks of the resolve is

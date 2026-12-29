@@ -94,6 +94,7 @@ fn record_gpu_particles_onto(
         &renderer.depth_texture_view,
         renderer.scene.view_cluster_buffers(),
         &renderer.scene.cookies,
+        &renderer.post,
     );
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("Particle Soft Pass"),
