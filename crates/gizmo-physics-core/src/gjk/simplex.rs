@@ -647,7 +647,9 @@ impl Gjk {
             (f, c) => f.or(c),
         };
         if let ColliderShape::Compound(parts) = shape_a {
-            return parts.iter().fold(None, |found, (local, sub)| {
+            let way = (vel_b - vel_a) * dt;
+            let near = parts.near(pos_a, rot_a, shape_b, pos_b, rot_b, way);
+            return near.fold(None, |found, (local, sub)| {
                 let c = Self::speculative(
                     sub,
                     pos_a + rot_a.mul_vec3(local.position),
@@ -665,7 +667,9 @@ impl Gjk {
             });
         }
         if let ColliderShape::Compound(parts) = shape_b {
-            return parts.iter().fold(None, |found, (local, sub)| {
+            let way = (vel_a - vel_b) * dt;
+            let near = parts.near(pos_b, rot_b, shape_a, pos_a, rot_a, way);
+            return near.fold(None, |found, (local, sub)| {
                 let c = Self::speculative(
                     shape_a,
                     pos_a,

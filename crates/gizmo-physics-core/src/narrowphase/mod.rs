@@ -1075,7 +1075,7 @@ impl NarrowPhase {
         // ── Compound shapes — recurse over sub-shapes ─────────────────────
         if let ColliderShape::Compound(parts) = shape_a {
             let per_part: Vec<(Option<Quat>, Vec<ContactPoint>)> = parts
-                .iter()
+                .near(pos_a, rot_a, shape_b, pos_b, rot_b, Vec3::ZERO)
                 .map(|(local_t, sub)| {
                     let wp = pos_a + rot_a.mul_vec3(local_t.position);
                     let wr = rot_a * local_t.rotation;
@@ -1090,7 +1090,7 @@ impl NarrowPhase {
         }
         if let ColliderShape::Compound(parts) = shape_b {
             let per_part: Vec<(Option<Quat>, Vec<ContactPoint>)> = parts
-                .iter()
+                .near(pos_b, rot_b, shape_a, pos_a, rot_a, Vec3::ZERO)
                 .map(|(local_t, sub)| {
                     let wp = pos_b + rot_b.mul_vec3(local_t.position);
                     let wr = rot_b * local_t.rotation;

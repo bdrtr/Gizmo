@@ -13,6 +13,8 @@ pub mod collider;
 /// Layer/mask bitfield filtering — which bodies are eligible to collide at all. Layer ids
 /// address bits of a `u32` mask, so only layers 0–31 are usable.
 pub mod collision_layer;
+/// The parts of a compound collider, and what finds the few of them a query is near.
+pub mod compound;
 /// Fighting-game state measured in frames rather than seconds: health, block/crouch, the
 /// active move and its frame data, hitstop/hitstun counters.
 /// Requires the `ecs` feature: `FighterController` owns a `gizmo_core` input buffer.
@@ -37,6 +39,7 @@ pub use collider::{
     HeightfieldShape, PlaneShape, SphereShape, TriMeshShape,
 };
 pub use collision_layer::CollisionLayer;
+pub use compound::{CompoundPart, CompoundShape};
 #[cfg(feature = "ecs")]
 pub use fighter::FighterController;
 pub use fluid::FluidSimulation;
