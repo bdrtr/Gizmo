@@ -1590,14 +1590,16 @@ moved, not copied. What it *knew* is in §7 (measurements, refuted candidates, n
   and the ceiling is 915. **From 2026-11-28 to 2026-11-30 it was 3 328 B fixed (20 736 B)**: `display_fog` (for
   `Fog::in_display_space`), and the ceiling 914; that fog moved to the composite and the field went, so it is
   3 312 B and 915 again. **Since 2026-12-24 it is 3 328 B fixed (20 736 B)**: `wind` (for
-  `Renderer::set_wind`), and the ceiling is 914.
+  `Renderer::set_wind`), and the ceiling is 914. **Since 2026-12-29 it is 3 440 B fixed (20 848 B)**: the clouds'
+  cubes and the moon's row came between, and `cascade_drawn` (the part of each cascade's map that was drawn), and
+  the ceiling is 913.
 
   **Clustered culling landed the same day, and the cap is now 256.** `MAX_LIGHTS` was never a
   hardware limit — it was the per-fragment loop over *every* light in the frame wearing a constant's
   clothing. `gizmo-renderer::clustered` cuts the view volume into 16×9×24 clusters, assigns each
   light to the clusters its sphere touches, and both lighting loops (deferred and forward) now walk
   their own fragment's list, bounded by `MAX_LIGHTS_PER_CLUSTER` = 32 whatever the scene holds. The
-  hard ceiling left is the uniform block: `(65536 − 3376) / 68` = 914 lights (1015 at the 560 B
+  hard ceiling left is the uniform block: `(65536 − 3440) / 68` = 913 lights (1015 at the 560 B
   fixed part this was written against, 1013 at 656 B), and the honest move
   past a few hundred is to put the light array in a storage buffer rather than inch toward that
   cliff. *(A decision: the array holds 256 and nothing asks for more — 2026-11-24.)*
@@ -1605,7 +1607,7 @@ moved, not copied. What it *knew* is in §7 (measurements, refuted candidates, n
   **That ceiling is computed now, not argued.**
   `the_scene_block_fits_the_uniform_binding_floor_every_webgpu_target_guarantees` asserts the block
   is inside the 64 KiB `maxUniformBufferBindingSize` every WebGPU target guarantees, and that the
-  3 328 / 914 figures quoted here are this layout's (3 312 / 915 until the wind, 2026-12-24; 3 328 / 914 with the display fog, 2026-11-28 to 2026-11-30; 560 / 1015 until the fog and bias fields, 608 / 1014 until the sky, 656 / 1013 until the local shadow layers, 3 216 / 916 until the wetness and 3 232 / 916 until the rain map). Before it, raising `MAX_LIGHTS` past the cliff
+  3 440 / 913 figures quoted here are this layout's (3 376 / 914 until the cascades' drawn parts, 2026-12-29; 3 312 / 915 until the wind, 2026-12-24; 3 328 / 914 with the display fog, 2026-11-28 to 2026-11-30; 560 / 1015 until the fog and bias fields, 608 / 1014 until the sky, 656 / 1013 until the local shadow layers, 3 216 / 916 until the wetness and 3 232 / 916 until the rain map). Before it, raising `MAX_LIGHTS` past the cliff
   would have compiled, passed every test, and failed at **run time** on the first machine that
   enforces the floor — as a bind-group validation error, which is the least informative place to
   learn about arithmetic done in a header. Verified red at `MAX_LIGHTS` = 1200: 77 360 B, with the

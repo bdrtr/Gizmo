@@ -708,8 +708,11 @@ pub struct SceneUniforms {
     /// `Sky::with_stars` and `Sky::with_moon`: x = the stars' brightness, y = one more than the moon's
     /// phase (0 = no moon, the sun's disc), z = its radius (radians), w = its brightness.
     pub night: [f32; 4],
-    // Total: 3 376 + 68·MAX_LIGHTS bytes (20 784 at MAX_LIGHTS = 256). The 64 KiB uniform floor
-    // caps this layout at 914 lights — checked by `frame_uniforms`'s
+    /// The part of each cascade's map its pass drew, as `uv`: its first corner, then its last
+    /// (`csm::cascade_footprints`). For a lookup of a place the view does not show; the others fall in it.
+    pub cascade_drawn: [[f32; 4]; 4],
+    // Total: 3 440 + 68·MAX_LIGHTS bytes (20 848 at MAX_LIGHTS = 256). The 64 KiB uniform floor
+    // caps this layout at 913 lights — checked by `frame_uniforms`'s
     // `the_scene_block_fits_the_uniform_binding_floor_…`.
 }
 
@@ -1312,7 +1315,7 @@ mod tests {
             80,
             "LocalShadowLayerRaw = mat4 + vec4"
         );
-        // The fixed part is 3 376 bytes since the stars and the moon, 2026-12-28 (3 360 before; 3 328 until the clouds' cubes, 2026-12-25; 3 312 before `wind`; 3 328 with `display_fog`, 2026-11-28 to 2026-11-30; 560 until `fog` / `fog_shape` and `shadow_bias` were
+        // The fixed part is 3 440 bytes since the cascades' drawn parts, 2026-12-29 (3 376 before; 3 360 until the stars and the moon, 2026-12-28; 3 328 until the clouds' cubes, 2026-12-25; 3 312 before `wind`; 3 328 with `display_fog`, 2026-11-28 to 2026-11-30; 560 until `fog` / `fog_shape` and `shadow_bias` were
         // appended, 2026-11-02; 608 until the three `sky_*` rows, 2026-11-03; 656 until the local
         // shadow layers, 2026-11-11; 3 216 until `wetness`, 3 232 until the rain map, 2026-11-19); each light slot is 64 bytes of `LightData` and 4 of
         // `light_shadows`. Expressed against MAX_LIGHTS so raising the light ceiling does not
@@ -1320,7 +1323,7 @@ mod tests {
         // layout drifts).
         assert_eq!(
             std::mem::size_of::<SceneUniforms>(),
-            3376 + crate::frame_uniforms::MAX_LIGHTS * 68,
+            3440 + crate::frame_uniforms::MAX_LIGHTS * 68,
             "SceneUniforms total"
         );
     }

@@ -659,6 +659,20 @@ impl CascadeFootprint {
         }
     }
 
+    /// Where a lookup that may fall outside it can read, in the map's `uv`: its first corner, then its last,
+    /// a texel in from the edges (`SceneUniforms::cascade_drawn`).
+    #[must_use]
+    pub fn uv(&self, resolution: u32) -> [f32; 4] {
+        let res = resolution.max(1) as f32;
+        let at = |texel: u32, by: f32| (texel as f32 + by) / res;
+        [
+            at(self.x, 1.0),
+            at(self.y, 1.0),
+            at(self.x + self.width, -1.0),
+            at(self.y + self.height, -1.0),
+        ]
+    }
+
     /// `view_proj`, the cascade's, narrowed to this part of its map: whose frustum holds the casters that
     /// can be seen in it.
     #[must_use]
@@ -686,9 +700,9 @@ impl CascadeFootprint {
 /// The slice is read out of `view_proj`, not the field of view, so a rolled, an off-centre or an orthographic
 /// camera's is its own; a matrix it cannot be read from leaves every map whole.
 ///
-/// **Not for an eye in the water** (`Renderer::eye_in_water`): the light in it is looked up where the bent
-/// sun comes in, which is outside the view, in the first map that holds the place (`sun_over` in
-/// `water.wgsl`).
+/// **An eye in the water** (`Renderer::eye_in_water`) sees light that is looked up where the bent sun comes
+/// in, outside the view (`sun_over` in `water.wgsl`): that lookup takes the first map drawn where the place
+/// falls (`SceneUniforms::cascade_drawn`), and the last cascade's is then drawn whole, for the rest.
 #[must_use]
 pub fn cascade_footprints(
     view_proj: Mat4,

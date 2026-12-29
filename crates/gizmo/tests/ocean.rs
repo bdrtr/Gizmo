@@ -1793,6 +1793,70 @@ fn the_shafts_under_water_show_no_weave() {
     assert!(weave < 0.75, "the march's points show: {weave} levels");
 }
 
+/// **What floats over the eye keeps the net of light off the floor ahead**: a slanting sun is bent at the surface,
+/// so its light on the floor comes in outside the view, where the near shadow maps are not drawn
+/// (`csm::cascade_footprints`), and is looked up in one that is.
+#[cfg(not(gizmo_forward_only))]
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn no_net_of_light_lies_on_the_floor_under_a_raft() {
+    let net_on_the_floor = |raft: bool| {
+        let frame = draw(move |scene| {
+            scene.renderer.sky = Some(Sky::uniform([0.4, 0.4, 0.4]));
+            let mut inside = Underwater::new(Vec3::new(0.02, 0.17, 0.24), 30.0);
+            inside.shafts = 0.0;
+            scene
+                .renderer
+                .set_water(Water::new(Sea::still(0.0)).with_inside(inside));
+            let world = &mut *scene.world;
+            water_surface(world, 0.5, 96, 1.0);
+            let down = Vec3::new(0.0, -0.64, -0.77).normalize();
+            world.spawn_bundle((
+                Transform::new(Vec3::ZERO)
+                    .with_rotation(Quat::from_rotation_arc(Vec3::NEG_Z, down)),
+                GlobalTransform::default(),
+                DirectionalLight::new(Vec3::ONE, 5.0, LightRole::Sun),
+            ));
+            let mut slab = |at: Vec3, half: Vec3| {
+                world.spawn_bundle((
+                    Transform::new(at).with_scale(half),
+                    GlobalTransform::default(),
+                    MeshSource("standard_cube".into()),
+                    MaterialDesc::new().with_pbr(Vec4::new(0.5, 0.5, 0.5, 1.0), 0.8, 0.0),
+                    MeshRenderer::new(),
+                ));
+            };
+            slab(Vec3::new(0.0, -9.5, 0.0), Vec3::new(40.0, 0.5, 40.0));
+            if raft {
+                slab(Vec3::new(0.0, 0.5, 9.0), Vec3::new(25.0, 0.2, 12.0));
+            }
+            let toward_the_sun = std::f32::consts::FRAC_PI_2;
+            camera(world, Vec3::new(0.0, -7.5, 0.0), toward_the_sun, -0.6);
+        })?;
+        // How far a pixel of the floor is from the mean of those about it.
+        let size = SIZE as usize;
+        let at = |x: usize, y: usize| f32::from(frame[y * size + x][1]);
+        let (mut net, mut n) = (0.0, 0.0);
+        for y in size / 2..size - 8 {
+            for x in 8..size - 8 {
+                let round = at(x - 8, y) + at(x + 8, y) + at(x, y - 8) + at(x, y + 7);
+                net += (at(x, y) - 0.25 * round).abs();
+                n += 1.0;
+            }
+        }
+        Some(net / n)
+    };
+    let (Some(open), Some(shaded)) = (net_on_the_floor(false), net_on_the_floor(true)) else {
+        return;
+    };
+    eprintln!("net {open:.3} levels, under the raft {shaded:.3}");
+    assert!(open > 2.0, "no net to look at: {open} levels");
+    assert!(
+        shaded < 0.2 * open,
+        "the net lies in the shade: {shaded} levels, {open} in the open"
+    );
+}
+
 /// The sun's haze in the air is the water's to draw once the eye is deep in it: thick enough to whiten the
 /// picture from over the sea, it changes nothing six metres under.
 #[cfg(not(gizmo_forward_only))]

@@ -1106,6 +1106,13 @@ fn light_net(p: vec2<f32>, t: f32) -> f32 {
     return 0.51 / (abs(det) + 0.12);
 }
 
+// Whether the sun's shadow map `c` was drawn at `uv`: its pass draws what the view can read of it, and the
+// bent sun comes into the water outside the view.
+fn drawn_at(uv: vec2<f32>, c: i32) -> bool {
+    let part = scene.cascade_drawn[c];
+    return all(uv > max(part.xy, vec2<f32>(0.01))) && all(uv < min(part.zw, vec2<f32>(0.99)));
+}
+
 // Whether the sun reaches the water's surface at `p`: 0 under a hull.
 fn sun_over(p: vec3<f32>) -> f32 {
 #ifdef SUN_SHADOWS
@@ -1117,7 +1124,7 @@ fn sun_over(p: vec3<f32>) -> f32 {
     for (var c = 0; c < 4; c += 1) {
         let h = scene.light_view_proj[c] * vec4<f32>(p, 1.0);
         let uv = vec2<f32>(h.x * 0.5 + 0.5, 0.5 - h.y * 0.5);
-        if (all(uv > vec2<f32>(0.01)) && all(uv < vec2<f32>(0.99)) && h.z > 0.0 && h.z < 1.0) {
+        if (drawn_at(uv, c) && h.z > 0.0 && h.z < 1.0) {
             return textureSampleCompareLevel(t_shadow, s_shadow, uv, c, h.z - 0.0005);
         }
     }
@@ -1153,7 +1160,7 @@ fn sun_over_soft(p: vec3<f32>, soft: f32, texels: vec4<f32>) -> f32 {
         }
         let h = scene.light_view_proj[c] * vec4<f32>(p, 1.0);
         let uv = vec2<f32>(h.x * 0.5 + 0.5, 0.5 - h.y * 0.5);
-        if (all(uv > vec2<f32>(0.01)) && all(uv < vec2<f32>(0.99)) && h.z > 0.0 && h.z < 1.0) {
+        if (drawn_at(uv, c) && h.z > 0.0 && h.z < 1.0) {
             return textureSampleCompareLevel(t_shadow, s_shadow, uv, c, h.z - 0.0005);
         }
     }
