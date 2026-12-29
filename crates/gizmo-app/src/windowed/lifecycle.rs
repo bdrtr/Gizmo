@@ -465,6 +465,12 @@ fn system_clipboard() -> gizmo_core::window::Clipboard {
 struct HushedOffScreen;
 
 impl<State: 'static> ApplicationHandler for App<State> {
+    // While a gamepad is connected, the activity's events are read here, before winit reads them.
+    #[cfg(all(target_os = "android", feature = "gamepad"))]
+    fn new_events(&mut self, event_loop: &ActiveEventLoop, _cause: winit::event::StartCause) {
+        self.take_android_input(event_loop);
+    }
+
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         self.world
             .insert_resource(gizmo_core::window::WindowVisibility::new(false));

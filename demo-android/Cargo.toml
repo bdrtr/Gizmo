@@ -22,6 +22,7 @@ gizmo = { package = "gizmo-engine", path = "../crates/gizmo", default-features =
     "physics-dynamics",
     "ui",
     "audio",
+    "gamepad",
     # An Android app has the system's fonts under /system/fonts, which the engine does not look
     # in; the bundled Noto Sans keeps Turkish letters drawn either way.
     "bundled-font",

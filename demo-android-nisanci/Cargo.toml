@@ -20,6 +20,7 @@ gizmo = { package = "gizmo-engine", path = "../crates/gizmo", default-features =
     "physics-dynamics",
     "ui",
     "audio",
+    "gamepad",
     "bundled-font",
 ] }
 # The game itself: only `android_main` names it, and that exists only on Android.

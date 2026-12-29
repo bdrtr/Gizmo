@@ -10,9 +10,10 @@
 //! names this type — it just reads `input.gamepad()`. It is public for the case that does need
 //! it: an application driving its own event loop.
 //!
-//! **Native only.** Browsers expose gamepads through `navigator.getGamepads()`, which is a
-//! different API on a different clock (polled, not evented) and is not wired yet; on `wasm32`
-//! this module does not exist and `input.gamepad()` simply stays `None`.
+//! **Android** has no gilrs backend: there the pads are the system's input devices, asked for once a
+//! second, and their events are taken out of the activity's queue by the windowed runtime (winit
+//! passes on neither the right stick, the triggers nor a d-pad that is an axis, and passes on the
+//! left stick as a finger). No rumble there yet.
 //!
 //! ### What the translation has to get right
 //!
@@ -72,6 +73,12 @@ pub struct GamepadBackend {
     /// request without dropping the old one therefore stops working after a dozen explosions —
     /// with an error the game has no way to act on. One effect per pad, replaced in place.
     effects: Vec<(GamepadId, gilrs::ff::Effect)>,
+    /// The pads of Android's own, by the id of their input device.
+    #[cfg(all(target_os = "android", feature = "window"))]
+    android: Vec<(i32, crate::android_pad::PadState)>,
+    /// When the devices were last asked for.
+    #[cfg(all(target_os = "android", feature = "window"))]
+    asked: Option<std::time::Instant>,
 }
 
 /// The backend's own mirror of a pad's state, kept because gilrs does not keep one for us.
@@ -114,6 +121,9 @@ impl GamepadBackend {
     /// Registering the pads themselves is still worth doing — a game that shows controller hints
     /// when one is connected shows them from the first frame.
     pub fn new(input: &mut Input) -> Self {
+        #[cfg(all(target_os = "android", feature = "window"))]
+        let gilrs = None;
+        #[cfg(not(all(target_os = "android", feature = "window")))]
         let gilrs = match Gilrs::new() {
             Ok(gilrs) => Some(gilrs),
             Err(e) => {
@@ -128,6 +138,10 @@ impl GamepadBackend {
             gilrs,
             known: Vec::new(),
             effects: Vec::new(),
+            #[cfg(all(target_os = "android", feature = "window"))]
+            android: Vec::new(),
+            #[cfg(all(target_os = "android", feature = "window"))]
+            asked: None,
         };
         if let Some(gilrs) = &backend.gilrs {
             for (id, gamepad) in gilrs.gamepads() {
@@ -142,7 +156,7 @@ impl GamepadBackend {
 
     /// Is a gamepad subsystem actually running? False means no pad will ever appear.
     pub fn is_available(&self) -> bool {
-        self.gilrs.is_some()
+        self.gilrs.is_some() || cfg!(all(target_os = "android", feature = "window"))
     }
 
     /// Hands the frame's rumble requests to the driver, and empties the queue.
@@ -240,6 +254,8 @@ impl GamepadBackend {
     /// Drains every pending device event into `input`. Call once per frame, before the frame's
     /// systems run and before any replay overwrites `Input`.
     pub fn pump(&mut self, input: &mut Input) {
+        #[cfg(all(target_os = "android", feature = "window"))]
+        self.ask_for_android_pads(input);
         let Some(gilrs) = &mut self.gilrs else {
             return;
         };
@@ -295,6 +311,84 @@ impl GamepadBackend {
                 // `Dropped` is a filtered-out event, `ButtonRepeated` needs a filter we do not
                 // install, and force-feedback completion is not wired.
                 _ => {}
+            }
+        }
+    }
+
+    /// Takes in the pads plugged in or paired since a second ago, and lets go of the ones gone.
+    #[cfg(all(target_os = "android", feature = "window"))]
+    fn ask_for_android_pads(&mut self, input: &mut Input) {
+        let now = std::time::Instant::now();
+        if self.asked.is_some_and(|at| (now - at).as_secs_f32() < 1.0) {
+            return;
+        }
+        self.asked = Some(now);
+        let found = match crate::android::gamepads() {
+            Ok(found) => found,
+            Err(e) => {
+                tracing::debug!(error = %e, "[gamepad] the input devices could not be listed");
+                return;
+            }
+        };
+        for (device, name) in &found {
+            if !self.has_android_pad(*device) {
+                let pad = GamepadId::new(*device as u32);
+                tracing::info!(pad = %pad, name = %name, "[gamepad] connected");
+                input.on_gamepad_connected(pad, name);
+                Self::entry(&mut self.known, pad).name = name.clone();
+                self.android.push((*device, Default::default()));
+            }
+        }
+        let known = &mut self.known;
+        self.android.retain(|(device, _)| {
+            let here = found.iter().any(|(d, _)| d == device);
+            if !here {
+                let pad = GamepadId::new(*device as u32);
+                tracing::info!(pad = %pad, "[gamepad] disconnected");
+                input.on_gamepad_disconnected(pad);
+                known.retain(|k| k.id != pad);
+            }
+            here
+        });
+    }
+
+    /// Whether any pad is connected: while none is, winit takes every event of the activity's.
+    #[cfg(all(target_os = "android", feature = "window"))]
+    pub(crate) fn has_android_pads(&self) -> bool {
+        !self.android.is_empty()
+    }
+
+    /// Whether the input device `device` is one of the pads.
+    #[cfg(all(target_os = "android", feature = "window"))]
+    pub(crate) fn has_android_pad(&self, device: i32) -> bool {
+        self.android.iter().any(|(d, _)| *d == device)
+    }
+
+    /// What a pad did: `change` its state, giving the axes it read, and what is held follows.
+    #[cfg(all(target_os = "android", feature = "window"))]
+    pub(crate) fn on_android_pad(
+        &mut self,
+        input: &mut Input,
+        device: i32,
+        change: impl FnOnce(&mut crate::android_pad::PadState) -> Option<[(GamepadAxis, f32); 6]>,
+    ) {
+        let Some((_, state)) = self.android.iter_mut().find(|(d, _)| *d == device) else {
+            return;
+        };
+        let pad = GamepadId::new(device as u32);
+        for (axis, value) in change(state).into_iter().flatten() {
+            input.on_gamepad_axis(pad, axis, value);
+            Self::remember_axis(&mut self.known, pad, axis, value);
+        }
+        let known = Self::entry(&mut self.known, pad);
+        for button in GamepadButton::ALL {
+            let (was, is) = (known.held.contains(&button), state.holds(button));
+            if is && !was {
+                known.held.push(button);
+                input.on_gamepad_button_pressed(pad, button);
+            } else if was && !is {
+                known.held.retain(|b| *b != button);
+                input.on_gamepad_button_released(pad, button);
             }
         }
     }

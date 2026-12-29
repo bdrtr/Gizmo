@@ -19,15 +19,18 @@ impl<State: 'static> App<State> {
     ///
     /// Pure: no `self`, no side effects. It was thirty lines at depth nine inside the event
     /// match, which is the only reason it looked complicated.
-    fn key_codes_for(kb_event: &winit::event::KeyEvent) -> Vec<u32> {
+    fn key_codes_for(
+        physical: winit::keyboard::PhysicalKey,
+        logical: &winit::keyboard::Key,
+    ) -> Vec<u32> {
         let mut codes_to_press = Vec::new();
         // Fiziksel Tuş (PhysicalKey)
-        if let winit::keyboard::PhysicalKey::Code(keycode) = kb_event.physical_key {
+        if let winit::keyboard::PhysicalKey::Code(keycode) = physical {
             codes_to_press.push(keycode as u32);
         }
         // Mantıksal Tuş (LogicalKey Fallback)
         if codes_to_press.is_empty() {
-            if let winit::keyboard::Key::Character(c) = kb_event.logical_key.as_ref() {
+            if let winit::keyboard::Key::Character(c) = logical.as_ref() {
                 match c.to_lowercase().as_str() {
                     "w" => codes_to_press.push(winit::keyboard::KeyCode::KeyW as u32),
                     "a" => codes_to_press.push(winit::keyboard::KeyCode::KeyA as u32),
@@ -35,7 +38,7 @@ impl<State: 'static> App<State> {
                     "d" => codes_to_press.push(winit::keyboard::KeyCode::KeyD as u32),
                     _ => {}
                 }
-            } else if let winit::keyboard::Key::Named(named) = kb_event.logical_key {
+            } else if let winit::keyboard::Key::Named(named) = logical {
                 match named {
                     winit::keyboard::NamedKey::ArrowUp => {
                         codes_to_press.push(winit::keyboard::KeyCode::ArrowUp as u32)
@@ -391,6 +394,60 @@ impl<State: 'static> App<State> {
         self.light_time = light_time;
     }
 
+    /// A key that went down, came up or is repeated by the platform, with the text it wrote.
+    pub(super) fn on_key(
+        &mut self,
+        physical: winit::keyboard::PhysicalKey,
+        logical: &winit::keyboard::Key,
+        text: Option<&str>,
+        pressed: bool,
+        repeat: bool,
+        // Whether the editor's UI took this event (`EguiContext::handle_event`).
+        consumes_input: bool,
+    ) {
+        let mut codes_to_press = Self::key_codes_for(physical, logical);
+        if let Some(keys) = &mut self.by_letter {
+            let code = if pressed {
+                keys.pressed(physical, logical, repeat)
+            } else {
+                keys.released(physical)
+            };
+            if let Some(code) = code {
+                codes_to_press = vec![code as u32];
+            }
+        }
+        // The text the press wrote, as the layout produced it — for name
+        // fields and the like (`Input::typed_text`). Not while egui owns
+        // the keyboard, for the same reason as the key presses below.
+        if pressed && !consumes_input {
+            if let Some(text) = text {
+                self.input.on_text(text);
+            }
+        }
+
+        for code in codes_to_press {
+            if pressed {
+                // egui bir metin alanına odaklıyken (consumes_input),
+                // tuş BASIŞINI motor Input'una besleme — yoksa editör
+                // kısayolları (Delete/Ctrl+*/W-E-R) metin yazarken
+                // tetiklenir; Delete seçili entity'leri siler (GC sonrası
+                // kalıcı veri kaybı). BIRAKMA her zaman işlenir: odak
+                // metin kutusuna geçtikten sonra bırakılan bir tuş aksi
+                // halde "sonsuza dek basılı" kalırdı.
+                if !consumes_input {
+                    // (the platform's auto-repeat: a text field's Backspace and arrows step again)
+                    if repeat {
+                        self.input.on_key_repeated(code);
+                    } else {
+                        self.input.on_key_pressed(code);
+                    }
+                }
+            } else {
+                self.input.on_key_released(code);
+            }
+        }
+    }
+
     /// One window event of the frame's window, other than the redraw: closing, a resize, the
     /// pointer, the wheel, a touch, the focus.
     fn on_window_event(
@@ -433,51 +490,14 @@ impl<State: 'static> App<State> {
             }
             WindowEvent::KeyboardInput {
                 event: kb_event, ..
-            } => {
-                let mut codes_to_press = Self::key_codes_for(kb_event);
-                if let Some(keys) = &mut self.by_letter {
-                    let (key, logical) = (kb_event.physical_key, &kb_event.logical_key);
-                    let code = match kb_event.state {
-                        winit::event::ElementState::Pressed => {
-                            keys.pressed(key, logical, kb_event.repeat)
-                        }
-                        winit::event::ElementState::Released => keys.released(key),
-                    };
-                    if let Some(code) = code {
-                        codes_to_press = vec![code as u32];
-                    }
-                }
-                // The text the press wrote, as the layout produced it — for name
-                // fields and the like (`Input::typed_text`). Not while egui owns
-                // the keyboard, for the same reason as the key presses below.
-                if kb_event.state == winit::event::ElementState::Pressed && !consumes_input {
-                    if let Some(text) = kb_event.text.as_ref() {
-                        self.input.on_text(text);
-                    }
-                }
-
-                for code in codes_to_press {
-                    if kb_event.state == winit::event::ElementState::Pressed {
-                        // egui bir metin alanına odaklıyken (consumes_input),
-                        // tuş BASIŞINI motor Input'una besleme — yoksa editör
-                        // kısayolları (Delete/Ctrl+*/W-E-R) metin yazarken
-                        // tetiklenir; Delete seçili entity'leri siler (GC sonrası
-                        // kalıcı veri kaybı). BIRAKMA her zaman işlenir: odak
-                        // metin kutusuna geçtikten sonra bırakılan bir tuş aksi
-                        // halde "sonsuza dek basılı" kalırdı.
-                        if !consumes_input {
-                            // (the platform's auto-repeat: a text field's Backspace and arrows step again)
-                            if kb_event.repeat {
-                                self.input.on_key_repeated(code);
-                            } else {
-                                self.input.on_key_pressed(code);
-                            }
-                        }
-                    } else {
-                        self.input.on_key_released(code);
-                    }
-                }
-            }
+            } => self.on_key(
+                kb_event.physical_key,
+                &kb_event.logical_key,
+                kb_event.text.as_deref(),
+                kb_event.state == winit::event::ElementState::Pressed,
+                kb_event.repeat,
+                consumes_input,
+            ),
             WindowEvent::MouseInput {
                 state: m_state,
                 button,
