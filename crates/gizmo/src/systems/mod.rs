@@ -24,7 +24,6 @@ pub mod physics;
 #[cfg(feature = "physics")]
 pub mod play;
 // Drawing physics between its steps — the pose before and after each fixed step, blended at draw.
-/// One character held by another: grappled, arm in arm, carried.
 #[cfg(feature = "physics")]
 pub mod held;
 #[cfg(feature = "physics")]
@@ -37,18 +36,15 @@ pub mod lightmap_layout;
 /// which scripts' `entity.spawn_prefab` (now `entity::create_prefab`) had been producing requests
 /// for with nothing to answer them.
 pub mod prefab;
-/// A skinned model that falls from the pose it is drawn in, and is drawn where its bodies are.
 #[cfg(all(feature = "physics", feature = "render"))]
 pub mod ragdoll;
 /// The facade's render path: gathering the scene, batching it and recording the frame.
 #[cfg(feature = "render")]
 pub mod render;
-/// Lines said: their voice, their words on the screen, who says them.
 #[cfg(feature = "render")]
 pub mod speech;
 /// A tiny demo system that spins whatever carries its component — used in examples and tests.
 pub mod spin;
-/// A scene played out: camera, voices, words and gestures on one clock.
 #[cfg(feature = "render")]
 pub mod staging;
 #[cfg(feature = "render")]

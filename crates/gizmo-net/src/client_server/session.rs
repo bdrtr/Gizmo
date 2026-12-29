@@ -5,8 +5,9 @@
 //! network fails for a moment is a new player. For a game two friends play:
 //!
 //! - The host makes a [`JoinCode`] and opens the server with it
-//!   ([`NetworkServer::with_options`], [`ServerOptions::code`]). Only a client given that code gets
-//!   in, and all that crosses is encrypted with keys only the two of them have.
+//!   ([`NetworkServer::with_options`],
+//!   [`ServerOptions::code`](crate::client_server::server::ServerOptions::code)). Only a client given
+//!   that code gets in, and all that crosses is encrypted with keys only the two of them have.
 //! - The friend joins through a [`Rejoin`], which keeps trying for a while when the connection ends.
 //! - The host keeps [`Seats`]: a player who is lost has their seat held, and is told apart from a
 //!   newcomer on return.

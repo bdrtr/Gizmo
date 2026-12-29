@@ -89,7 +89,6 @@ pub mod prelude;
 // Building a glTF file's nodes into entities, for the spawner and for a `GltfModel` placed by name.
 #[cfg(feature = "render")]
 pub(crate) mod gltf_build;
-/// The player's settings, and the screen they are changed on.
 #[cfg(all(feature = "render", feature = "ui"))]
 pub mod settings;
 /// Entity spawning helpers built on the renderer's mesh/material pipeline. The ones that spawn a
