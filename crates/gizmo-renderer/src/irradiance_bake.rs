@@ -309,18 +309,20 @@ impl ProbeBake {
         pass.dispatch_workgroups(1, 1, 1);
     }
 
-    /// Records copying the finished bake into `target` — the lighting pass's probes — and ends it.
+    /// Records copying the finished bake into `target` — the lighting pass's probes — from its probe `first`
+    /// on, and ends it.
     pub(crate) fn record_finish(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
         target: &wgpu::Buffer,
+        first: u32,
     ) {
         if let Some(pending) = self.pending.take() {
             encoder.copy_buffer_to_buffer(
                 &pending.probes,
                 0,
                 target,
-                0,
+                u64::from(first) * PROBE_FLOATS * 4,
                 pending.count * PROBE_FLOATS * 4,
             );
         }

@@ -38,24 +38,63 @@ use wgpu::util::DeviceExt;
 /// Floats per probe — `SHCoeffs::to_gpu_data`'s width.
 const PROBE_FLOATS: usize = 28;
 
-/// Grid metadata: where the probes are and how they are laid out.
-///
-/// `repr(C)` with explicit padding, because a `vec3` in WGSL is 16-byte aligned and a Rust
-/// `[f32; 3]` is not — the mismatch is silent and shifts every field after it.
+/// How many [`IrradianceVolume`]s a scene is lit by; of more, the smallest.
+pub const MAX_VOLUMES: usize = 16;
+
+/// Where one volume's probes are and how they are laid out: `irradiance.wgsl`'s `GiVolume`, which has no
+/// padding fields because naga_oil rejects their names in a composable module.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct VolumeMeta {
+    /// `xyz` = the box's minimum corner, `w` = blend distance.
+    low_blend: [f32; 4],
+    /// `xyz` = its maximum corner.
+    high: [f32; 4],
+    /// `xyz` = cell size.
+    cell_size: [f32; 4],
+    /// `xyz` = resolution, `w` = its first probe in the buffer.
+    resolution: [u32; 4],
+}
+
+impl VolumeMeta {
+    fn new(grid: &ProbeGrid, blend: f32, first: usize) -> Self {
+        let [x, y, z] = grid.resolution;
+        // Not past the middle of the box: its floor has to be as far inside as it can be.
+        let size = (grid.grid_max - grid.grid_min).abs();
+        let blend = blend.min(size.min_element() * 0.5).max(1e-3);
+        Self {
+            low_blend: grid.grid_min.extend(blend).to_array(),
+            high: grid.grid_max.extend(0.0).to_array(),
+            cell_size: grid.cell_size.extend(0.0).to_array(),
+            resolution: [x, y, z, first as u32],
+        }
+    }
+}
+
+/// Every volume's, as the lighting pass reads it: `irradiance.wgsl`'s `GridMeta`.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct GridMeta {
-    /// `xyz` = grid minimum corner, `w` = probe count as a float.
-    ///
-    /// Packed into the fourth components rather than given padding fields of their own, because
-    /// naga_oil rejects identifiers like `_pad0` in a composable module — "must not require
-    /// substitution according to naga writeback rules". Three `vec4`s and no pads is the shape
-    /// that survives the composer.
-    grid_min_count: [f32; 4],
-    /// `xyz` = cell size, `w` unused.
-    cell_size: [f32; 4],
-    /// `xyz` = resolution, `w` unused.
-    resolution: [u32; 4],
+    /// `x` = how many volumes.
+    count: [u32; 4],
+    volumes: [VolumeMeta; MAX_VOLUMES],
+}
+
+impl GridMeta {
+    fn new(volumes: &[VolumeMeta]) -> Self {
+        let mut meta: Self = bytemuck::Zeroable::zeroed();
+        meta.count[0] = volumes.len() as u32;
+        meta.volumes[..volumes.len()].copy_from_slice(volumes);
+        meta
+    }
+}
+
+/// A volume whose probes are in the buffer.
+struct Baked {
+    /// [`IrradianceVolume::bake_key`].
+    key: u64,
+    first: usize,
+    count: usize,
 }
 
 /// Floats the probes take in the reflection uniform: a header vec4, then three vec4s per probe slot.
@@ -188,7 +227,13 @@ impl<'a> ReflectionSet<'a> {
 /// 288 of them — a cost for a level load, not for every frame. Move a light or change the room,
 /// then ask for a rebake. A bake is one bounce: the volume's previous light is not in its captures.
 ///
-/// One per scene: the first found is used. A grid uploaded by hand (`IrradianceState::upload`) is
+/// **A volume a room**: up to [`MAX_VOLUMES`] of them light a scene. Where they overlap the smaller stands over
+/// the larger and fades into it over its [`blend_distance`](Self::blend_distance), so a finely probed room can
+/// stand in a coarsely probed level, and two rooms whose boxes overlap in a doorway pass one into the other;
+/// boxes that only touch keep each its own light up to the wall between them. A place in no volume takes the
+/// nearest one's. A volume that comes, changes or goes leaves the others' bakes as they are.
+///
+/// A grid uploaded by hand (`IrradianceState::upload`) is
 /// left alone while no volume exists; a volume's bake goes when the volume does. The deferred path's
 /// alone, as the volume always was: the forward-only path (a browser's, a phone's) has no group for
 /// it.
@@ -204,11 +249,19 @@ pub struct IrradianceVolume {
     /// A constant light added to every probe, as a radiance from every direction: a white matte
     /// surface takes it as it is. It was a sixteenth of that, `1/4π`, until 2026-11-12.
     pub ambient: gizmo_math::Vec3,
+    /// Beside another volume, how far inside its faces this one fades out, metres; 0.5 by default, and never
+    /// more than half the box's smallest side.
+    #[serde(default = "default_blend")]
+    pub blend_distance: f32,
     /// Which bake this volume asks for — bumped by [`request_capture`](Self::request_capture). Every
     /// new volume starts at a value no other has had, as a reflection probe does (see
     /// `ReflectionProbe`'s field of the same name). Not saved: a loaded volume is a new one.
     #[serde(skip, default = "crate::components::reflection_probe::fresh_request")]
     capture_request: u64,
+}
+
+fn default_blend() -> f32 {
+    0.5
 }
 
 /// What the game authors, compared: the bake request is the renderer's business.
@@ -218,6 +271,7 @@ impl PartialEq for IrradianceVolume {
             && self.max == other.max
             && self.resolution == other.resolution
             && self.ambient == other.ambient
+            && self.blend_distance == other.blend_distance
     }
 }
 
@@ -229,6 +283,7 @@ impl IrradianceVolume {
             max: min.max(max),
             resolution: resolution.map(|r| r.max(2)),
             ambient: gizmo_math::Vec3::ZERO,
+            blend_distance: default_blend(),
             capture_request: crate::components::reflection_probe::fresh_request(),
         }
     }
@@ -237,6 +292,30 @@ impl IrradianceVolume {
     pub fn with_ambient(mut self, ambient: gizmo_math::Vec3) -> Self {
         self.ambient = ambient.max(gizmo_math::Vec3::ZERO);
         self
+    }
+
+    /// The same volume fading out over `metres` inside its faces, where another overlaps it.
+    pub fn with_blend_distance(mut self, metres: f32) -> Self {
+        self.blend_distance = metres.max(0.0);
+        self
+    }
+
+    /// The places of its probes, with nothing in them.
+    #[must_use]
+    pub fn grid(&self) -> ProbeGrid {
+        ProbeGrid::new(self.min, self.max, self.resolution)
+    }
+
+    /// What its bake depends on, as one number.
+    fn bake_key(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        for v in [self.min, self.max, self.ambient] {
+            v.to_array().map(f32::to_bits).hash(&mut hasher);
+        }
+        self.resolution.hash(&mut hasher);
+        self.capture_request.hash(&mut hasher);
+        hasher.finish()
     }
 
     /// Bakes again on the next frame.
@@ -272,10 +351,15 @@ pub struct IrradianceState {
     pub bind_group_layout: wgpu::BindGroupLayout,
     /// How many probes are currently uploaded. `0` is a valid, neutral state.
     pub probe_count: usize,
-    /// What the uploaded grid was baked from, when it came from an [`IrradianceVolume`] — a hash
-    /// of the volume and its bake request. The game path bakes again only when it changes. `None`
+    /// What the uploaded probes were baked from, when they came from [`IrradianceVolume`]s — a hash
+    /// of the volumes and their bake requests. The game path bakes again only when it changes. `None`
     /// for a grid uploaded by hand, or none.
     pub baked_from: Option<u64>,
+    /// The volumes whose probes are in the buffer; none for a grid uploaded by hand.
+    baked: Vec<Baked>,
+    /// The bake going on: the volumes it will leave, their metadata, and the one being baked.
+    next: Vec<(IrradianceVolume, VolumeMeta)>,
+    baking: usize,
     /// Capacity in probes, so an upload of the same size does not reallocate.
     capacity: usize,
     /// The bake's pipelines, built the first time a volume is baked.
@@ -388,11 +472,7 @@ impl IrradianceState {
         });
         let meta_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("irradiance_meta"),
-            contents: bytemuck::bytes_of(&GridMeta {
-                grid_min_count: [0.0; 4],
-                cell_size: [1.0, 1.0, 1.0, 0.0],
-                resolution: [1, 1, 1, 0],
-            }),
+            contents: bytemuck::bytes_of(&GridMeta::new(&[])),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
 
@@ -419,6 +499,9 @@ impl IrradianceState {
             bind_group_layout,
             probe_count: 0,
             baked_from: None,
+            baked: Vec::new(),
+            next: Vec::new(),
+            baking: 0,
             capacity: 1,
             bake: None,
         }
@@ -524,51 +607,141 @@ impl IrradianceState {
             queue.write_buffer(&self.probes_buffer, 0, bytemuck::cast_slice(&data));
         }
 
-        queue.write_buffer(
-            &self.meta_buffer,
-            0,
-            bytemuck::bytes_of(&GridMeta {
-                grid_min_count: [
-                    grid.grid_min.x,
-                    grid.grid_min.y,
-                    grid.grid_min.z,
-                    count as f32,
-                ],
-                cell_size: [grid.cell_size.x, grid.cell_size.y, grid.cell_size.z, 0.0],
-                resolution: [
-                    grid.resolution[0],
-                    grid.resolution[1],
-                    grid.resolution[2],
-                    0,
-                ],
-            }),
-        );
+        let meta = [VolumeMeta::new(grid, 0.0, 0)];
+        let meta = GridMeta::new(if count == 0 { &[] } else { &meta });
+        queue.write_buffer(&self.meta_buffer, 0, bytemuck::bytes_of(&meta));
+        self.baked.clear();
         self.probe_count = count;
     }
 
-    /// Starts baking `grid` (its probes' places; their coefficients are not read) with `ambient` added
-    /// to each probe, a radiance as [`IrradianceVolume::ambient`] is. The grid goes up with nothing in
-    /// its probes, so the volume adds no light to its own captures, and [`baked_from`](Self::baked_from)
-    /// is cleared until the bake is finished. Then, for each probe in order: its six faces drawn and
-    /// handed to [`record_bake_face`](Self::record_bake_face), then
-    /// [`record_bake_probe`](Self::record_bake_probe); and [`record_bake_finish`](Self::record_bake_finish)
-    /// once every probe is in.
+    /// The volumes of a scene the lighting pass takes, in its order: the smallest first, [`MAX_VOLUMES`] of them.
+    #[must_use]
+    pub fn in_order(volumes: impl IntoIterator<Item = IrradianceVolume>) -> Vec<IrradianceVolume> {
+        let mut volumes: Vec<_> = volumes.into_iter().collect();
+        let size = |v: &IrradianceVolume| (v.max - v.min).element_product();
+        // Two of one size by their places, so that the order they are found in is nothing.
+        volumes.sort_by(|a, b| {
+            let corner = |v: &IrradianceVolume| v.min.to_array();
+            size(a).total_cmp(&size(b)).then_with(|| {
+                let pairs = corner(a).into_iter().zip(corner(b));
+                pairs.fold(std::cmp::Ordering::Equal, |o, (a, b)| {
+                    o.then(a.total_cmp(&b))
+                })
+            })
+        });
+        volumes.truncate(MAX_VOLUMES);
+        volumes
+    }
+
+    /// What [`baked_from`](Self::baked_from) says once `volumes` are baked.
+    fn key(volumes: &[IrradianceVolume]) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        for v in volumes {
+            v.bake_key().hash(&mut hasher);
+            v.blend_distance.to_bits().hash(&mut hasher);
+        }
+        hasher.finish()
+    }
+
+    /// Whether the probes are `volumes`' ([`in_order`](Self::in_order)), each baked as it asks.
+    #[must_use]
+    pub fn holds(&self, volumes: &[IrradianceVolume]) -> bool {
+        self.baked_from == Some(Self::key(volumes))
+    }
+
+    /// Starts putting `volumes` ([`in_order`](Self::in_order)) in the buffer, and gives back which of them, by
+    /// index, are to be baked: the others' probes are kept. No volume lights anything until
+    /// [`end_bake`](Self::end_bake), so none is in another's captures. For each to bake:
+    /// [`begin_volume`](Self::begin_volume); then for each probe of its [`grid`](IrradianceVolume::grid), in order,
+    /// its six faces drawn and handed to [`record_bake_face`](Self::record_bake_face) and
+    /// [`record_bake_probe`](Self::record_bake_probe); and [`record_bake_finish`](Self::record_bake_finish).
     pub fn begin_bake(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        grid: &ProbeGrid,
-        ambient: gizmo_math::Vec3,
-    ) {
-        self.upload(
-            device,
-            queue,
-            &ProbeGrid::new(grid.grid_min, grid.grid_max, grid.resolution),
+        volumes: &[IrradianceVolume],
+    ) -> Vec<usize> {
+        let floats = |probes: usize| (probes * PROBE_FLOATS * 4) as u64;
+        let mut first = 0;
+        self.next = volumes
+            .iter()
+            .take(MAX_VOLUMES)
+            .map(|v| {
+                let grid = v.grid();
+                let meta = VolumeMeta::new(&grid, v.blend_distance, first);
+                first += grid.probes.len();
+                (*v, meta)
+            })
+            .collect();
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("irradiance_probes"),
+            size: floats(first.max(1)),
+            usage: wgpu::BufferUsages::STORAGE
+                | wgpu::BufferUsages::COPY_DST
+                | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("irradiance_volumes_kept"),
+        });
+        let mut to_bake = Vec::new();
+        for (i, (volume, meta)) in self.next.iter().enumerate() {
+            let key = volume.bake_key();
+            let Some(kept) = self.baked.iter().find(|b| b.key == key) else {
+                to_bake.push(i);
+                continue;
+            };
+            encoder.copy_buffer_to_buffer(
+                &self.probes_buffer,
+                floats(kept.first),
+                &buffer,
+                floats(meta.resolution[3] as usize),
+                floats(kept.count),
+            );
+        }
+        queue.write_buffer(
+            &self.meta_buffer,
+            0,
+            bytemuck::bytes_of(&GridMeta::new(&[])),
         );
+        queue.submit(std::iter::once(encoder.finish()));
+        self.probes_buffer = buffer;
+        self.capacity = first.max(1);
+        self.probe_count = first;
+        self.baked.clear();
         self.baked_from = None;
+        self.rebind(device);
+        to_bake
+    }
+
+    /// Starts baking volume `index` of those [`begin_bake`](Self::begin_bake) was given.
+    pub fn begin_volume(&mut self, device: &wgpu::Device, index: usize) {
+        let Some((volume, _)) = self.next.get(index) else {
+            return;
+        };
+        self.baking = index;
         self.bake
             .get_or_insert_with(|| crate::irradiance_bake::ProbeBake::new(device))
-            .begin(device, grid.probes.len(), ambient);
+            .begin(device, volume.grid().probes.len(), volume.ambient);
+    }
+
+    /// The volumes light the scene from now on.
+    pub fn end_bake(&mut self, queue: &wgpu::Queue) {
+        let next = std::mem::take(&mut self.next);
+        let (volumes, metas): (Vec<_>, Vec<_>) = next.into_iter().unzip();
+        self.baked = volumes
+            .iter()
+            .zip(&metas)
+            .map(|(v, m)| Baked {
+                key: v.bake_key(),
+                first: m.resolution[3] as usize,
+                count: m.resolution[..3].iter().product::<u32>() as usize,
+            })
+            .collect();
+        let meta = GridMeta::new(&metas);
+        queue.write_buffer(&self.meta_buffer, 0, bytemuck::bytes_of(&meta));
+        self.baked_from = Some(Self::key(&volumes));
     }
 
     /// Records filtering `frame` — the HDR target, just drawn from the probe by a 90° square camera
@@ -592,10 +765,13 @@ impl IrradianceState {
         }
     }
 
-    /// Records putting the finished bake where the lighting pass reads it.
+    /// Records putting the volume just baked where the lighting pass reads it.
     pub fn record_bake_finish(&mut self, encoder: &mut wgpu::CommandEncoder) {
+        let Some((_, meta)) = self.next.get(self.baking) else {
+            return;
+        };
         if let Some(bake) = self.bake.as_mut() {
-            bake.record_finish(encoder, &self.probes_buffer);
+            bake.record_finish(encoder, &self.probes_buffer, meta.resolution[3]);
         }
     }
 
@@ -685,9 +861,39 @@ mod tests {
     /// The GPU layout has to be the size the shader's `GridMeta` is, or every field after the
     /// first reads the wrong bytes and nothing reports it.
     #[test]
-    fn the_metadata_block_is_three_vec4s() {
-        assert_eq!(std::mem::size_of::<GridMeta>(), 48);
-        assert_eq!(std::mem::align_of::<GridMeta>(), 4);
+    fn the_metadata_block_is_vec4s_only() {
+        assert_eq!(std::mem::size_of::<VolumeMeta>(), 64);
+        assert_eq!(std::mem::size_of::<GridMeta>(), 16 + 64 * MAX_VOLUMES);
+        let places = format!("array<GiVolume, {MAX_VOLUMES}>");
+        assert!(include_str!("shaders/irradiance.wgsl").contains(&places));
+    }
+
+    /// The smallest first however they are found, no more than there is room for, and a blend no wider than
+    /// half of the box.
+    #[test]
+    fn volumes_are_taken_the_smallest_first() {
+        let cube = |at: f32, side: f32| {
+            IrradianceVolume::new(Vec3::splat(at), Vec3::splat(at + side), [2; 3])
+        };
+        let mut some = vec![
+            cube(0.0, 9.0),
+            cube(5.0, 1.0),
+            cube(-3.0, 1.0),
+            cube(2.0, 4.0),
+        ];
+        let order = IrradianceState::in_order(some.iter().copied());
+        let at: Vec<f32> = order.iter().map(|v| v.min.x).collect();
+        assert_eq!(at, [-3.0, 5.0, 2.0, 0.0]);
+        some.reverse();
+        let other = IrradianceState::in_order(some);
+        assert_eq!(IrradianceState::key(&other), IrradianceState::key(&order));
+        let many = (0..40).map(|i| cube(0.0, 40.0 - i as f32));
+        let order = IrradianceState::in_order(many);
+        assert_eq!((order.len(), order[0].max.x), (MAX_VOLUMES, 1.0));
+        let meta = |v: IrradianceVolume| VolumeMeta::new(&v.grid(), v.blend_distance, 7);
+        assert_eq!(meta(cube(0.0, 4.0)).low_blend[3], 0.5);
+        assert_eq!(meta(cube(0.0, 0.4)).low_blend[3], 0.2);
+        assert_eq!(meta(cube(0.0, 4.0)).resolution, [2, 2, 2, 7]);
     }
 
     /// A probe is 28 floats, matching `SHCoeffs::to_gpu_data`.
