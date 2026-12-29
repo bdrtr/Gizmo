@@ -97,8 +97,9 @@ fn a_preloaded_model_is_waited_for_built_and_given_back() {
     assert!(built(&run.world), "what stands is not taken away");
 }
 
-/// A model of two trees, three deep, with a mesh on some of the nodes and not on others.
-fn small_tree() -> std::path::PathBuf {
+/// A model of two trees, three deep, with a mesh on some of the nodes and not on others, in a file of `whose`
+/// own: the tests run side by side, and each removes its file.
+fn small_tree(whose: &str) -> std::path::PathBuf {
     let text = r#"{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0,5]}],
 "nodes":[{"name":"a","translation":[1,0,0],"children":[1,2]},{"name":"a1","mesh":0,"children":[3,4]},
 {"name":"a2","translation":[0,2,0],"mesh":0},{"name":"a11","mesh":0},{"name":"a12"},
@@ -107,7 +108,10 @@ fn small_tree() -> std::path::PathBuf {
 "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]}],
 "bufferViews":[{"buffer":0,"byteLength":36}],
 "buffers":[{"byteLength":36,"uri":"data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA"}]}"#;
-    let path = std::env::temp_dir().join(format!("gizmo_small_tree_{}.gltf", std::process::id()));
+    let path = std::env::temp_dir().join(format!(
+        "gizmo_small_tree_{whose}_{}.gltf",
+        std::process::id()
+    ));
     std::fs::write(&path, text).expect("the temporary folder can be written");
     path
 }
@@ -142,7 +146,7 @@ fn a_model_built_over_frames_is_the_same_model_and_hidden_until_whole() {
             return;
         }
     };
-    let file = small_tree();
+    let file = small_tree("built");
     let path = file.to_str().expect("a temporary path is text");
     let place = |world: &mut World, path: &str| {
         world.spawn_bundle((
@@ -205,7 +209,7 @@ fn a_model_imported_over_frames_is_the_same_model() {
             return;
         }
     };
-    let file = small_tree();
+    let file = small_tree("imported");
     let path = file.to_str().expect("a temporary path is text");
     let place = |world: &mut World| {
         world.spawn_bundle((
