@@ -1158,9 +1158,10 @@ fn contact_inv_mass(vehicle_rb: &RigidBody, rotation: Quat, r_contact: Vec3, dir
 /// **The tyre never pushes the contact past standing still sideways in one step**:
 /// the lateral half of the same stiffness, limited to what stops the contact's
 /// sideways velocity through its effective mass, shared among the grounded wheels.
-/// At speed the limit is far above any tyre force and nothing changes.
+/// At speed the limit is far above any tyre force and nothing changes. A wheel the brake has
+/// locked is limited so lengthways too, and stands where it stopped ([`Wheel::holding`]).
 fn contact_force(
-    wheel: &Wheel,
+    wheel: &mut Wheel,
     tyre: &Tyre,
     step: &WheelStep,
     vehicle_rb: &RigidBody,
@@ -1188,6 +1189,42 @@ fn contact_force(
         let stop = v.abs() / (inv_mass * dt * grounded_share);
         force.clamp(-stop, stop)
     };
+    // **A locked wheel all but standing still is dry friction**: it holds with all it slides with, or with
+    // what stops the contact if that is less. The curve gives next to nothing at next to no slip, and
+    // is steep there: taken as it was, it let the car creep, or pushed it past standing still and back.
+    // And it holds at a place, not only against a speed: gravity moves the car on after the tyres have
+    // had their say, every step.
+    let locked = wheel.brake_torque > 0.0 && wheel.angular_velocity == 0.0;
+    if locked && tyre.v_long.hypot(tyre.v_lat) < 0.5 {
+        /// The share of the way back asked for in one step.
+        const BACK: f32 = 0.2;
+        let away = hit_point - *wheel.holding.get_or_insert(hit_point);
+        let along = tyre.v_long + away.dot(tyre.forward) * BACK / dt;
+        let across = tyre.v_lat + away.dot(tyre.right) * BACK / dt;
+        let total = along.hypot(across);
+        if total <= f32::EPSILON {
+            return Vec3::ZERO;
+        }
+        let grip = tyre.forces_at(wheel, 1.0).0.abs() * tyre.grip;
+        let wanted = |v: f32, dir: Vec3| -> f32 {
+            let inv_mass = inv_mass_along(dir);
+            if inv_mass <= 0.0 {
+                return 0.0;
+            }
+            -v / (inv_mass * dt * grounded_share)
+        };
+        let (long, lat) = (wanted(along, tyre.forward), wanted(across, tyre.right));
+        let asked = long.hypot(lat);
+        // More than the grip there is: it slides, and takes hold where it stops.
+        let share = if asked > grip {
+            wheel.holding = None;
+            grip / asked
+        } else {
+            1.0
+        };
+        return (tyre.forward * long + tyre.right * lat) * share;
+    }
+    wheel.holding = None;
     // Rolling resistance (`Wheel::rolling_resistance`): what a free-rolling tyre's
     // `Crr·Fz·r` comes to at the contact — a force against the contact's motion of
     // at most `Crr·Fz`, and at most what stops it. As a torque on the wheel it was a
@@ -1210,6 +1247,7 @@ fn contact_force(
 /// A wheel in the air, for one step: the engine and the brake turn it, and no spring holds it.
 fn step_airborne_wheel(wheel: &mut Wheel, brake_input: f32, effective_inertia: f32, dt: f32) {
     // Havada: sadece motor + fren, yay kuvveti yok
+    wheel.holding = None;
     wheel.suspension_force = 0.0;
 
     let effective_brake = brake_against_spin(wheel);
@@ -1625,6 +1663,41 @@ mod tests {
                 vc.wheels.iter().all(|w| w.angular_velocity.abs() < 1e-3),
                 "lift {lift}: wheels turning while parked"
             );
+        }
+    }
+
+    /// **A braked car stops and stands.** A locked wheel's force was the whole of its sliding grip
+    /// however slowly it slid: it pushed the car past standing still, back the next step, and the car
+    /// shook its way along — the more grip, the farther. Braked where it stands, and braked to a stop.
+    #[test]
+    fn a_braked_car_stops_and_stands() {
+        for grip in [1.0, 2.0] {
+            for speed in [0.0, 1.0] {
+                let (rb, t, v, mut vc) = sim_vehicle(speed, 0.0, 180, None);
+                for w in &mut vc.wheels {
+                    w.pacejka_long.d *= grip;
+                    w.pacejka_lat.d *= grip;
+                }
+                vc.brake_input = 1.0;
+                let stopped = sim_vehicle(0.0, 0.0, 240, Some((rb, t, v, vc)));
+                let mut now = stopped.clone();
+                let (mut least, mut most) = (0.0f32, 0.0f32);
+                for _ in 0..90 {
+                    now = sim_vehicle(0.0, 0.0, 1, Some(now));
+                    let gone = now.1.position.z - stopped.1.position.z;
+                    (least, most) = (least.min(gone), most.max(gone));
+                }
+                eprintln!(
+                    "OLCU grip {grip} from {speed}: {:.2} mm, {:.4} m/s",
+                    (most - least) * 1e3,
+                    now.2.linear.length()
+                );
+                assert!(
+                    most - least < 1e-3 && now.2.linear.length() < 1e-3,
+                    "grip {grip}, throttle {speed} before: braked, the car moved {} m in 1.5 s",
+                    most - least
+                );
+            }
         }
     }
 

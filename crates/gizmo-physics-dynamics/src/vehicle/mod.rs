@@ -403,6 +403,11 @@ pub struct Wheel {
     /// This step's ray hit, rebuilt every step; not saved.
     #[serde(skip)]
     pub ground_hit: Option<RaycastHit>,
+    /// Output: where on the ground the tyre took hold when the brake locked it and it all but stood
+    /// still, world space. It is pulled back there, as a tyre's rubber pulls: that is what holds a
+    /// braked car on a slope. `None` while the wheel turns, slides or is in the air.
+    #[serde(skip)]
+    pub holding: Option<Vec3>,
     /// Output: current strut length in metres, clamped to
     /// `suspension_rest_length ± suspension_max_travel`. Snapped back to the rest length (and
     /// the force zeroed) the moment the wheel leaves the ground, so it never carries a stale
@@ -489,6 +494,7 @@ impl Default for Wheel {
             brake_torque: 0.0,
             is_grounded: false,
             ground_hit: None,
+            holding: None,
             suspension_length: 0.5,
             rotation_angle: 0.0,
             angular_velocity: 0.0,

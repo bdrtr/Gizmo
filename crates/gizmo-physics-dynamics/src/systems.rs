@@ -1146,6 +1146,42 @@ mod tests {
         );
     }
 
+    /// **A braked car stands on a slope.** Its tyres took away the speed it had at each step's start, and
+    /// gravity gave it more for the rest of it: at ten degrees and 60 steps a second it slid 36 mm a
+    /// second.
+    #[test]
+    fn a_braked_car_stands_on_a_slope() {
+        for degrees in [0.0f32, 10.0, 20.0] {
+            for rate in [60.0, 240.0] {
+                let mut world = World::new();
+                let mut physics = PhysicsWorld::new();
+                // The ground stays level and down leans: the same slope.
+                let (sin, cos) = degrees.to_radians().sin_cos();
+                physics.integrator.gravity = Vec3::new(0.0, -9.81 * cos, 9.81 * sin);
+                world.insert_resource(physics);
+                spawn_ground(&mut world);
+                let car = spawn_vehicle(&mut world, 0.0);
+                (world.query_mut::<&mut VehicleController>().get_mut(car))
+                    .unwrap()
+                    .brake_input = 1.0;
+                let stand = |seconds: f32| {
+                    for _ in 0..(seconds * rate) as usize {
+                        vehicle_controller_system(&world, 1.0 / rate);
+                        physics_step_system(&world, 1.0 / rate);
+                    }
+                    world.query::<&Transform>().get(car).unwrap().position
+                };
+                let settled = stand(4.0);
+                let after = stand(4.0);
+                let crept = (after - settled).length();
+                assert!(
+                    crept < 1e-4,
+                    "{degrees} degrees at {rate} Hz: braked, it slid {crept} m in 4 s"
+                );
+            }
+        }
+    }
+
     /// Same scenario, but the systems are wired into a `Schedule` (vehicle
     /// controller `.before("physics_step_system")` in `Phase::Physics`).
     #[test]
