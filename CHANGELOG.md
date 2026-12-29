@@ -50,6 +50,8 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A smooth edge for the fog of war** (`FogOfWar::smooth`, off by default): a slanting edge of sight is a soft line
+  where it showed the steps of the grid's cells. Four texture reads a pixel in place of one.
 - **In a browser a model's large images are decoded by the browser**, on its own threads (WebCodecs'
   `ImageDecoder`), while the game runs on, and are sent to the GPU a few rows at a time. A model with two 4096²
   images and two smaller ones held a frame 188 ms as it was preloaded, now 28 (Chrome). PNGs are the same to the

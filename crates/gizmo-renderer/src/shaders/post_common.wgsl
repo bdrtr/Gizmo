@@ -138,7 +138,7 @@ fn fog_of_war(color: vec3<f32>, uv: vec2<f32>, depth: f32, weight: f32) -> vec3<
     let h = params.inv_view_proj * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
     let ground = h.xz / h.w;
     let cell = (ground - fw[0].xy) * fw[0].zw;
-    let seen = textureSampleLevel(t_fow, s_bloom, clamp(cell, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).r;
+    let seen = fog_of_war_seen(t_fow, s_bloom, fw, cell);
     let shade = fog_of_war_shade(fw, cell, seen);
     let encoded = linear_to_srgb(max(color, vec3<f32>(0.0)));
     return srgb_to_linear(mix(encoded, fog_of_war_shaded(fw, encoded, shade), w));

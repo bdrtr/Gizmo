@@ -133,6 +133,34 @@ fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
     return select(hi, lo, c <= vec3<f32>(0.04045));
 }
 
+// The grid's value over `cell`, a place in it (0 to 1), and at its edge from outside: between four cells, or
+// (`FogOfWar::smooth`, fw[3].z) by a cubic B-spline over sixteen, in four taps, which draws a line of cells going
+// slantwise as a line where the four draw its steps.
+fn fog_of_war_seen(cells: texture_2d<f32>, linear: sampler, fw: mat4x4<f32>, cell: vec2<f32>) -> f32 {
+    let within = clamp(cell, vec2<f32>(0.0), vec2<f32>(1.0));
+    if (fw[3].z < 0.5) {
+        return textureSampleLevel(cells, linear, within, 0.0).r;
+    }
+    let size = vec2<f32>(textureDimensions(cells));
+    let at = within * size - 0.5;
+    let f = fract(at);
+    let g = 1.0 - f;
+    // The four cells' weights along each axis, taken two and two: a tap between two cells is both.
+    let w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0;
+    let w3 = f * f * f / 6.0;
+    let near = g * g * g / 6.0 + w1;
+    let far = 1.0 - near;
+    let first = floor(at) + 0.5;
+    let low = vec2<f32>(0.5) / size;
+    let high = 1.0 - low;
+    let a = clamp((first - 1.0 + w1 / near) / size, low, high);
+    let b = clamp((first + 1.0 + w3 / far) / size, low, high);
+    return near.y * (near.x * textureSampleLevel(cells, linear, a, 0.0).r
+            + far.x * textureSampleLevel(cells, linear, vec2<f32>(b.x, a.y), 0.0).r)
+        + far.y * (near.x * textureSampleLevel(cells, linear, vec2<f32>(a.x, b.y), 0.0).r
+            + far.x * textureSampleLevel(cells, linear, b, 0.0).r);
+}
+
 // What the fog of war (`crate::fog_of_war`, its uniforms `fw`) does at a place on the ground: x, what a colour is
 // multiplied by; y, how far it goes to the haze first. `cell` is the place over the grid, 0 to 1 inside it, and
 // `seen` the grid's value there, or at its edge from outside, whence it eases to full sight.
