@@ -4208,8 +4208,10 @@ volume holds the light the scene bounces (`an_irradiance_volume_holds_the_light_
 §A table's row has the numbers). The analytic bake it replaces put each light's direct light in again,
 unshadowed and 2.25 times too bright. ~~One volume a scene~~ — **several since
 2026-12-30**: up to 16, the smaller over the larger, each fading over its `blend_distance` where two overlap and
-keeping to its own side where two touch; one that comes or changes is baked alone. **Still missing:** a probe inside a
-wall sees the wall's inside, with nothing marking it invalid.
+keeping to its own side where two touch; one that comes or changes is baked alone. ~~A probe inside a
+wall sees the wall's inside, with nothing marking it invalid~~ — **left out since 2026-12-30**: a bake draws each
+face's depth a second time with back faces shown, and a probe that sees backs over a quarter of its view lights
+nothing where another corner of its cell is open. **Still missing:** the forward-only path (web, phones) has none.
 
 ### F3. The water material route — wired 2026-08-24
 

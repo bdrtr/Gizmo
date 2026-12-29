@@ -1217,7 +1217,8 @@ fn bake_irradiance_volume(
 ) {
     use crate::renderer::reflection::FACES;
     if let Some(def) = renderer.deferred.as_mut() {
-        def.irradiance.begin_volume(&renderer.device, index);
+        let size = renderer.depth_texture_view.texture().size();
+        def.irradiance.begin_volume(&renderer.device, index, size);
     }
     let grid = volume.grid();
     for (index, probe) in grid.probes.iter().enumerate() {
@@ -1257,7 +1258,10 @@ fn bake_irradiance_volume(
                 def.irradiance.record_bake_face(
                     &renderer.device,
                     &mut encoder,
-                    &renderer.post.hdr_texture_view,
+                    (
+                        &renderer.post.hdr_texture_view,
+                        &renderer.depth_texture_view,
+                    ),
                     face,
                 );
                 if face + 1 == FACES {

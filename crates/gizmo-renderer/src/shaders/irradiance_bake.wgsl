@@ -25,6 +25,20 @@ const TAPS: u32 = 8u;
 
 @group(0) @binding(0) var t_frame: texture_2d<f32>;
 @group(0) @binding(1) var s_linear: sampler;
+// The frame's depth, and the same with the back faces of one-sided surfaces drawn too.
+@group(0) @binding(5) var t_depth: texture_depth_2d;
+@group(0) @binding(6) var t_backs: texture_depth_2d;
+
+// Whether what is nearest there is the back of something the frame does not draw: 1 or 0. By the distance
+// along the view, a capture's near plane at 5 cm and its far one out of account, and by a fiftieth of it: a
+// wall's back and the floor it stands on are in one place.
+fn back_at(uv: vec2<f32>) -> f32 {
+    let size = vec2<f32>(textureDimensions(t_depth));
+    let at = vec2<u32>(clamp(uv * size, vec2<f32>(0.0), size - 1.0));
+    let seen = 0.05 / max(1.0 - textureLoad(t_depth, at, 0), 1e-6);
+    let first = 0.05 / max(1.0 - textureLoad(t_backs, at, 0), 1e-6);
+    return select(0.0, 1.0, first < seen * 0.98);
+}
 
 // The frame averaged over this texel's share of it: 8×8 bilinear taps, each of 2×2 pixels. A texel of
 // a 32² face covers about 40×22 pixels of a 1280×720 frame, which one tap would alias — a small bright
@@ -33,13 +47,15 @@ const TAPS: u32 = 8u;
 fn fs_downsample(in: VertexOutput) -> @location(0) vec4<f32> {
     let texel = floor(in.pos.xy);
     var sum = vec3<f32>(0.0);
+    var back = 0.0;
     for (var j = 0u; j < TAPS; j = j + 1u) {
         for (var i = 0u; i < TAPS; i = i + 1u) {
             let uv = (texel + (vec2<f32>(f32(i), f32(j)) + 0.5) / f32(TAPS)) / f32(FACE);
             sum += textureSampleLevel(t_frame, s_linear, vec2<f32>(1.0 - uv.x, uv.y), 0.0).rgb;
+            back += back_at(vec2<f32>(1.0 - uv.x, uv.y));
         }
     }
-    return vec4<f32>(sum / f32(TAPS * TAPS), 1.0);
+    return vec4<f32>(sum, back) / f32(TAPS * TAPS);
 }
 
 fn face_dir(face: u32, uv: vec2<f32>) -> vec3<f32> {
@@ -64,6 +80,7 @@ fn face_dir(face: u32, uv: vec2<f32>) -> vec3<f32> {
 
 const THREADS: u32 = 64u;
 var<workgroup> partial: array<array<vec3<f32>, 9>, 64>;
+var<workgroup> partial_back: array<f32, 64>;
 
 // One probe: its radiance over the sphere, each texel weighted by the solid angle it covers on the
 // cube, projected onto the nine basis functions — the order and constants of `SHCoeffs` — then turned
@@ -71,6 +88,7 @@ var<workgroup> partial: array<array<vec3<f32>, 9>, 64>;
 @compute @workgroup_size(64)
 fn cs_project(@builtin(local_invocation_index) t: u32) {
     var c: array<vec3<f32>, 9>;
+    var back = 0.0;
     for (var i = t; i < 6u * FACE * FACE; i = i + THREADS) {
         let face = i / (FACE * FACE);
         let k = i % (FACE * FACE);
@@ -80,7 +98,9 @@ fn cs_project(@builtin(local_invocation_index) t: u32) {
         let d = face_dir(face, uv);
         // A texel's solid angle on the unit cube's face: (2/n)² / (1 + s² + t²)^{3/2}.
         let w = 4.0 / f32(FACE * FACE) / pow(1.0 + dot(st, st), 1.5);
-        let radiance = textureLoad(t_faces, xy, face, 0).rgb * w;
+        let texel = textureLoad(t_faces, xy, face, 0);
+        let radiance = texel.rgb * w;
+        back += texel.a * w;
         c[0] += radiance * 0.282095;
         c[1] += radiance * (0.488603 * d.y);
         c[2] += radiance * (0.488603 * d.z);
@@ -92,12 +112,15 @@ fn cs_project(@builtin(local_invocation_index) t: u32) {
         c[8] += radiance * (0.546274 * (d.x * d.x - d.y * d.y));
     }
     partial[t] = c;
+    partial_back[t] = back;
     workgroupBarrier();
     if (t != 0u) {
         return;
     }
     var sum: array<vec3<f32>, 9>;
+    var backs = 0.0;
     for (var j = 0u; j < THREADS; j = j + 1u) {
+        backs += partial_back[j];
         for (var k = 0u; k < 9u; k = k + 1u) {
             sum[k] += partial[j][k];
         }
@@ -116,5 +139,6 @@ fn cs_project(@builtin(local_invocation_index) t: u32) {
         probes[base + k * 3u + 1u] = sum[k].y * band;
         probes[base + k * 3u + 2u] = sum[k].z * band;
     }
-    probes[base + 27u] = 0.0;
+    // The probe stands in something solid if a quarter of what is round it is the inside of it (of 4π).
+    probes[base + 27u] = select(0.0, 1.0, backs > 3.14159265);
 }

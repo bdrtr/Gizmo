@@ -7705,6 +7705,100 @@ fn deband_dither_breaks_up_flat_runs() {
 }
 
 #[cfg(not(gizmo_forward_only))] // The forward-only path has no irradiance volumes.
+/// **An irradiance probe inside a wall is left out.** A white floor cut in two by a wall 2 m thick, a red
+/// lamp's glow on one side: the volume's middle probes stand in the wall, whose near faces they do not see, and
+/// look through it at the glow. The floor behind the wall takes no red from them.
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn an_irradiance_probe_inside_a_wall_lights_nothing() {
+    use crate::renderer::irradiance::IrradianceVolume;
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    pollster::block_on(async {
+        let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+        renderer.taa = None;
+        renderer.ssgi = None;
+        renderer.ssr = None;
+        renderer.bloom_intensity = 0.0;
+        renderer.vignette_intensity = 0.0;
+        renderer.film_grain_intensity = 0.0;
+        let mut world = World::new();
+        let tex = AssetManager::new().create_white_texture(
+            &renderer.device,
+            &renderer.queue,
+            &renderer.scene.texture_bind_group_layout,
+        );
+        let mut slab = |at: Vec3, half: Vec3, glow: Vec3| {
+            world.spawn_bundle((
+                Transform::new(at).with_scale(half),
+                GlobalTransform::default(),
+                AssetManager::create_cube(&renderer.device),
+                Material::new(tex.clone())
+                    .with_pbr(Vec4::new(0.8, 0.8, 0.8, 1.0), 0.9, 0.0)
+                    .with_emissive(glow),
+                MeshRenderer::new(),
+            ));
+        };
+        slab(
+            Vec3::new(0.0, -0.2, 0.0),
+            Vec3::new(20.0, 0.2, 20.0),
+            Vec3::ZERO,
+        );
+        slab(
+            Vec3::new(0.0, 2.0, 0.0),
+            Vec3::new(1.0, 2.0, 20.0),
+            Vec3::ZERO,
+        );
+        slab(
+            Vec3::new(-5.0, 2.0, 0.0),
+            Vec3::new(0.1, 2.0, 6.0),
+            Vec3::new(3.0, 0.0, 0.0),
+        );
+        world.spawn_bundle(CameraBundle {
+            position: Vec3::new(0.0, 20.0, 0.0),
+            yaw: -std::f32::consts::FRAC_PI_2,
+            pitch: -1.5706,
+            fov: 2.0 * (6.0f32 / 20.0).atan(),
+            primary: true,
+            ..Default::default()
+        });
+        let plain = render_world(&mut renderer, &mut world).await;
+        world.spawn_bundle((IrradianceVolume::new(
+            Vec3::new(-3.0, 0.0, -3.0),
+            Vec3::new(3.0, 3.0, 3.0),
+            [3, 2, 3],
+        ),));
+        let lit = render_world(&mut renderer, &mut world).await;
+        let irradiance = &renderer.deferred.as_ref().unwrap().irradiance;
+        let buried = irradiance.read_buried(&renderer.device, &renderer.queue);
+        let probes = irradiance.read_probes(&renderer.device, &renderer.queue);
+        let red = |x: f32, f: &[u8]| {
+            let i = (64 * 128 + ((x / 12.0 + 0.5) * 128.0) as usize) * 4;
+            i32::from(f[i]) - i32::from(f[i + 2])
+        };
+        let gained = |x: f32| red(x, &lit) - red(x, &plain);
+        eprintln!(
+            "buried {buried:?}; the middle one's light from the glow {:.3}, the far one's {:.3}; red gained {} and {}",
+            probes[1].evaluate(Vec3::NEG_X),
+            probes[2].evaluate(Vec3::NEG_X),
+            gained(-2.0),
+            gained(1.3)
+        );
+        assert_eq!(buried.len(), 18);
+        for (i, &buried) in buried.iter().enumerate() {
+            assert_eq!(buried, i % 3 == 1, "probe {i}");
+        }
+        assert!(gained(-2.0) > 20, "the glow's side is red");
+        assert!(gained(1.3).abs() <= 3, "behind the wall it is not");
+    });
+}
+
+#[cfg(not(gizmo_forward_only))] // The forward-only path has no irradiance volumes.
 /// **Several `IrradianceVolume`s light a scene, each its own part of it.** On a floor seen from above, two that
 /// touch, red and green, and a small blue one inside the green: each part of the floor has its own volume's
 /// colour, up to the line where two touch, the small one stands over the large, and past them all it is the

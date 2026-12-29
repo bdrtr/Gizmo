@@ -233,6 +233,9 @@ impl<'a> ReflectionSet<'a> {
 /// boxes that only touch keep each its own light up to the wall between them. A place in no volume takes the
 /// nearest one's. A volume that comes, changes or goes leaves the others' bakes as they are.
 ///
+/// **A probe inside a wall is left out**: one that sees the back of one-sided surfaces over a quarter of its view
+/// or more stands in something solid, and the places between it and the others take theirs alone.
+///
 /// A grid uploaded by hand (`IrradianceState::upload`) is
 /// left alone while no volume exists; a volume's bake goes when the volume does. The deferred path's
 /// alone, as the volume always was: the forward-only path (a browser's, a phone's) has no group for
@@ -716,14 +719,15 @@ impl IrradianceState {
     }
 
     /// Starts baking volume `index` of those [`begin_bake`](Self::begin_bake) was given.
-    pub fn begin_volume(&mut self, device: &wgpu::Device, index: usize) {
+    /// `frame` is the size of what its faces are drawn at.
+    pub fn begin_volume(&mut self, device: &wgpu::Device, index: usize, frame: wgpu::Extent3d) {
         let Some((volume, _)) = self.next.get(index) else {
             return;
         };
         self.baking = index;
         self.bake
             .get_or_insert_with(|| crate::irradiance_bake::ProbeBake::new(device))
-            .begin(device, volume.grid().probes.len(), volume.ambient);
+            .begin(device, volume.grid().probes.len(), volume.ambient, frame);
     }
 
     /// The volumes light the scene from now on.
@@ -744,13 +748,19 @@ impl IrradianceState {
         self.baked_from = Some(Self::key(&volumes));
     }
 
-    /// Records filtering `frame` — the HDR target, just drawn from the probe by a 90° square camera
+    /// Where the depth of a face goes with every surface's back faces drawn too, while a volume is baked.
+    #[must_use]
+    pub fn bake_backs(&self) -> Option<&wgpu::TextureView> {
+        self.bake.as_ref()?.backs()
+    }
+
+    /// Records filtering `frame` — the HDR target and its depth, just drawn from the probe by a 90° square camera
     /// looking along [`face_basis`](crate::reflection::face_basis)`(face)` — into that face.
     pub fn record_bake_face(
         &self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
-        frame: &wgpu::TextureView,
+        frame: (&wgpu::TextureView, &wgpu::TextureView),
         face: usize,
     ) {
         if let Some(bake) = self.bake.as_ref() {
@@ -783,6 +793,25 @@ impl IrradianceState {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
     ) -> Vec<crate::gi::SHCoeffs> {
+        let floats = self.read_floats(device, queue);
+        let probes = floats.as_chunks::<PROBE_FLOATS>().0;
+        probes
+            .iter()
+            .map(crate::gi::SHCoeffs::from_gpu_data)
+            .collect()
+    }
+
+    /// Which of the probes were found inside something solid when they were baked, and light nothing where
+    /// another is as near. As [`read_probes`](Self::read_probes).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn read_buried(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Vec<bool> {
+        let floats = self.read_floats(device, queue);
+        let probes = floats.as_chunks::<PROBE_FLOATS>().0;
+        probes.iter().map(|p| p[PROBE_FLOATS - 1] > 0.5).collect()
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn read_floats(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Vec<f32> {
         let size = (self.probe_count * PROBE_FLOATS * 4) as u64;
         if size == 0 {
             return Vec::new();
@@ -807,12 +836,7 @@ impl IrradianceState {
         let Ok(mapped) = slice.get_mapped_range() else {
             return Vec::new();
         };
-        bytemuck::cast_slice::<u8, f32>(&mapped)
-            .as_chunks::<PROBE_FLOATS>()
-            .0
-            .iter()
-            .map(crate::gi::SHCoeffs::from_gpu_data)
-            .collect()
+        bytemuck::cast_slice::<u8, f32>(&mapped).to_vec()
     }
 
     /// Whether anything is uploaded. The shader checks the same thing through `probe_count`.
