@@ -484,11 +484,16 @@ struct SinkStart {
     offset: f32,
 }
 
-/// The length a sound's bytes decode to, if the format states it.
+/// The length a sound's bytes decode to: what the format states, or else what is counted.
 fn decoded_duration(bytes: &Arc<[u8]>) -> Option<f32> {
     use rodio::Source;
     let decoder = decode(bytes).ok()?;
-    decoder.total_duration().map(|d| d.as_secs_f32())
+    if let Some(stated) = decoder.total_duration() {
+        return Some(stated.as_secs_f32());
+    }
+    let per_second = decoder.sample_rate().get() as f32 * f32::from(decoder.channels().get());
+    let samples = decoder.count();
+    (samples > 0).then(|| samples as f32 / per_second)
 }
 
 /// Clamp a playback-speed/pitch factor to a value that is safe for rodio's `Speed`
@@ -1293,8 +1298,10 @@ impl AudioManager {
         Ok(())
     }
 
-    /// How long a loaded sound is, in seconds — `None` if it was never loaded or its format does
-    /// not say (a WAV always does).
+    /// How long a loaded sound is, in seconds — `None` if it was never loaded or holds no sound.
+    ///
+    /// A file that does not state its length (a short MP3 with no header for it; a WAV always does) is
+    /// decoded whole to measure it, each time it is asked: ask once and keep it.
     #[must_use]
     pub fn duration(&self, name: &str) -> Option<f32> {
         self.sound_buffers.get(name).and_then(decoded_duration)
@@ -1944,6 +1951,18 @@ mod position_tests {
         assert!((d - 1.5).abs() < 1e-3, "{d}");
         let junk: Arc<[u8]> = vec![1u8, 2, 3].into();
         assert_eq!(decoded_duration(&junk), None);
+    }
+
+    /// **A short MP3 has a length too.** It states none, and a voice line of one had its subtitle up
+    /// for as long as a line with no voice. (Whole frames, and what an encoder pads with: a fifth of a
+    /// second comes out a little longer.)
+    #[test]
+    fn an_mp3_that_states_no_length_is_measured() {
+        use rodio::Source;
+        let mp3: Arc<[u8]> = include_bytes!("../tests/assets/tone_200ms.mp3")[..].into();
+        assert_eq!(super::decode(&mp3).unwrap().total_duration(), None);
+        let d = decoded_duration(&mp3).expect("measured");
+        assert!((0.2..0.32).contains(&d), "{d}");
     }
 
     /// On real hardware: a playing sound's position advances with what the device has played,
