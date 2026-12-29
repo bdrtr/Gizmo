@@ -18,6 +18,11 @@
 //! blends its own in by the blend constant (`with_fog_weight`), what adds light keeps it, and TAA resolves it
 //! with the colour. A pane that blends over the ground is exempt over the share of the pixel it covers.
 //!
+//! A GPU particle is darkened by the sight **where it is**, at its centre, whatever ground is behind it: a seen
+//! chimney's smoke against unexplored ground is as lit as the chimney. It takes the share it covers out of the
+//! weight and darkens its own light, by what the frame's tone curve and exposure will make of it (an automatic
+//! exposure and a colour table are not reckoned with, so in partial sight it is a shade off under those).
+//!
 //! # Applied as a three.js material patch is
 //!
 //! The multiply is on the **display-encoded** colour, after the tone curve — where a three.js game that

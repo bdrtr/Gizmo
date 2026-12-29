@@ -8245,6 +8245,115 @@ fn the_fog_of_war_leaves_an_exempt_object_alone() {
     });
 }
 
+/// **A particle stands in the fog of war where it is, not where the ground behind it is.** A blue puff 1.5
+/// ahead of the camera, the red wall 3 ahead: with the wall's ground unseen and the puff's in sight, the
+/// puff is as it was with no fog (until 2026-12-29 it was drawn black, a seen chimney's smoke over
+/// unexplored ground); with the wall's in sight and the puff's not, it is the puff that is dark. Where
+/// both are half dark, so are both, alike.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_particle_stands_in_the_fog_of_war_where_it_is() {
+    use crate::renderer::gpu_particles::GpuParticle;
+    use gizmo_renderer::fog_of_war::FogOfWar;
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    /// The puff's middle, and the wall beside it, with the sight of the ground under each.
+    async fn puff(sight: Option<(u8, u8)>, floor: f32) -> ([u8; 3], [u8; 3]) {
+        let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+        renderer.taa = None;
+        renderer.bloom_intensity = 0.0;
+        renderer.vignette_intensity = 0.0;
+        renderer.film_grain_intensity = 0.0;
+        let mut asset_manager = AssetManager::new();
+        let mut world = World::new();
+        let tex = asset_manager.create_white_texture(
+            &renderer.device,
+            &renderer.queue,
+            &renderer.scene.texture_bind_group_layout,
+        );
+        world.spawn_bundle((
+            Transform::new(Vec3::new(0.0, 0.0, -3.0)).with_scale(Vec3::new(20.0, 20.0, 0.2)),
+            GlobalTransform::default(),
+            AssetManager::create_cube(&renderer.device),
+            Material::new(tex).with_unlit(Vec4::new(0.8, 0.1, 0.05, 1.0)),
+            MeshRenderer::new(),
+        ));
+        world.spawn_bundle(CameraBundle {
+            position: Vec3::ZERO,
+            yaw: -std::f32::consts::FRAC_PI_2,
+            primary: true,
+            ..Default::default()
+        });
+        if let Some((at_puff, at_wall)) = sight {
+            // Rows of cells a unit deep: the puff's is the one from -2 to -1, the wall's lie beyond -2.
+            let mut f = FogOfWar::new([-10.0, -10.0], [20.0, 20.0], 1, 20);
+            for (i, t) in f.texels.iter_mut().enumerate() {
+                *t = if i < 8 { at_wall } else { at_puff };
+            }
+            f.floor = floor;
+            world.insert_resource(f);
+        }
+        let colour = [0.2, 0.6, 0.9, 1.0];
+        renderer
+            .gpu_particles
+            .as_ref()
+            .expect("a renderer has particles")
+            .spawn_particles(
+                &renderer.queue,
+                &[GpuParticle {
+                    position: [0.0, 0.0, -1.5],
+                    life: 5.0,
+                    velocity: [0.0; 3],
+                    max_life: 10.0,
+                    color: colour,
+                    color_end: colour,
+                    size_start: 0.6,
+                    size_end: 0.6,
+                    gravity_scale: 0.0,
+                    _padding: 0.0,
+                }],
+            );
+        let f = render_world(&mut renderer, &mut world).await;
+        let at = |x: usize| {
+            let i = (64 * 128 + x) * 4;
+            [f[i], f[i + 1], f[i + 2]]
+        };
+        (at(64), at(8))
+    }
+    let near = |a: [u8; 3], b: [u8; 3], tol: u8| a.iter().zip(b).all(|(x, y)| x.abs_diff(y) <= tol);
+    let times = |a: [u8; 3], k: f32| a.map(|v| (f32::from(v) * k).round() as u8);
+    pollster::block_on(async {
+        let (clear, wall) = puff(None, 0.05).await;
+        assert!(
+            clear[2] > 150 && wall[0] > 200,
+            "the puff is {clear:?} before the wall, {wall:?}"
+        );
+        let (seen, dark) = puff(Some((255, 0)), 0.05).await;
+        assert!(near(dark, times(wall, 0.05), 2), "the wall is {dark:?}");
+        assert!(
+            near(seen, clear, 6),
+            "a puff in sight over unseen ground is {seen:?}, not {clear:?}"
+        );
+        let (unseen, lit) = puff(Some((0, 255)), 0.05).await;
+        assert!(near(lit, wall, 2), "the wall is {lit:?}");
+        assert!(
+            unseen.iter().all(|&v| v < 24),
+            "a puff out of sight over seen ground is {unseen:?}"
+        );
+        let (half, _) = puff(Some((0, 0)), 0.5).await;
+        assert!(
+            near(half, times(clear, 0.5), 6),
+            "a puff at half is {half:?}, not {:?}",
+            times(clear, 0.5)
+        );
+    });
+}
+
 /// **`AcesFitted` is three.js's `ACESFilmicToneMapping`.** The unlit red wall is HDR (0.8, 0.1, 0.05)
 /// straight; three.js maps that, at exposure 1, to linear (0.816, 0.132, 0.055) — Hill's input matrix,
 /// RRT/ODT fit and output matrix after its `/ 0.6` — which is (233, 102, 66) in sRGB bytes. The engine's

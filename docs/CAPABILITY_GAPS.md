@@ -2299,8 +2299,11 @@ it was already there (`move_axis`, `right_stick`, `cursor_on_plane`, `Timer`, `o
   short of its fall, and rising smoke would have been outside its own. It is now where the motion
   the compute pass steps can take each particle (`reach`: the gravity's share and the drag,
   turning points included); tested against the stepped path.
-- **Open:** a particle is darkened by what the screen-space fog of war says of the ground behind it,
-  not of where it is: smoke rising from a seen chimney against unexplored ground is drawn black.
+- ~~**A particle was darkened by what the screen-space fog of war says of the ground behind it,
+  not of where it is**: smoke rising from a seen chimney against unexplored ground was drawn black.~~
+  **Closed 2026-12-29.** A particle takes the share of the pixel it covers out of the composite's
+  darkening and is darkened by the sight at its own centre, as the tone curve will show it
+  (`fog_of_war_light` in `display.wgsl`). GPU-tested both ways round and in half sight.
 
 ### C16aq. What a click lands on, before and after the click (2026-11-30, Sovereignty)
 

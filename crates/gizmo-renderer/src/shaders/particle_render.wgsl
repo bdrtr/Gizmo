@@ -1,6 +1,7 @@
 // SceneUniforms shared from gizmo::common (composed by load_shader_composed).
 #import gizmo::common::{project, SceneUniforms, LightData, apply_fog, light_falloff, rotate_by_quat, spot_cone, spot_cookie_uv, gizmo_cluster_index, scene_environment}
 #import gizmo::fog::height_fog
+#import gizmo::display::{fog_of_war_shade, fog_of_war_light}
 
 @group(0) @binding(0)
 var<uniform> scene: SceneUniforms;
@@ -13,6 +14,15 @@ var scene_depth: texture_depth_2d;
 @group(1) @binding(2) var<storage, read> cluster_light_indices: array<u32>;
 @group(1) @binding(3) var t_cookie: texture_2d_array<f32>;
 @group(1) @binding(4) var s_cookie: sampler;
+// The fog of war's cells (`crate::fog_of_war`), and the composite's parameters as far as its shape
+// (`PostProcessUniforms`, in fours): the exposure is [0].z, the tone curve and its white [4].xy, the fog of war
+// [16] to [19].
+@group(1) @binding(5) var t_fow: texture_2d<f32>;
+@group(1) @binding(6) var<uniform> post: array<vec4<f32>, 20>;
+
+fn fog_of_war() -> mat4x4<f32> {
+    return mat4x4<f32>(post[16], post[17], post[18], post[19]);
+}
 
 // Group 2: the flipbook atlas (smoke sprites). cfg.x = frames per edge, cfg.y = flipbook on, cfg.z = lit,
 // cfg.w = how much a lit particle throws its local lights forward (`GpuParticleSystem::scatter_anisotropy`).
@@ -39,6 +49,8 @@ struct VertexOutput {
     // A lit particle's light at its centre: the sky's and its local lights' (`particle_light`). The sun is
     // added per pixel, through the puff's spherical normal.
     @location(6) light: vec3<f32>,
+    // What the fog of war does at the particle's centre (`fog_of_war_shade`).
+    @location(7) shade: vec2<f32>,
 };
 
 const PI: f32 = 3.14159265;
@@ -106,6 +118,7 @@ fn vs_main(
         out.bb_right = vec3<f32>(1.0, 0.0, 0.0);
         out.bb_up = vec3<f32>(0.0, 1.0, 0.0);
         out.light = vec3<f32>(0.0);
+        out.shade = vec2<f32>(1.0, 0.0);
         return out;
     }
 
@@ -155,6 +168,12 @@ fn vs_main(
     out.light = vec3<f32>(0.0);
     if (flipbook_cfg.z > 0.5) {
         out.light = particle_light(instance.pos_life.xyz, to_camera);
+    }
+    out.shade = vec2<f32>(1.0, 0.0);
+    if (post[17].w > 0.5) {
+        let cell = (instance.pos_life.xz - post[16].xy) * post[16].zw;
+        let seen = textureSampleLevel(t_fow, s_cookie, clamp(cell, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).r;
+        out.shade = fog_of_war_shade(fog_of_war(), cell, seen);
     }
 
     return out;
@@ -241,5 +260,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let soft_depth = smoothstep(0.0, SOFT_FADE, d_scene - d_frag);
 
     let fog = height_fog(in.world_pos, scene.camera_pos.xyz, scene.fog, scene.fog_shape);
-    return vec4<f32>(apply_fog(in.color.rgb * base_rgb, fog), in.color.a * base_alpha * soft_depth);
+    var color = apply_fog(in.color.rgb * base_rgb, fog);
+    // The fog of war of where the particle is. The composite darkens a pixel by the ground behind it, so the
+    // particle takes the share it covers out of that (the blend, `particle_blend`) and is darkened here.
+    if (post[17].w > 0.5) {
+        color = fog_of_war_light(color, fog_of_war(), in.shade, post[0].z, post[4].x, post[4].y);
+    }
+    return vec4<f32>(color, in.color.a * base_alpha * soft_depth);
 }
