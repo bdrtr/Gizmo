@@ -346,6 +346,9 @@ fn draw_camera_view_with(
         cam_pos,
         baked,
     );
+    if capture.as_ref().is_some_and(|fixed| fixed.bounce) {
+        passes::record_backs(encoder, renderer, &draw_items, uploaded_instances, baked);
+    }
     // The decals and the lighting pass; the depth prepass and the G-buffer are marked inside
     // (`gpu.prepass`, `gpu.gbuffer`).
     renderer.gpu_mark(encoder, "gpu.lighting");

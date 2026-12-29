@@ -26,6 +26,8 @@ pub fn record_deferred_geometry(
             draw_items,
             uploaded_instances,
             baked,
+            &renderer.depth_texture_view,
+            false,
         );
     }
     if renderer.deferred.is_some() {
@@ -108,7 +110,7 @@ pub fn record_deferred_geometry(
 }
 
 /// The depth-only prepass: the opaque G-buffer surfaces, and the solid baked-lit ones the forward
-/// pass draws, lay their depth.
+/// pass draws, lay their depth in `target`. With `backs` every one of them shows its back faces too.
 fn z_prepass(
     encoder: &mut wgpu::CommandEncoder,
     renderer: &Renderer,
@@ -116,12 +118,14 @@ fn z_prepass(
     draw_items: &[DrawItem],
     uploaded_instances: u32,
     baked: BakedRoute,
+    target: &wgpu::TextureView,
+    backs: bool,
 ) {
     let mut z_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("Z-Prepass"),
         color_attachments: &[], // No color targets
         depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-            view: &renderer.depth_texture_view,
+            view: target,
             depth_ops: Some(wgpu::Operations {
                 load: wgpu::LoadOp::Clear(1.0),
                 store: wgpu::StoreOp::Store,
@@ -186,31 +190,25 @@ fn z_prepass(
         if item.drawn_once || item.impostor().is_some() {
             continue;
         }
-        let key = (
-            item.surface,
-            item.is_double_sided,
-            item.discards,
-            baked_depth,
-        );
+        let double_sided = item.is_double_sided || backs;
+        let key = (item.surface, double_sided, item.discards, baked_depth);
         if bound != Some(key) {
             let pipeline = if baked_depth {
-                &renderer.scene.core.baked_lit_depth[usize::from(item.is_double_sided)]
+                &renderer.scene.core.baked_lit_depth[usize::from(double_sided)]
             } else {
                 match item.surface {
                     // A game's surface cuts where its own code says, so its prepass always has the
                     // fragment stage; an id with nothing behind it draws nothing, here as everywhere.
                     Some(id) => match renderer.custom_materials.surface(id) {
                         // A surface that never cuts leaves the depth a plain solid does.
-                        Some(s) if s.is_solid() => {
-                            plain_prepass(def, item.discards, item.is_double_sided)
-                        }
-                        Some(s) => match s.prepass_pipeline(item.is_double_sided) {
+                        Some(s) if s.is_solid() => plain_prepass(def, item.discards, double_sided),
+                        Some(s) => match s.prepass_pipeline(double_sided) {
                             Some(pipeline) => pipeline,
                             None => continue,
                         },
                         None => continue,
                     },
-                    None => plain_prepass(def, item.discards, item.is_double_sided),
+                    None => plain_prepass(def, item.discards, double_sided),
                 }
             };
             plan.set_pipeline(pipeline);
@@ -226,6 +224,33 @@ fn z_prepass(
         item.plan_draw(&mut plan, item.camera_instance_range(uploaded_instances));
     }
     plan.replay(&mut z_pass, renderer);
+}
+
+/// The depth of an irradiance probe's view with every surface's back faces drawn too, beside the view's own:
+/// where it is nearer, the probe sees the inside of something (`irradiance_bake.wgsl`).
+pub(in crate::systems::render) fn record_backs(
+    encoder: &mut wgpu::CommandEncoder,
+    renderer: &Renderer,
+    draw_items: &[DrawItem],
+    uploaded_instances: u32,
+    baked: BakedRoute,
+) {
+    let Some(def) = renderer.deferred.as_ref() else {
+        return;
+    };
+    let Some(target) = def.irradiance.bake_backs() else {
+        return;
+    };
+    z_prepass(
+        encoder,
+        renderer,
+        def,
+        draw_items,
+        uploaded_instances,
+        baked,
+        target,
+        true,
+    );
 }
 
 /// The prepass pipeline of a surface with no fragment stage of its own: by whether it cuts and

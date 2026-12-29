@@ -31,7 +31,8 @@ struct GridMeta {
     volumes: array<GiVolume, 16>,
 };
 
-// 28 floats per probe: 27 coefficients (L0, 3×L1, 5×L2, three channels each) + one pad. Flat
+// 28 floats per probe: 27 coefficients (L0, 3×L1, 5×L2, three channels each) + whether it was
+// baked inside something solid (1). Flat
 // rather than a struct of vec3s because WGSL would pad every vec3 to 16 bytes and the Rust side
 // packs them at 12.
 @group(#{REFLECTION_GROUP}) @binding(0) var<storage, read> gi_probes: array<f32>;
@@ -83,6 +84,11 @@ fn gi_index(size: vec4<u32>, x: u32, y: u32, z: u32) -> u32 {
     return size.w + min(i, size.x * size.y * size.z - 1u);
 }
 
+// The share of a cell's corner probe that counts: none of one baked inside something solid.
+fn gi_open(size: vec4<u32>, corner: vec3<u32>) -> f32 {
+    return 1.0 - gi_probes[gi_index(size, corner.x, corner.y, corner.z) * 28u + 27u];
+}
+
 // Trilinear blend of the eight surrounding probes, evaluated in `normal`.
 //
 // Evaluating each corner and then blending the *results* is not what the CPU path does — it blends
@@ -107,6 +113,30 @@ fn gi_volume(v: u32, world_pos: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
     let c101 = gi_evaluate(gi_index(size, i0.x + 1u, i0.y, i0.z + 1u), normal);
     let c011 = gi_evaluate(gi_index(size, i0.x, i0.y + 1u, i0.z + 1u), normal);
     let c111 = gi_evaluate(gi_index(size, i0.x + 1u, i0.y + 1u, i0.z + 1u), normal);
+
+    // With a corner in a wall, the blend of the others by what each had; of a cell all in one, as it is.
+    var open: array<f32, 8>;
+    var all_open = 0.0;
+    for (var k = 0u; k < 8u; k++) {
+        open[k] = gi_open(size, i0 + vec3<u32>(k & 1u, (k >> 1u) & 1u, k >> 2u));
+        all_open += open[k];
+    }
+    if (all_open < 7.5) {
+        let light = array<vec3<f32>, 8>(c000, c100, c010, c110, c001, c101, c011, c111);
+        var sum = vec3<f32>(0.0);
+        var total = 0.0;
+        for (var k = 0u; k < 8u; k++) {
+            let far = vec3<f32>(vec3<u32>(k & 1u, (k >> 1u) & 1u, k >> 2u));
+            // (never quite none: a place right at a buried probe takes the open ones all the same)
+            let share = max(mix(1.0 - t, t, far), vec3<f32>(1e-3));
+            let weight = share.x * share.y * share.z * open[k];
+            sum += light[k] * weight;
+            total += weight;
+        }
+        if (total > 0.0) {
+            return sum / total;
+        }
+    }
 
     let c00 = mix(c000, c100, t.x);
     let c01 = mix(c001, c101, t.x);

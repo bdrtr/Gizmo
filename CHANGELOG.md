@@ -855,6 +855,8 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **An irradiance probe inside a wall** no longer lights the rooms beside it with what it saw through the wall. It is
+  found while the volume is baked and left out of the blend; `IrradianceState::read_buried` tells which.
 - **Arrows and shapes in the egui overlay**: `→ ← ▼ ● ▸` and their like drew as empty boxes in its proportional text.
   The monospace face, which has them, now stands behind it, and with `bundled-font` the engine's Noto Sans too: `₺`.
   The editor no longer writes the eight signs no face of its had.
