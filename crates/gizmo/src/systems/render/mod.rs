@@ -325,6 +325,10 @@ pub fn default_render_pass(
 ///
 /// A `CameraShake` is in the picture and nowhere else: the draw shakes its view of the camera
 /// ([`shake_view`]) and never moves the camera the game owns.
+///
+/// **Most of the frame is submitted before this returns** where there are threads: a view's commands are cut
+/// into several buffers and finished side by side (`parts`), whatever `encoder` already held with them.
+/// `encoder` is then another one, with what is left; submit it as ever, and record after the frame into it.
 pub fn draw_frame(
     world: &World,
     encoder: &mut wgpu::CommandEncoder,
@@ -2118,7 +2122,9 @@ pub use text::{
 mod hidden;
 pub use hidden::{collect_hidden, keep_draw_distances};
 
+mod parts;
 mod view;
+use parts::Parts;
 use view::draw_camera_view;
 
 mod shared;
