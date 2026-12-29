@@ -172,58 +172,73 @@ fn local_exposure(colour: vec3<f32>, uv: vec2<f32>, exposure: f32) -> vec3<f32> 
 // blurred at every scale at once, wide or tight as the scatter has it — the bloom of Unreal's and of Call
 // of Duty: Advanced Warfare's (Jimenez, "Next Generation Post Processing", 2014).
 
-// The share of a colour that blooms.
-fn bright_part(color: vec3<f32>) -> vec3<f32> {
+// The share of a colour that blooms: all of it past the luminance `threshold`, none under `soft_threshold`.
+fn bright_past(color: vec3<f32>, threshold: f32, soft_threshold: f32) -> vec3<f32> {
     let luminance = dot(color, vec3<f32>(0.2126, 0.7152, 0.0722));
-    let threshold = params.bloom_threshold;
-    let soft_threshold = threshold * (1.0 - params.tonemap.w); // `Renderer::bloom_softness`
     let knee = max(luminance - soft_threshold, 0.0) / (threshold - soft_threshold + 0.0001);
     return color * clamp(knee * knee, 0.0, 1.0);
 }
 
-// Jimenez's 13 taps, each a bilinear tap between four texels of `t_source`, around `uv`.
-fn taps13(uv: vec2<f32>) -> array<vec3<f32>, 13> {
-    let t = 1.0 / vec2<f32>(textureDimensions(t_source));
-    return array<vec3<f32>, 13>(
-        textureSampleLevel(t_source, s_source, uv + t * vec2<f32>(-2.0, -2.0), 0.0).rgb,
-        textureSampleLevel(t_source, s_source, uv + t * vec2<f32>(0.0, -2.0), 0.0).rgb,
-        textureSampleLevel(t_source, s_source, uv + t * vec2<f32>(2.0, -2.0), 0.0).rgb,
-        textureSampleLevel(t_source, s_source, uv + t * vec2<f32>(-1.0, -1.0), 0.0).rgb,
-        textureSampleLevel(t_source, s_source, uv + t * vec2<f32>(1.0, -1.0), 0.0).rgb,
-        textureSampleLevel(t_source, s_source, uv + t * vec2<f32>(-2.0, 0.0), 0.0).rgb,
-        textureSampleLevel(t_source, s_source, uv, 0.0).rgb,
-        textureSampleLevel(t_source, s_source, uv + t * vec2<f32>(2.0, 0.0), 0.0).rgb,
-        textureSampleLevel(t_source, s_source, uv + t * vec2<f32>(-1.0, 1.0), 0.0).rgb,
-        textureSampleLevel(t_source, s_source, uv + t * vec2<f32>(1.0, 1.0), 0.0).rgb,
-        textureSampleLevel(t_source, s_source, uv + t * vec2<f32>(-2.0, 2.0), 0.0).rgb,
-        textureSampleLevel(t_source, s_source, uv + t * vec2<f32>(0.0, 2.0), 0.0).rgb,
-        textureSampleLevel(t_source, s_source, uv + t * vec2<f32>(2.0, 2.0), 0.0).rgb,
-    );
+// The luminance under which nothing blooms: `Renderer::bloom_softness` of the threshold under it.
+fn soft_threshold() -> f32 {
+    return params.bloom_threshold * (1.0 - params.tonemap.w);
 }
 
-// The 13 taps weighed: the 4×4 box in the middle 0.5, the four 2×2 boxes round it 0.125 each — a 6×6
-// footprint whose weights add to one, so a level holds the light of the one above it.
-fn weigh13(taps: array<vec3<f32>, 13>) -> vec3<f32> {
-    let middle = (taps[3] + taps[4] + taps[8] + taps[9]) * 0.125;
-    let corners = (taps[0] + taps[1] + taps[5] + taps[6]) + (taps[1] + taps[2] + taps[6] + taps[7])
-        + (taps[5] + taps[6] + taps[10] + taps[11]) + (taps[6] + taps[7] + taps[11] + taps[12]);
-    return middle + corners * 0.03125;
+// What of `color`, the frame's, blooms.
+fn bright_part(color: vec3<f32>) -> vec3<f32> {
+    return bright_past(color, params.bloom_threshold, soft_threshold());
+}
+
+// Which of a tap goes into a level: what of it blooms (`bright_past`), from the frame; all of it, from a
+// level, which is a bright part already.
+struct Taken {
+    bright_only: bool,
+    threshold: f32,
+    soft_threshold: f32,
+};
+
+// A bilinear tap of `t_source`, between four of its texels: what of it is `taken`.
+fn bloom_tap(uv: vec2<f32>, taken: Taken) -> vec3<f32> {
+    let c = textureSampleLevel(t_source, s_source, uv, 0.0).rgb;
+    if (taken.bright_only) {
+        return bright_past(c, taken.threshold, taken.soft_threshold);
+    }
+    return c;
+}
+
+// Jimenez's 13 taps around `uv`, weighed: the 4×4 box in the middle 0.5, the four 2×2 boxes round it 0.125
+// each — a 6×6 footprint whose weights add to one, so a level holds the light of the one above it.
+//
+// Written out, and not a loop over an array of them: the array was kept in memory, and the first level took
+// 0.38 ms of a 1080p frame on an RTX 3050 where the same taps summed as they come take 0.05.
+fn filter13(uv: vec2<f32>, taken: Taken) -> vec3<f32> {
+    let t = 1.0 / vec2<f32>(textureDimensions(t_source));
+    var sum = bloom_tap(uv + t * vec2<f32>(-2.0, -2.0), taken) * 0.03125;
+    sum += bloom_tap(uv + t * vec2<f32>(0.0, -2.0), taken) * 0.0625;
+    sum += bloom_tap(uv + t * vec2<f32>(2.0, -2.0), taken) * 0.03125;
+    sum += bloom_tap(uv + t * vec2<f32>(-1.0, -1.0), taken) * 0.125;
+    sum += bloom_tap(uv + t * vec2<f32>(1.0, -1.0), taken) * 0.125;
+    sum += bloom_tap(uv + t * vec2<f32>(-2.0, 0.0), taken) * 0.0625;
+    sum += bloom_tap(uv, taken) * 0.125;
+    sum += bloom_tap(uv + t * vec2<f32>(2.0, 0.0), taken) * 0.0625;
+    sum += bloom_tap(uv + t * vec2<f32>(-1.0, 1.0), taken) * 0.125;
+    sum += bloom_tap(uv + t * vec2<f32>(1.0, 1.0), taken) * 0.125;
+    sum += bloom_tap(uv + t * vec2<f32>(-2.0, 2.0), taken) * 0.03125;
+    sum += bloom_tap(uv + t * vec2<f32>(0.0, 2.0), taken) * 0.0625;
+    sum += bloom_tap(uv + t * vec2<f32>(2.0, 2.0), taken) * 0.03125;
+    return sum;
 }
 
 // The first level, from the frame: its bright part, each tap's, filtered down to half its size.
 @fragment
 fn fs_bloom_prefilter(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
-    var taps = taps13(in.uv);
-    for (var k = 0; k < 13; k++) {
-        taps[k] = bright_part(taps[k]);
-    }
-    return vec4<f32>(weigh13(taps), 1.0);
+    return vec4<f32>(filter13(in.uv, Taken(true, params.bloom_threshold, soft_threshold())), 1.0);
 }
 
 // A level from the one above it.
 @fragment
 fn fs_bloom_down(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
-    return vec4<f32>(weigh13(taps13(in.uv)), 1.0);
+    return vec4<f32>(filter13(in.uv, Taken(false, 0.0, 0.0)), 1.0);
 }
 
 // A level's share of the one below it, `t_source`, spread by a 3×3 tent a texel of it wide: what the up
