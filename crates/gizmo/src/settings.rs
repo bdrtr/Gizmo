@@ -7,6 +7,7 @@
 //! together again; a key could be changed only in the editor.
 //!
 //! ```no_run
+//! use gizmo::core::input::ActionMap;
 //! use gizmo::prelude::*;
 //! use gizmo::settings::{self, Settings};
 //!
