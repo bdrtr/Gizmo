@@ -127,6 +127,38 @@ impl Drop for EguiFrame {
     }
 }
 
+/// The overlay's fonts: egui's own, with its monospace face behind the proportional ones, which have no
+/// arrows or geometric shapes (`→ ▼ ● ▸` drew as empty boxes), and with the `bundled-font` feature the
+/// engine's faces behind those, for the lira sign and the rest of what Noto Sans has.
+fn overlay_fonts() -> egui::FontDefinitions {
+    let mut fonts = egui::FontDefinitions::default();
+    let monospace = fonts.families[&egui::FontFamily::Monospace].clone();
+    let proportional = fonts
+        .families
+        .get_mut(&egui::FontFamily::Proportional)
+        .expect("egui's own families");
+    for face in monospace {
+        if !proportional.contains(&face) {
+            proportional.push(face);
+        }
+    }
+    #[cfg(feature = "bundled-font")]
+    {
+        use gizmo_renderer::text::bundled;
+        for (name, bytes) in [
+            ("noto-sans", bundled::NOTO_SANS),
+            ("noto-sans-symbols", bundled::NOTO_SANS_SYMBOLS),
+        ] {
+            let data = egui::FontData::from_static(bytes);
+            fonts.font_data.insert(name.to_owned(), data.into());
+            for family in fonts.families.values_mut() {
+                family.push(name.to_owned());
+            }
+        }
+    }
+    fonts
+}
+
 impl EguiContext {
     /// Creates a new egui context for the given `wgpu` device, surface format and window, applying
     /// the default dark theme, with the painter that draws it.
@@ -138,10 +170,7 @@ impl EguiContext {
     ) -> (Self, EguiPainter) {
         let context = Context::default();
 
-        let fonts = egui::FontDefinitions::default();
-        // TODO: Load missing Emoji/Turkish TTF bytes here for comprehensive support.
-        // fonts.font_data.insert("emoji".to_owned(), egui::FontData::from_static(include_bytes!("...")));
-        context.set_fonts(fonts);
+        context.set_fonts(overlay_fonts());
 
         let viewport_id = context.viewport_id();
         let state = State::new(
@@ -552,5 +581,77 @@ mod egui_frame_ownership_tests {
             clears >= 2,
             "both the painted and the unpainted path clear it"
         );
+    }
+}
+
+#[cfg(test)]
+mod font_tests {
+    /// Those of `text` that the overlay's fonts draw as the empty box of a missing character, in either family.
+    fn boxes(text: impl Iterator<Item = char>) -> Vec<char> {
+        let context = egui::Context::default();
+        context.set_fonts(super::overlay_fonts());
+        let mut out = context.run_ui(egui::RawInput::default(), |_| {});
+        out.textures_delta.clear();
+        let families = [
+            egui::FontId::proportional(14.0),
+            egui::FontId::monospace(14.0),
+        ];
+        // By the picture each is laid out with: `has_glyph` says no of some that are drawn.
+        context.fonts_mut(|fonts| {
+            let mut picture = |font: &egui::FontId, c: char| {
+                let laid = fonts.layout_no_wrap(c.to_string(), font.clone(), egui::Color32::WHITE);
+                let uv = laid.rows[0].glyphs[0].uv_rect;
+                (uv.min, uv.max)
+            };
+            let none = families.clone().map(|font| picture(&font, '\u{10FFFD}'));
+            text.filter(|&c| (0..families.len()).any(|i| picture(&families[i], c) == none[i]))
+                .collect()
+        })
+    }
+
+    #[test]
+    fn the_overlay_draws_turkish_and_arrows() {
+        let text = "abcçdefgğhıijklmnoöprsştuüvyzABCÇDEFGĞHIİJKLMNOÖPRSŞTUÜVYZâîûÂÎÛ€“”‘’…–—•×°±≤≥→←↑↓↔▲▼▶●■◆✔✖⚠★";
+        assert_eq!(String::from_iter(boxes(text.chars())), "");
+        assert_eq!(
+            boxes("a\u{10FFFC}".chars()),
+            ['\u{10FFFC}'],
+            "and says so of one it cannot"
+        );
+    }
+
+    #[cfg(feature = "bundled-font")]
+    #[test]
+    fn with_the_engines_faces_it_draws_the_lira_sign() {
+        assert_eq!(String::from_iter(boxes("₺₿⅓".chars())), "");
+    }
+
+    /// Every character of the editor's own lines is one its fonts have.
+    #[test]
+    fn the_editor_writes_nothing_its_fonts_cannot_draw() {
+        fn lines(dir: &std::path::Path, out: &mut std::collections::BTreeSet<char>) {
+            let Ok(entries) = std::fs::read_dir(dir) else {
+                return; // (the crate on its own, without the editor's sources beside it)
+            };
+            for path in entries.map(|e| e.expect("a file").path()) {
+                if path.is_dir() {
+                    lines(&path, out);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    let text = std::fs::read_to_string(&path).expect("a source file");
+                    let code = text.lines().filter_map(|l| l.split("//").next());
+                    // (joiners and variation selectors are no picture of their own)
+                    out.extend(
+                        code.flat_map(str::chars)
+                            .filter(|&c| !c.is_ascii() && c != '\u{200D}' && c != '\u{FE0F}'),
+                    );
+                }
+            }
+        }
+        let mut used = std::collections::BTreeSet::new();
+        for editor in ["gizmo-editor", "gizmo-studio"] {
+            let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+            lines(&crates.join(editor).join("src"), &mut used);
+        }
+        assert_eq!(String::from_iter(boxes(used.into_iter())), "");
     }
 }

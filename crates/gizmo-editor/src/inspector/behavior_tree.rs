@@ -54,7 +54,7 @@ impl NodeKind {
             Self::Sequence => "→ Sıra",
             Self::Selector => "? Seçici",
             Self::Inverter => "! Ters",
-            Self::Succeeder => "✓ Başarılı say",
+            Self::Succeeder => "✔ Başarılı say",
             Self::Repeat => "↻ Tekrar",
             Self::Wait => "⏱ Bekle",
             Self::Action => "▶ Eylem",
