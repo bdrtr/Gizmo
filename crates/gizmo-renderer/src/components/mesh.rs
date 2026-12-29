@@ -161,41 +161,50 @@ pub fn triangles_close(positions: &[Vec3]) -> bool {
         return false;
     }
     let cell = size * 1e-6;
-    let mut ids: std::collections::HashMap<[i64; 3], u32> = std::collections::HashMap::new();
+    let mut ids: rustc_hash::FxHashMap<[i64; 3], u32> = rustc_hash::FxHashMap::default();
     let mut id = |p: Vec3| {
         let q = (p / cell).round();
         let key = [q.x as i64, q.y as i64, q.z as i64];
         let next = ids.len() as u32;
         *ids.entry(key).or_insert(next)
     };
-    let mut edges: Vec<u64> = Vec::with_capacity(positions.len());
+    let mut corners: Vec<[u32; 3]> = Vec::with_capacity(positions.len() / 3);
     for [p, q, r] in positions.as_chunks::<3>().0 {
         let [a, b, c] = [id(*p), id(*q), id(*r)];
-        if a == b || b == c || c == a {
-            continue;
-        }
-        for (from, to) in [(a, b), (b, c), (c, a)] {
-            edges.push((u64::from(from) << 32) | u64::from(to));
+        if a != b && b != c && c != a {
+            corners.push([a, b, c]);
         }
     }
-    if edges.is_empty() {
+    if corners.is_empty() {
         return false;
     }
-    edges.sort_unstable();
-    // Each directed edge, as many times as it runs that way, against the same count of its reverse.
-    let count =
-        |edge: u64| edges.partition_point(|&e| e <= edge) - edges.partition_point(|&e| e < edge);
-    let mut i = 0;
-    while i < edges.len() {
-        let edge = edges[i];
-        let run = count(edge);
-        let reverse = edge.rotate_left(32);
-        if count(reverse) != run {
-            return false;
-        }
-        i += run;
+    // Where each edge out of a corner goes and where each into it comes from, the corners one after another: a
+    // corner has as many of the one as of the other, for every triangle there takes one of each.
+    let mut starts = vec![0u32; ids.len() + 1];
+    for &corner in corners.iter().flatten() {
+        starts[corner as usize + 1] += 1;
     }
-    true
+    for i in 1..starts.len() {
+        starts[i] += starts[i - 1];
+    }
+    let mut free = starts.clone();
+    let (mut to, mut from) = (vec![0u32; corners.len() * 3], vec![0u32; corners.len() * 3]);
+    for [a, b, c] in corners {
+        for (before, corner, after) in [(c, a, b), (a, b, c), (b, c, a)] {
+            let at = &mut free[corner as usize];
+            to[*at as usize] = after;
+            from[*at as usize] = before;
+            *at += 1;
+        }
+    }
+    // Every edge met by as many of its reverse: each corner's two lists hold the same.
+    starts.windows(2).all(|w| {
+        let range = w[0] as usize..w[1] as usize;
+        let (to, from) = (&mut to[range.clone()], &mut from[range]);
+        to.sort_unstable();
+        from.sort_unstable();
+        to == from
+    })
 }
 
 /// A mesh draws a simplified LOD1 far away once it has more than this many triangle corners
@@ -984,6 +993,56 @@ mod closed_tests {
             .filter(|(i, _)| Some(*i) != skip)
             .flat_map(|(_, [a, b, c, d])| [*a, *b, *c, *a, *c, *d])
             .collect()
+    }
+
+    /// The rule by its words: every directed edge as often as its reverse, counted in a map.
+    fn closes_by_counting(positions: &[Vec3]) -> bool {
+        let mut runs = std::collections::HashMap::new();
+        for t in positions.chunks(3) {
+            let [a, b, c] = [0, 1, 2].map(|i| t[i].to_array().map(|x| x as i32));
+            if a != b && b != c && c != a {
+                for edge in [(a, b), (b, c), (c, a)] {
+                    *runs.entry(edge).or_insert(0) += 1;
+                }
+            }
+        }
+        !runs.is_empty() && runs.iter().all(|(&(a, b), n)| runs.get(&(b, a)) == Some(n))
+    }
+
+    /// Triangles thrown between a few places, many of them sharing edges, some degenerate, and every other
+    /// list made to close by the same triangles turned round, in another order: the answer is the count's.
+    #[test]
+    fn closing_is_every_edge_as_often_as_its_reverse() {
+        let mut state = 7u32;
+        let mut next = |n: u32| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 16) % n
+        };
+        let mut seen = [0, 0];
+        for case in 0..2000 {
+            let count = 1 + next(12) as usize;
+            let mut triangles: Vec<[Vec3; 3]> = (0..count)
+                .map(|_| {
+                    [(); 3].map(|()| Vec3::new(next(2) as f32, next(2) as f32, next(2) as f32))
+                })
+                .collect();
+            if case % 2 == 0 {
+                let back: Vec<_> = triangles
+                    .iter()
+                    .rev()
+                    .map(|[a, b, c]| [*b, *a, *c])
+                    .collect();
+                triangles.extend(back);
+                if case % 4 == 0 {
+                    triangles.remove(next(triangles.len() as u32) as usize);
+                }
+            }
+            let flat = triangles.concat();
+            let closes = triangles_close(&flat);
+            assert_eq!(closes, closes_by_counting(&flat), "{flat:?}");
+            seen[usize::from(closes)] += 1;
+        }
+        assert!(seen[0] > 200 && seen[1] > 200, "{seen:?}");
     }
 
     fn noop() -> wgpu::Device {

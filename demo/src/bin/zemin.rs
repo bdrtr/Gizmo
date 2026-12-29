@@ -41,8 +41,9 @@ use gizmo::renderer::components::{MeshData, Text, TextAnchor};
 use gizmo::renderer::custom_material::SurfaceId;
 use gizmo::simple::{set_text, SimpleAppExt, SimpleSceneState};
 use gizmo::terrain::{
-    ground_material, ground_vertices, Brush, Flatten, Flattened, GroundLayer, GroundNormals,
-    GroundPaint, GroundSurface, HeightCover, HeightField, TerrainGrid, Variation,
+    ground_material, ground_mesh, ground_mesh_changing, ground_vertices, Brush, Flatten, Flattened,
+    GroundLayer, GroundNormals, GroundPaint, GroundSurface, HeightCover, HeightField, TerrainGrid,
+    Variation,
 };
 
 /// Alanın boyu ve örnek aralığı, metre.
@@ -324,8 +325,11 @@ fn rebuild_cost(spacing: f32, sites: &[Flatten]) -> (f64, f64, f64) {
         let _ = field.flatten(&sites[k as usize % sites.len()]);
         flatten += t.elapsed().as_secs_f64();
         let t = Instant::now();
-        let vertices =
-            std::hint::black_box(ground_vertices(&field, Some(&paint), GroundNormals::Smooth));
+        let vertices = std::hint::black_box(ground_mesh_changing(
+            &field,
+            Some(&paint),
+            GroundNormals::Smooth,
+        ));
         mesh += t.elapsed().as_secs_f64();
         let t = Instant::now();
         let c = std::hint::black_box(field.collider());
@@ -352,11 +356,7 @@ fn show(world: &mut World, game: &mut Game) -> String {
     let paint = paint(&game.ground.field, &game.ground.sites);
     let painted = t.elapsed();
     let t = Instant::now();
-    let mesh = MeshData::new(ground_vertices(
-        &game.ground.field,
-        Some(&paint),
-        GroundNormals::Smooth,
-    ));
+    let mesh = ground_mesh_changing(&game.ground.field, Some(&paint), GroundNormals::Smooth);
     let built = t.elapsed();
     let t = Instant::now();
     let collider = game.ground.field.collider();
@@ -420,13 +420,18 @@ fn main() {
             .unwrap_or_else(|e| panic!("{e}"));
         let sites: Vec<Flatten> = BUILDINGS.iter().map(|&b| footprint(b)).collect();
         let ground = build(&sites);
-        // Bir kerelik ölçü: ağın GPU'ya yüklenmesi, 2 m ve 1 m aralıkla — `MeshData::new` köşeleri
-        // kaynaştırıp dizinliyor, `MeshData::changing` olduğu gibi yüklüyor.
+        // Bir kerelik ölçü: ağın GPU'ya yüklenmesi, 2 m ve 1 m aralıkla: altı kez yazılmış köşeler
+        // kaynaştırılarak, duran arazi (`ground_mesh`) ve oyunda değişen (`ground_mesh_changing`).
         for spacing in [2.0, 1.0] {
-            let vertices = ground_vertices(&hills(spacing), None, GroundNormals::Smooth);
+            let field = hills(spacing);
+            let smooth = GroundNormals::Smooth;
             for (how, data) in [
-                ("kaynaşan", MeshData::new(vertices.clone())),
-                ("olduğu gibi", MeshData::changing(vertices)),
+                (
+                    "kaynaşan",
+                    MeshData::new(ground_vertices(&field, None, smooth)),
+                ),
+                ("duran", ground_mesh(&field, None, smooth)),
+                ("değişen", ground_mesh_changing(&field, None, smooth)),
             ] {
                 let t = Instant::now();
                 let uploaded = AssetManager::new().mesh_from_data(&scene.renderer.device, &data);

@@ -2575,7 +2575,13 @@ footprint 2 µs, the welded upload 5.4 ms (2.1 ms unwelded); at 1 m, 3.5–4 ms,
 welded (11 ms unwelded). At 2 m a game rebuilds the whole field after an edit; at 1 m the upload is a
 hitch, and the cause is that `ground_vertices` is a triangle list, six vertices a sample, which the
 upload welds back to one. `MeshData::with_indices` (since 2026-12-10) takes one vertex a sample and an
-index list as they are; a ground made that way is the half still open.
+index list as they are; ~~a ground made that way is the half still open~~.
+
+**Closed 2026-12-29.** `ground_mesh` makes a vertex a sample and an index list, and `ground_mesh_changing` the
+same for a ground edited in play, uploaded without the analysis a mesh that stays is given (its coarser level,
+whether it closes), which was most of the hitch. Made and uploaded at 1 m, on an RTX 3050 laptop: about 29 ms
+before, 2.3 ms changing, 15 ms staying; at 2 m, 0.6 ms changing. `triangles_close`, which every mesh that stays
+is asked, took 5.5 ms of it and takes 2.6 (no sort of all edges, a cheaper hash).
 
 Left for the game: rotated footprints, a ground drawn in pieces (the region says which), roads cut
 into the ground (they are paint, or `MeshData::ribbon` laid on `height_at`), and saving the field and paint

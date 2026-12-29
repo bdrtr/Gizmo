@@ -50,6 +50,10 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A ground dug in play no longer hitches**: `gizmo::terrain::ground_mesh_changing` makes its mesh with one vertex
+  a sample and uploads it as given, and `ground_mesh` is the same for a ground that stays. 160 m at a sample a
+  metre, made and uploaded: 2.3 ms, from about 29. `ground_vertices` is still the triangle list. Whether a mesh
+  closes (`triangles_close`), asked of every one that stays, is found in half the time.
 - **An asset pack is no longer held in memory**: what it holds is listed when it is mounted, and a file's bytes are
   read when they are asked for. `vfs::mount_pack_file` and `mount_pack_part` leave a pack on disk,
   `vfs::mount_pack_source` anywhere a `PackSource` reads; `android::mount_pack` reads from the APK and
