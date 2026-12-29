@@ -288,8 +288,19 @@ fn assign_spheres(
     cap: usize,
 ) -> ClusterAssignment {
     let cluster_count = grid.count();
-    let mut lists: Vec<Vec<u32>> = vec![Vec::new(); cluster_count];
+    // Every (cluster, light) that touch, in the lights' order, and how many each cluster has. A list of
+    // its own for every cluster was thousands of small allocations a frame, and most of the time this took.
+    let mut pairs: Vec<(u32, u32)> = Vec::with_capacity(cluster_count);
+    let mut counts = vec![0u32; cluster_count];
     let mut dropped = 0u32;
+    let mut keep = |cluster: usize, light: usize| {
+        if (counts[cluster] as usize) < cap {
+            counts[cluster] += 1;
+            pairs.push((cluster as u32, light as u32));
+        } else {
+            dropped += 1;
+        }
+    };
 
     // Corner rays: one per tile corner, so (x+1)·(y+1) of them, each a unit direction from the
     // camera through that corner of the screen. Unprojecting NDC is the only place a projection
@@ -310,15 +321,15 @@ fn assign_spheres(
         for i in 0..=grid.x {
             let ndc_x = (i as f32 / grid.x as f32) * 2.0 - 1.0;
             let ndc_y = (j as f32 / grid.y as f32) * 2.0 - 1.0;
-            rays.push(unproject(ndc_x, ndc_y));
+            let dir = unproject(ndc_x, ndc_y);
+            rays.push((dir, dir.dot(view.forward)));
         }
     }
 
     // A corner ray, walked out to a given view depth. Dividing by `dot(dir, forward)` is what makes
     // this the point at that *depth* rather than at that distance — the difference is the cosine at
     // the edge of a wide field of view, and getting it wrong tilts every cluster bound outward.
-    let at_depth = |dir: Vec3, depth: f32| -> Vec3A {
-        let cos = dir.dot(view.forward);
+    let at_depth = |dir: Vec3, cos: f32, depth: f32| -> Vec3A {
         let t = if cos.abs() < 1e-6 { depth } else { depth / cos };
         Vec3A::from(view.camera_pos + dir * t)
     };
@@ -330,9 +341,9 @@ fn assign_spheres(
     let corners: Vec<Vec3A> = (0..=grid.z)
         .flat_map(|z| {
             let depth = slice_depth(grid, view.near, view.far, z);
-            rays.iter().map(move |&dir| (dir, depth))
+            rays.iter().map(move |&(dir, cos)| (dir, cos, depth))
         })
-        .map(|(dir, depth)| at_depth(dir, depth))
+        .map(|(dir, cos, depth)| at_depth(dir, cos, depth))
         .collect();
     let corner =
         |i: u32, j: u32, z: u32| corners[((z * (grid.y + 1) + j) * (grid.x + 1) + i) as usize];
@@ -354,12 +365,8 @@ fn assign_spheres(
         // (`DirectionalLight` other than the scene's sun). Its centre means nothing, so it is not
         // asked to be finite.
         if light.radius == f32::INFINITY {
-            for list in &mut lists {
-                if list.len() < cap {
-                    list.push(light_index as u32);
-                } else {
-                    dropped += 1;
-                }
+            for cluster in 0..cluster_count {
+                keep(cluster, light_index);
             }
             continue;
         }
@@ -381,14 +388,8 @@ fn assign_spheres(
             for j in 0..grid.y {
                 for i in 0..grid.x {
                     let cluster = grid.index(i, j, z);
-                    if !sphere_touches_aabb(center, light.radius, bounds[cluster]) {
-                        continue;
-                    }
-                    let list = &mut lists[cluster];
-                    if list.len() < cap {
-                        list.push(light_index as u32);
-                    } else {
-                        dropped += 1;
+                    if sphere_touches_aabb(center, light.radius, bounds[cluster]) {
+                        keep(cluster, light_index);
                     }
                 }
             }
@@ -396,10 +397,18 @@ fn assign_spheres(
     }
 
     let mut table = Vec::with_capacity(cluster_count);
-    let mut indices = Vec::new();
-    for list in &lists {
-        table.push([indices.len() as u32, list.len() as u32]);
-        indices.extend_from_slice(list);
+    // Each cluster's lights lie together, after those of the clusters before it.
+    let mut offset = 0;
+    for &count in &counts {
+        table.push([offset, count]);
+        offset += count;
+    }
+    let mut next: Vec<u32> = table.iter().map(|&[offset, _]| offset).collect();
+    let mut indices = vec![0; pairs.len()];
+    for (cluster, light) in pairs {
+        let at = &mut next[cluster as usize];
+        indices[*at as usize] = light;
+        *at += 1;
     }
     ClusterAssignment {
         table,
