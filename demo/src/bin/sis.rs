@@ -202,6 +202,7 @@ fn setup(world: &mut World, font: Option<gizmo::renderer::text::FontId>) -> Game
     ));
     let mut fog = FogOfWar::new([0.0; 2], [1.0; 2], 1, 1);
     fog.floor = 0.06;
+    fog.smooth = true;
     world.insert_resource(fog);
     let hud = font.map(|font| {
         world.spawn_bundle((Text::pinned(

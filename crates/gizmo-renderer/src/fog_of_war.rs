@@ -66,6 +66,11 @@ pub struct FogOfWar {
     pub haze: [f32; 4],
     /// See [`haze`](Self::haze).
     pub haze_range: [f32; 2],
+    /// Whether the edge of sight is drawn smooth. `false`, the default, blends each place between the four cells
+    /// around it, and an edge that goes slantwise shows the cells' steps; `true` between sixteen, by a cubic
+    /// B-spline, and it is a soft line, about a cell wider. A lone cell is then fainter: 4/9 of its value at its
+    /// middle.
+    pub smooth: bool,
     /// Bumped by the game whenever [`texels`](Self::texels) change: the upload is skipped while it stands.
     pub version: u64,
 }
@@ -84,12 +89,13 @@ impl FogOfWar {
             edge: [0.5, 7.0],
             haze: [0.0; 4],
             haze_range: [6.0, 90.0],
+            smooth: false,
             version: 0,
         }
     }
 
     /// The uniform words the composite reads: `rect` (origin, then 1 / size), `shape` (floor, edge start,
-    /// edge end, 1 = on), `haze` (rgb, strength) and `haze_range` (start, end, 0, 0).
+    /// edge end, 1 = on), `haze` (rgb, strength) and `haze_range` (start, end, 1 = smooth, 0).
     #[must_use]
     pub fn uniforms(&self) -> [[f32; 4]; 4] {
         [
@@ -101,7 +107,12 @@ impl FogOfWar {
             ],
             [self.floor, self.edge[0], self.edge[1], 1.0],
             self.haze,
-            [self.haze_range[0], self.haze_range[1], 0.0, 0.0],
+            [
+                self.haze_range[0],
+                self.haze_range[1],
+                f32::from(u8::from(self.smooth)),
+                0.0,
+            ],
         ]
     }
 }
@@ -158,6 +169,8 @@ mod tests {
         );
         assert_eq!(u[2], [0.5, 0.6, 0.7, 0.3]);
         assert_eq!(u[3], [6.0, 90.0, 0.0, 0.0]);
+        f.smooth = true;
+        assert_eq!(f.uniforms()[3], [6.0, 90.0, 1.0, 0.0]);
         assert_eq!(f.texels.len(), 128 * 64);
         assert!(
             f.texels.iter().all(|&t| t == 255),

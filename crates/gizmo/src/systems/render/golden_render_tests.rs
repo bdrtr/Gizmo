@@ -8042,6 +8042,80 @@ fn a_colour_table_grades_the_frame_or_replaces_the_curve() {
     });
 }
 
+/// **A smooth fog of war draws a slanting edge of sight as a line.** A ground seen from above, its grid of 2 m
+/// cells seen on one side of the diagonal: along a line beside that diagonal the brightness goes up and down
+/// with the cells' steps, and with `FogOfWar::smooth` hardly. Away from the edge the two are the same picture.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_smooth_fog_of_war_draws_its_edge_without_the_cells_steps() {
+    use gizmo_renderer::fog_of_war::FogOfWar;
+    const SIDE: u32 = 128;
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    async fn ground(smooth: bool) -> Vec<u8> {
+        let mut renderer = crate::test_gpu::headless_renderer(SIDE, SIDE).await;
+        renderer.taa = None;
+        renderer.vignette_intensity = 0.0;
+        renderer.film_grain_intensity = 0.0;
+        let mut world = World::new();
+        let tex = AssetManager::new().create_white_texture(
+            &renderer.device,
+            &renderer.queue,
+            &renderer.scene.texture_bind_group_layout,
+        );
+        world.spawn_bundle((
+            Transform::new(Vec3::new(0.0, -0.1, 0.0)).with_scale(Vec3::new(40.0, 0.1, 40.0)),
+            GlobalTransform::default(),
+            AssetManager::create_cube(&renderer.device),
+            Material::new(tex).with_unlit(Vec4::new(0.8, 0.8, 0.8, 1.0)),
+            MeshRenderer::new(),
+        ));
+        world.spawn_bundle(CameraBundle {
+            position: Vec3::new(0.0, 20.0, 0.0),
+            yaw: -std::f32::consts::FRAC_PI_2,
+            pitch: -1.57,
+            primary: true,
+            ..Default::default()
+        });
+        let mut fog = FogOfWar::new([-20.0, -20.0], [40.0, 40.0], 20, 20);
+        for (i, t) in fog.texels.iter_mut().enumerate() {
+            *t = if i % 20 > i / 20 { 255 } else { 0 };
+        }
+        fog.floor = 0.2;
+        fog.smooth = smooth;
+        world.insert_resource(fog);
+        render_world(&mut renderer, &mut world).await
+    }
+    let (stepped, smooth) = pollster::block_on(async { (ground(false).await, ground(true).await) });
+    // Straight down with -z up the picture, the diagonal is the picture's; `beside` pixels off it.
+    let along = |f: &[u8], beside: i32| -> Vec<u8> {
+        (44..84)
+            .map(|k| f[((k * SIDE as i32 + k + beside) * 4) as usize])
+            .collect()
+    };
+    let spread = |line: &[u8]| line.iter().max().unwrap() - line.iter().min().unwrap();
+    for far in [-40, 40] {
+        let (a, b) = (along(&stepped, far), along(&smooth, far));
+        assert!(
+            a.iter().zip(&b).all(|(a, b)| a.abs_diff(*b) <= 1) && spread(&a) <= 1,
+            "{far} pixels off the edge: {a:?} {b:?}"
+        );
+    }
+    let (dark, light) = (along(&smooth, -40)[0], along(&smooth, 40)[0]);
+    assert!(light > dark + 100, "one side is seen: {dark} {light}");
+    let worst = |f: &[u8]| (-6..=16).map(|b| spread(&along(f, b))).max().unwrap();
+    let (steps, line) = (worst(&stepped), worst(&smooth));
+    assert!(
+        steps > 40 && line * 4 < steps,
+        "along the edge the brightness varies by {steps} in steps and by {line} smooth"
+    );
+}
+
 /// **The fog of war darkens where the ground is unseen, by the cell under each pixel.** The red wall
 /// stands across `x` at `z = -3`; a grid of 20 cells over `x` from −10 to 10 has its left half unseen.
 /// A pixel on the left is multiplied by the floor in the display encoding — 225 × 0.05 is 11, 225 × 0.5

@@ -1,7 +1,7 @@
 // SceneUniforms shared from gizmo::common (composed by load_shader_composed).
 #import gizmo::common::{project, SceneUniforms, LightData, apply_fog, light_falloff, rotate_by_quat, spot_cone, spot_cookie_uv, gizmo_cluster_index, scene_environment}
 #import gizmo::fog::height_fog
-#import gizmo::display::{fog_of_war_shade, fog_of_war_light}
+#import gizmo::display::{fog_of_war_seen, fog_of_war_shade, fog_of_war_light}
 
 @group(0) @binding(0)
 var<uniform> scene: SceneUniforms;
@@ -172,7 +172,7 @@ fn vs_main(
     out.shade = vec2<f32>(1.0, 0.0);
     if (post[17].w > 0.5) {
         let cell = (instance.pos_life.xz - post[16].xy) * post[16].zw;
-        let seen = textureSampleLevel(t_fow, s_cookie, clamp(cell, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).r;
+        let seen = fog_of_war_seen(t_fow, s_cookie, fog_of_war(), cell);
         out.shade = fog_of_war_shade(fog_of_war(), cell, seen);
     }
 

@@ -2509,8 +2509,9 @@ same cells, checked against the definition cell by cell; renumbering after four 
 version 0 off, five patrolling soldiers hidden exactly when out of sight (0 wrong over 22 500
 soldier-frames), the tower's ghost standing at the height last seen while the real one rose (0 wrong).
 
-Not done: the edge of sight is the cells' (2 m) staircase, softened only by the texture's bilinear
-filter — a blurred or upsampled fog is a renderer change, offered. Line of sight blocked by walls or
+~~Not done: the edge of sight is the cells' (2 m) staircase, softened only by the texture's bilinear
+filter~~ — **closed 2026-12-30**: `FogOfWar::smooth` draws it through a cubic B-spline, a soft line about a cell
+wider, on both draw paths and for particles; off by default. Line of sight blocked by walls or
 hills is not modelled (the design gives radii, and height only as a bonus the game adds).
 
 ### C16bg. Ground a game owns: heights, levelled sites, painted layers (2026-12-06, Sovereignty's roadmap [MOTOR #8]; `zemin`)
