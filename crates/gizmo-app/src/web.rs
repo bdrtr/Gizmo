@@ -1,7 +1,7 @@
 //! The browser's side of loading a game. A desktop game reads its `assets/` folder from disk; in the
 //! browser the page serves the same folder as one pack (`gizmo_core::vfs::write_pack`), and the
 //! game's entry point awaits [`mount_pack_from`] before it starts — after that every
-//! `gizmo_core::vfs::read`, and every engine loader that takes a path, answers from memory.
+//! `gizmo_core::vfs::read`, and every engine loader that takes a path, answers from it.
 //!
 //! ```ignore
 //! #[wasm_bindgen(start)]
@@ -63,6 +63,11 @@ pub fn resume_audio_on_gesture() {
 
 /// Fetches `url` (relative to the page) and returns its bytes.
 pub async fn fetch_bytes(url: &str) -> Result<Vec<u8>, String> {
+    Ok(fetch(url).await?.to_vec())
+}
+
+/// Fetches `url`; its bytes stay the browser's.
+async fn fetch(url: &str) -> Result<js_sys::Uint8Array, String> {
     let window = web_sys::window().ok_or("no window")?;
     let resp = wasm_bindgen_futures::JsFuture::from(window.fetch_with_str(url))
         .await
@@ -78,13 +83,60 @@ pub async fn fetch_bytes(url: &str) -> Result<Vec<u8>, String> {
     )
     .await
     .map_err(|e| format!("{url}: {e:?}"))?;
-    Ok(js_sys::Uint8Array::new(&buf).to_vec())
+    Ok(js_sys::Uint8Array::new(&buf))
 }
 
-/// Fetches an asset pack and mounts it (`gizmo_core::vfs::mount_pack`); how many files it held.
+/// Fetches an asset pack and mounts it (`gizmo_core::vfs::mount_pack_source`); how many files it held.
+///
+/// The pack stays in the browser's memory, once: a file is copied into the game's when it is asked for. The
+/// game's memory only grows, so a pack that had been through it kept its room for as long as the page was open.
 pub async fn mount_pack_from(url: &str) -> Result<usize, String> {
-    let bytes = fetch_bytes(url).await?;
-    gizmo_core::vfs::mount_pack(&bytes).map_err(|e| format!("{url}: {e}"))
+    let bytes = fetch(url).await?;
+    let size = u64::from(bytes.length());
+    let id = NEXT_PACK.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    PACKS.with_borrow_mut(|packs| packs.insert(id, bytes));
+    gizmo_core::vfs::mount_pack_source(FetchedPack { id, size }).map_err(|e| format!("{url}: {e}"))
+}
+
+static NEXT_PACK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+thread_local! {
+    /// The packs' bytes, by [`FetchedPack::id`]: a JavaScript value is its thread's own, and what `vfs` holds
+    /// must be `Send`.
+    static PACKS: std::cell::RefCell<std::collections::HashMap<u32, js_sys::Uint8Array>> =
+        std::cell::RefCell::default();
+}
+
+struct FetchedPack {
+    id: u32,
+    size: u64,
+}
+
+impl gizmo_core::vfs::PackSource for FetchedPack {
+    fn size(&self) -> u64 {
+        self.size
+    }
+
+    fn read_at(&self, into: &mut [u8], at: u64) -> std::io::Result<()> {
+        let end = at
+            .checked_add(into.len() as u64)
+            .filter(|end| *end <= self.size)
+            .ok_or(std::io::ErrorKind::UnexpectedEof)?;
+        PACKS.with_borrow(|packs| {
+            let pack = packs.get(&self.id).ok_or_else(|| {
+                std::io::Error::other("an asset pack is read on the thread that fetched it")
+            })?;
+            // (a pack's size came from a `u32`)
+            pack.subarray(at as u32, end as u32).copy_to(into);
+            Ok(())
+        })
+    }
+}
+
+impl Drop for FetchedPack {
+    fn drop(&mut self) {
+        let _ = PACKS.try_with(|packs| packs.borrow_mut().remove(&self.id));
+    }
 }
 
 // ---------- a game's own files: IndexedDB ----------

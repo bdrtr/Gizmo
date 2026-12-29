@@ -3084,7 +3084,11 @@ flippers, and survives being sent to the background. What stood in the way, all 
   now, and a test keeps matrices out of the phone's storage buffers. Closed.
   Starting a match then killed the app (ANR): the sun coming in had the forward path build every
   pipeline again in the frame, 11 s on that phone. Closed: only the lit ones, off the frame.
-  Open: the pack is held in memory whole (77 MB of models for Sovereignty, each GLB carrying its atlas).
+  ~~The pack is held in memory whole (77 MB of models for Sovereignty, each GLB carrying its atlas).~~
+  **Closed 2026-12-29.** A mounted pack is a list of what is in it, and a file is read where it lies when it
+  is asked for: from the APK, from a file on disk (`vfs::mount_pack_file`), from the browser's copy, or from a
+  source of the game's own (`vfs::PackSource`). An 80 MB pack mounted takes 1–2 MB in an Android emulator,
+  and in Chrome adds nothing to a game's memory where it had added 154 MB.
 - **Open:** one APK per game (`pinbol`, `nisanci`), each a host crate; `aarch64` only. (The CI `android` job builds, lints and uploads the APK; the render budget
   is 1280 × 720 pixels' worth, four times the browser's.)
 
