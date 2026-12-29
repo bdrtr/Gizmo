@@ -135,6 +135,7 @@ impl Mover {
     }
 
     /// How fast it was moving.
+    #[cfg(feature = "render")]
     pub(super) fn speed(&self) -> Vec3 {
         self.velocity.as_ref().map_or(Vec3::ZERO, |v| v.linear)
     }
@@ -171,22 +172,24 @@ fn drawn(world: &World, entity: Entity) -> Option<Mat4> {
     Some(now * local(&t).inverse() * local(&between))
 }
 
+/// How far the bone `hold` names is from where the model was bound, in `holder`'s own space.
+#[cfg(feature = "render")]
+fn moved_bone(world: &World, holder: Entity, hold: &Hold) -> Option<Mat4> {
+    let bone = hold.bone.as_ref()?;
+    let skeleton = world.get::<crate::renderer::components::Skeleton>(holder)?;
+    let joints = &skeleton.hierarchy.joints;
+    let j = joints.iter().position(|j| j.name == *bone)?;
+    let bind: Vec<Mat4> = joints.iter().map(|j| j.local_bind_transform).collect();
+    let bind = skeleton.hierarchy.calculate_global_matrices(&bind);
+    let now = skeleton.global_poses.get(j)?;
+    Some(*now * bind[j].inverse())
+}
+
 /// Where what `holder` holds by `hold` hangs from: its place and turn, its size left out.
 fn grip(world: &World, holder: Entity, hold: &Hold) -> Option<Mat4> {
-    let mut place = drawn(world, holder)?;
+    let place = drawn(world, holder)?;
     #[cfg(feature = "render")]
-    if let Some(bone) = &hold.bone {
-        if let Some(skeleton) = world.get::<crate::renderer::components::Skeleton>(holder) {
-            let joints = &skeleton.hierarchy.joints;
-            if let Some(j) = joints.iter().position(|j| j.name == *bone) {
-                let bind: Vec<Mat4> = joints.iter().map(|j| j.local_bind_transform).collect();
-                let bind = skeleton.hierarchy.calculate_global_matrices(&bind);
-                if let Some(now) = skeleton.global_poses.get(j) {
-                    place *= *now * bind[j].inverse();
-                }
-            }
-        }
-    }
+    let place = place * moved_bone(world, holder, hold).unwrap_or(Mat4::IDENTITY);
     #[cfg(not(feature = "render"))]
     let _ = hold;
     let (_, rotation, position) = place.to_scale_rotation_translation();
