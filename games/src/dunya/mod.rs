@@ -76,7 +76,7 @@ use gizmo::physics::vehicle::VehicleController;
 use gizmo::physics::world::PhysicsWorld;
 use gizmo::physics::{Collider, RigidBody, Velocity};
 use gizmo::prelude::*;
-use gizmo::renderer::components::{MeshData, Text, TextAlign, TextAnchor};
+use gizmo::renderer::components::{Text, TextAlign, TextAnchor};
 use gizmo::renderer::frame_uniforms::{Fog, Sky};
 use gizmo::renderer::text::FontId;
 use gizmo::simple::{
@@ -84,7 +84,7 @@ use gizmo::simple::{
 };
 use gizmo::systems::{open_world_chunk_system, ChunkCoord, ChunkManager, CHUNK_SIZE};
 use gizmo::terrain::{
-    ground_material, ground_vertices, GroundLayer, GroundNormals, GroundPaint, GroundSurface,
+    ground_material, ground_mesh, GroundLayer, GroundNormals, GroundPaint, GroundSurface,
     HeightCover, HeightField, TerrainGrid, Variation,
 };
 use gizmo::ui::{
@@ -290,11 +290,7 @@ fn load_chunk(
         }
         world.add_component(
             ground,
-            MeshData::new(ground_vertices(
-                &field,
-                Some(&paint),
-                GroundNormals::Faceted,
-            )),
+            ground_mesh(&field, Some(&paint), GroundNormals::Faceted),
         );
         // Dokulu arazi (boyası köşe renginde): pencereli oyun yüzeyini kurarken kaydetti.
         let look = world

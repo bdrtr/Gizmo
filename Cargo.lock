@@ -3115,6 +3115,7 @@ dependencies = [
  "pollster 1.0.1",
  "rand 0.10.2",
  "ron",
+ "rustc-hash 2.1.3",
  "serde",
  "serde_json",
  "tobj",

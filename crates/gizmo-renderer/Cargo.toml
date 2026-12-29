@@ -15,6 +15,8 @@ all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
+# FxHash for places welded by the hundred thousand (`components::mesh::triangles_close`). Private.
+rustc-hash = "2"
 # `naga-ir`: a module handed to wgpu as naga's IR, for what naga's WGSL writer has no words for
 # (`pipeline::shaders::load_shader_composed_early_depth`).
 wgpu = { version = "30", features = ["fragile-send-sync-non-atomic-wasm", "webgl", "naga-ir"] }
