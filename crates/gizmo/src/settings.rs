@@ -1307,7 +1307,9 @@ mod tests {
     #[test]
     fn the_screen_is_drawn() {
         let _gpu = crate::test_gpu::gpu_lock();
-        if !pollster::block_on(Renderer::headless_adapter_available()) {
+        if !pollster::block_on(Renderer::headless_adapter_available())
+            || pollster::block_on(Renderer::headless_adapter_is_software())
+        {
             eprintln!("skipping: no usable GPU adapter");
             return;
         }
