@@ -48,6 +48,10 @@ var<storage, read> cluster_light_indices: array<u32>;
 // G-buffer's position is f16 — a millimetre at a metre from the camera, 4 mm at 5 m, as coarse as
 // the things the march is there to find.
 @group(2) @binding(7) var t_depth: texture_depth_2d;
+// `ssao_blur.wgsl`'s, at half resolution: the point (camera-relative) in `xyz`, its ambient occlusion in `w`,
+// below zero where nothing was drawn. And its strength in `x`: 0 where there is none, and it is not read.
+@group(2) @binding(8) var t_ao: texture_2d<f32>;
+@group(2) @binding(9) var<uniform> ao_params: vec4<f32>;
 
 // Reflection probes: `gizmo::reflection_probes` (group 3 here, after the irradiance volume's two
 // bindings — `REFLECTION_GROUP` is set to 3 for this shader).
@@ -416,6 +420,53 @@ fn surface_step(at: vec2<i32>, axis: vec2<i32>, here: vec3<f32>, n: vec3<f32>) -
     return vec3<f32>(0.0);
 }
 
+// How far off this pixel's plane, as a fraction of its camera distance, a texel of the ambient occlusion
+// may lie and still be on its surface; and how far from its point. As in `ssao_blur.wgsl`.
+const AO_SAME_SURFACE: f32 = 0.05;
+const AO_NEARBY: f32 = 0.25;
+
+// How much of the ambient occlusion leaves of the light of `here` (camera-relative), whose surface faces
+// `normal`: from the four half-resolution texels around `at_pixel`, bilinearly — but only from those on its
+// own surface: a plain bilinear fetch took a near object's occlusion onto the far pixels at its edge.
+fn ambient_occlusion(at_pixel: vec2<f32>, here: vec3<f32>, normal: vec3<f32>) -> f32 {
+    if (ao_params.x <= 0.0) {
+        return 1.0;
+    }
+    let far = length(here);
+    let tolerance = far * AO_SAME_SURFACE;
+    let reach = far * AO_NEARBY;
+    // Texel `h` holds the AO computed at full-resolution pixel `2h`: this pixel's place among them.
+    let at = at_pixel * 0.5 - vec2(0.25);
+    let base = vec2<i32>(floor(at));
+    let f = at - floor(at);
+    let half_last = vec2<i32>(textureDimensions(t_ao)) - vec2<i32>(1);
+    var sum = 0.0;
+    var weight = 0.0;
+    var nearest_ao = 1.0;
+    var nearest_gap = 1e30;
+    for (var j = 0; j < 4; j++) {
+        let o = vec2<i32>(j & 1, j >> 1);
+        let h = clamp(base + o, vec2<i32>(0), half_last);
+        let p = textureLoad(t_ao, h, 0);
+        // (Nothing drawn there: no occlusion.)
+        if (p.w < 0.0) {
+            continue;
+        }
+        let apart = length(p.xyz - here);
+        if (apart < nearest_gap) {
+            nearest_gap = apart;
+            nearest_ao = p.w;
+        }
+        if (abs(dot(p.xyz - here, normal)) <= tolerance && apart <= reach) {
+            let w = select(1.0 - f.x, f.x, o.x == 1) * select(1.0 - f.y, f.y, o.y == 1);
+            sum += p.w * w;
+            weight += w;
+        }
+    }
+    // None of the four on this surface (a sliver thinner than a texel): the closest in space.
+    return mix(1.0, select(nearest_ao, sum / weight, weight > 1e-4), ao_params.x);
+}
+
 @fragment
 fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
     let uv = frag_coord.xy;
@@ -695,26 +746,30 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
     let fog = compute_height_fog(world_pos, scene.camera_pos.xyz);
     final_color = apply_fog(final_color, fog);
 
+    // Over everything the surface sends, its fog and its own light too: as the frame was darkened when the
+    // occlusion was laid over it.
+    let ao = ambient_occlusion(uv, pos_sample.xyz, normalize(normal_roughness.xyz));
+
     // Shading Mode overrides
     if (scene.shading_mode == 1u) {
         // Normals
-        return vec4<f32>(N * 0.5 + 0.5, 1.0);
+        return vec4<f32>((N * 0.5 + 0.5) * ao, 1.0);
     } else if (scene.shading_mode == 2u) {
         // Albedo
-        return vec4<f32>(albedo, 1.0);
+        return vec4<f32>(albedo * ao, 1.0);
     } else if (scene.shading_mode == 3u) {
         // Roughness/Metallic
-        return vec4<f32>(roughness, metallic, 0.0, 1.0);
+        return vec4<f32>(vec3<f32>(roughness, metallic, 0.0) * ao, 1.0);
     } else if (scene.shading_mode == 4u) {
         // Shadows debug
-        return vec4<f32>(vec3<f32>(shadow_visibility), 1.0);
+        return vec4<f32>(vec3<f32>(shadow_visibility * ao), 1.0);
     } else if (scene.shading_mode == 5u) {
         // Tangents View
-        return vec4<f32>(T * 0.5 + 0.5, 1.0);
+        return vec4<f32>((T * 0.5 + 0.5) * ao, 1.0);
     } else if (scene.shading_mode == 6u) {
         // Clear Coat View
-        return vec4<f32>(vec3<f32>(clear_coat), 1.0);
+        return vec4<f32>(vec3<f32>(clear_coat * ao), 1.0);
     }
 
-    return vec4<f32>(final_color, fog_weight);
+    return vec4<f32>(final_color * ao, fog_weight);
 }
