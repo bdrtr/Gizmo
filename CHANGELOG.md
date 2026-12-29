@@ -50,6 +50,10 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **In a browser a model's large images are decoded by the browser**, on its own threads (WebCodecs'
+  `ImageDecoder`), while the game runs on, and are sent to the GPU a few rows at a time. A model with two 4096²
+  images and two smaller ones held a frame 188 ms as it was preloaded, now 28 (Chrome). PNGs are the same to the
+  byte. Where there is no `ImageDecoder`, or the page is not served securely, the engine decodes them as before.
 - **A ground dug in play no longer hitches**: `gizmo::terrain::ground_mesh_changing` makes its mesh with one vertex
   a sample and uploads it as given, and `ground_mesh` is the same for a ground that stays. 160 m at a sample a
   metre, made and uploaded: 2.3 ms, from about 29. `ground_vertices` is still the triangle list. Whether a mesh

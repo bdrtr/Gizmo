@@ -93,8 +93,9 @@ impl ModelPreloads {
     /// Imports in the frames themselves, `budget` of each, and not on a thread. In a browser it is always
     /// so, 4 ms unless this says otherwise; elsewhere it is for seeing what a browser will do.
     ///
-    /// The budget is looked at between parts, and an image is one part, so a frame can go over it by the
-    /// time the file's largest image takes to decode.
+    /// The budget is looked at between parts, and a frame can go over it by the longest of them. A browser
+    /// decodes a file's large images itself, aside from the frames, where it has WebCodecs' `ImageDecoder` and
+    /// the page is served securely; elsewhere an image is one part, and the largest is the longest.
     #[must_use]
     pub fn over_frames(mut self, budget: Duration) -> Self {
         self.slice = Some(budget);
