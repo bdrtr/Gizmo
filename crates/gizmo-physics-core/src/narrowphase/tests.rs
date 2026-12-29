@@ -1,7 +1,7 @@
 //! Narrowphase unit tests, moved out of narrowphase.rs (verbatim, de-indented).
 
 use super::*;
-use crate::components::BoxShape;
+use crate::components::{BoxShape, CapsuleShape, SphereShape};
 
 fn box_shape(half: f32) -> ColliderShape {
     ColliderShape::Box(BoxShape {
@@ -415,14 +415,156 @@ fn box_box_normal_points_a_to_b() {
 // ── Degenerate / boundary guards ──────────────────────────────────────
 
 #[test]
-fn sphere_sphere_coincident_centres_returns_none() {
-    // Identical centres would divide by a ~zero distance; the d2 < 1e-10 guard must
-    // return None rather than a NaN normal.
-    let c = NarrowPhase::sphere_sphere(Vec3::ZERO, 1.0, Vec3::ZERO, 1.0);
+fn sphere_sphere_coincident_centres_still_touch() {
+    // No direction can be read off two centres at one place, and a normal must not be NaN; but they
+    // overlap as much as two spheres can, and a trigger there has to hear of it.
+    let c = NarrowPhase::sphere_sphere(Vec3::ZERO, 1.0, Vec3::ZERO, 0.5).expect("they overlap");
+    assert_eq!(c.normal, Vec3::Y);
+    assert_eq!(c.penetration, 1.5);
+}
+
+/// A capsule and a sphere or a capsule, wherever they are: the contact is the one the two cores' closest
+/// points give, found here by trying the points of one core one after another.
+#[test]
+fn round_pairs_touch_where_their_cores_are_closest() {
+    let mut seed = 7u32;
+    let mut random = |lo: f32, hi: f32| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        lo + (hi - lo) * (seed >> 8) as f32 / 16_777_216.0
+    };
+    let (mut touched, mut apart) = (0, 0);
+    for case in 0..4000 {
+        let mut shape = |sphere: bool| {
+            let radius = random(0.1, 0.6);
+            let half_height = if sphere { 0.0 } else { random(0.1, 1.0) };
+            let shape = if sphere {
+                ColliderShape::Sphere(SphereShape { radius })
+            } else {
+                ColliderShape::Capsule(CapsuleShape {
+                    radius,
+                    half_height,
+                })
+            };
+            let at = Vec3::new(random(-1.0, 1.0), random(-1.0, 1.0), random(-1.0, 1.0));
+            // (every third pair upright: parallel, as two standing characters are)
+            let turn = if case % 3 == 0 {
+                Quat::IDENTITY
+            } else {
+                Quat::from_euler(
+                    gizmo_math::EulerRot::XYZ,
+                    random(-3.0, 3.0),
+                    random(-1.5, 1.5),
+                    random(-3.0, 3.0),
+                )
+            };
+            (shape, at, turn, turn * Vec3::Y * half_height, radius)
+        };
+        let (a, b) = (shape(case % 4 == 1), shape(case % 4 == 2));
+        // The nearest of B's core to each of a row of A's points.
+        let near = (0..=2000)
+            .map(|i| {
+                let p = a.1 + a.3 * (i as f32 / 1000.0 - 1.0);
+                let along = if b.3 == Vec3::ZERO {
+                    0.0
+                } else {
+                    ((p - b.1).dot(b.3) / b.3.length_squared()).clamp(-1.0, 1.0)
+                };
+                p.distance(b.1 + b.3 * along)
+            })
+            .fold(f32::INFINITY, f32::min);
+        let depth = a.4 + b.4 - near;
+        let found = NarrowPhase::test_collision_manifold(&a.0, a.1, a.2, &b.0, b.1, b.2);
+        if depth.abs() < 2e-3 {
+            continue;
+        }
+        if depth < 0.0 {
+            assert!(found.is_empty(), "case {case}: {near} apart");
+            apart += 1;
+            continue;
+        }
+        assert_eq!(found.len(), 1, "case {case}");
+        let c = &found[0];
+        assert!(
+            (c.penetration - depth).abs() < 2e-3,
+            "case {case}: {} deep, not {depth}",
+            c.penetration
+        );
+        assert!((c.normal.length() - 1.0).abs() < 1e-4, "case {case}");
+        // Moved out along the normal by the depth, they no longer touch: it is the way out.
+        let out = b.1 + c.normal * (c.penetration + 2e-3);
+        let after = NarrowPhase::test_collision_manifold(&a.0, a.1, a.2, &b.0, out, b.2);
+        assert!(after.is_empty(), "case {case}: still {after:?}");
+        let swapped = NarrowPhase::test_collision_manifold(&b.0, b.1, b.2, &a.0, a.1, a.2);
+        assert!(
+            (swapped[0].normal + c.normal).length() < 0.01,
+            "case {case}: {:?} one way, {:?} the other",
+            c.normal,
+            swapped[0].normal
+        );
+        touched += 1;
+    }
     assert!(
-        c.is_none(),
-        "coincident spheres must not yield a NaN normal"
+        touched > 1000 && apart > 300,
+        "{touched} touched, {apart} apart"
     );
+}
+
+/// Two whose cores meet are pushed apart square to both, by all of their radii.
+#[test]
+fn round_pairs_that_share_a_middle_part_sideways() {
+    let capsule = ColliderShape::Capsule(CapsuleShape {
+        radius: 0.4,
+        half_height: 0.5,
+    });
+    let sphere = ColliderShape::Sphere(SphereShape { radius: 0.9 });
+    let upright = Quat::IDENTITY;
+    let lying = Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
+    let at = Vec3::new(100.0, 5.0, -40.0);
+    for (a, turn_a, b, turn_b, deep) in [
+        (&capsule, upright, &sphere, upright, 1.3),
+        (&sphere, upright, &capsule, lying, 1.3),
+        (&capsule, upright, &capsule, upright, 0.8),
+        (&capsule, upright, &capsule, lying, 0.8),
+    ] {
+        let found = NarrowPhase::test_collision_manifold(a, at, turn_a, b, at, turn_b);
+        assert_eq!(found.len(), 1);
+        let c = &found[0];
+        assert!((c.penetration - deep).abs() < 1e-5, "{}", c.penetration);
+        for (shape, turn) in [(a, turn_a), (b, turn_b)] {
+            if matches!(shape, ColliderShape::Capsule(_)) {
+                assert!(c.normal.dot(turn * Vec3::Y).abs() < 1e-5, "{:?}", c.normal);
+            }
+        }
+    }
+}
+
+/// Two capsules side by side touch at the middle of the stretch they share, not at an end of it, where
+/// the push would turn them.
+#[test]
+fn capsules_side_by_side_touch_in_the_middle_of_what_they_share() {
+    let capsule = |half_height| {
+        ColliderShape::Capsule(CapsuleShape {
+            radius: 0.5,
+            half_height,
+        })
+    };
+    let q = Quat::IDENTITY;
+    let found = NarrowPhase::test_collision_manifold(
+        &capsule(2.0),
+        Vec3::ZERO,
+        q,
+        &capsule(1.0),
+        Vec3::new(0.9, 2.0, 0.0),
+        q,
+    );
+    // (they share 1 to 2 up)
+    let c = &found[0];
+    assert!(
+        (c.point - Vec3::new(0.45, 1.5, 0.0)).length() < 1e-5,
+        "{:?}",
+        c.point
+    );
+    assert!((c.normal - Vec3::X).length() < 1e-5);
 }
 
 #[test]

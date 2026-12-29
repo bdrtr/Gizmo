@@ -7,6 +7,8 @@
 //! |--------------|--------------|----------------------------------|
 //! | Sphere       | Sphere       | Analytic                         |
 //! | Sphere       | Plane        | Analytic                         |
+//! | Sphere       | Capsule      | Analytic                         |
+//! | Capsule      | Capsule      | Analytic                         |
 //! | Box          | Plane        | Corner test (up to 8 points)     |
 //! | Box          | Box          | SAT + Sutherland-Hodgman clip    |
 //! | Any          | Plane        | GJK support-point                |
@@ -114,21 +116,65 @@ fn drop_seam_contacts(per_part: Vec<(Option<Quat>, Vec<ContactPoint>)>) -> Vec<C
     out
 }
 
+/// The closest points of two segments, each given by its middle and half of it: `half_a` about the origin
+/// and `half_b` about `offset`. As shares of the halves, -1 to 1. Of two that lie side by side, the middle
+/// of the stretch they share.
+fn closest_on_cores(half_a: Vec3, offset: Vec3, half_b: Vec3) -> (f32, f32) {
+    let (aa, bb, ab) = (
+        half_a.length_squared(),
+        half_b.length_squared(),
+        half_a.dot(half_b),
+    );
+    let (ao, bo) = (half_a.dot(offset), half_b.dot(offset));
+    // The closest point of one to a point of the other.
+    let on_a = |t: f32| {
+        if aa > 0.0 {
+            ((ao + t * ab) / aa).clamp(-1.0, 1.0)
+        } else {
+            0.0
+        }
+    };
+    let on_b = |s: f32| {
+        if bb > 0.0 {
+            ((s * ab - bo) / bb).clamp(-1.0, 1.0)
+        } else {
+            0.0
+        }
+    };
+    let square = aa * bb - ab * ab;
+    let s = if square > 1e-6 * aa * bb {
+        ((ao * bb - bo * ab) / square).clamp(-1.0, 1.0)
+    } else if aa > 0.0 {
+        // Parallel, or B is a point: the middle of B's shadow on A, cut to A.
+        let (one, other) = ((ao - ab) / aa, (ao + ab) / aa);
+        (one.clamp(-1.0, 1.0) + other.clamp(-1.0, 1.0)) * 0.5
+    } else {
+        0.0
+    };
+    let t = on_b(s);
+    (on_a(t), t)
+}
+
 /// How far off a face's plane a neighbour's contact may sit and still count as on it.
 const SEAM_PLANE_TOLERANCE: f32 = 0.01;
 
 impl NarrowPhase {
     // ── Primitive tests ───────────────────────────────────────────────────
 
-    /// Sphere–Sphere.  Normal points from A toward B.
+    /// Sphere–Sphere.  Normal points from A toward B; up when the two share a centre, where no
+    /// direction is truer than another. (They were not in contact at all there until 2026-12-29: a
+    /// trigger sphere about a ball's own centre never saw the ball.)
     pub fn sphere_sphere(pos_a: Vec3, r_a: f32, pos_b: Vec3, r_b: f32) -> Option<ContactPoint> {
         let d = pos_b - pos_a;
         let d2 = d.length_squared();
         let rsum = r_a + r_b;
 
         // Use squared comparison to avoid a sqrt when there is no contact.
-        if d2 >= rsum * rsum || d2 < 1e-10 {
+        if d2 >= rsum * rsum {
             return None;
+        }
+        if d2 < 1e-10 {
+            return Some(mk_contact(pos_a + Vec3::Y * r_a, Vec3::Y, rsum));
         }
 
         let dist = d2.sqrt();
@@ -205,6 +251,67 @@ impl NarrowPhase {
             -(box_rot * out),
             depth,
         ))
+    }
+
+    /// A capsule against a capsule or a sphere, exactly: the closest points of their cores — the
+    /// segments their radii are rounded about, a sphere's a point — and the radii. `None` for any other
+    /// pair, `Some(None)` for these when they do not touch. Normal from A toward B. The point is on the
+    /// capsule's surface against a sphere, as [`Self::sphere_convex`]'s is on the shape's; halfway
+    /// between the two surfaces for two capsules.
+    ///
+    /// Where the cores meet — a sphere's centre on a capsule's axis, two capsules crossed — the shortest
+    /// way out is square to both.
+    ///
+    /// GJK and EPA answered these until 2026-12-29. Two round shapes that share a middle are EPA's worst
+    /// case, a polytope grown to a curved surface face by face: 18 µs a pair and substep for a body and
+    /// the trigger it carries around it, which is half of a small game's physics step (Kazma, 26 of them).
+    fn round_pair(
+        (shape_a, pos_a, rot_a): (&ColliderShape, Vec3, Quat),
+        (shape_b, pos_b, rot_b): (&ColliderShape, Vec3, Quat),
+    ) -> Option<Option<ContactPoint>> {
+        // (half the core, and the radius about it)
+        let core = |shape: &ColliderShape, rot: Quat| match shape {
+            ColliderShape::Sphere(s) => Some((Vec3::ZERO, s.radius)),
+            ColliderShape::Capsule(c) => Some((rot * (Vec3::Y * c.half_height), c.radius)),
+            _ => None,
+        };
+        let ((half_a, r_a), (half_b, r_b)) = (core(shape_a, rot_a)?, core(shape_b, rot_b)?);
+        // Worked out from A's place, so that a pair far from the origin loses nothing to it.
+        let offset = pos_b - pos_a;
+        let (s, t) = closest_on_cores(half_a, offset, half_b);
+        let (on_a, on_b) = (half_a * s, offset + half_b * t);
+        let (d, reach) = (on_b - on_a, r_a + r_b);
+        let d2 = d.length_squared();
+        if d2 >= reach * reach {
+            return Some(None);
+        }
+        let dist = d2.sqrt();
+        let normal = if dist > 1e-5 {
+            d / dist
+        } else {
+            // (toward B's centre, of the two ways, where that says anything)
+            let square = half_a
+                .cross(half_b)
+                .try_normalize()
+                .or_else(|| {
+                    (half_a + half_b)
+                        .try_normalize()
+                        .map(Vec3::any_orthonormal_vector)
+                })
+                .unwrap_or(Vec3::Y);
+            if square.dot(offset) < 0.0 {
+                -square
+            } else {
+                square
+            }
+        };
+        let (surface_a, surface_b) = (on_a + normal * r_a, on_b - normal * r_b);
+        let point = match (shape_a, shape_b) {
+            (ColliderShape::Sphere(_), _) => surface_b,
+            (_, ColliderShape::Sphere(_)) => surface_a,
+            _ => (surface_a + surface_b) * 0.5,
+        };
+        Some(Some(mk_contact(pos_a + point, normal, reach - dist)))
     }
 
     /// A sphere against a convex `shape`: the contact from its centre's closest point on the shape,
@@ -1217,6 +1324,15 @@ impl NarrowPhase {
                     c.normal = -c.normal;
                 }
                 cs
+            }
+
+            // A capsule and a capsule or a sphere, exactly (see `round_pair`).
+            (ColliderShape::Capsule(_), ColliderShape::Capsule(_) | ColliderShape::Sphere(_))
+            | (ColliderShape::Sphere(_), ColliderShape::Capsule(_)) => {
+                Self::round_pair((shape_a, pos_a, rot_a), (shape_b, pos_b, rot_b))
+                    .flatten()
+                    .into_iter()
+                    .collect()
             }
 
             // A sphere against any other convex shape: its centre's closest point, by GJK's distance,
