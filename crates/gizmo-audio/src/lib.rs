@@ -493,7 +493,7 @@ fn decoded_duration(bytes: &Arc<[u8]>) -> Option<f32> {
     }
     let per_second = decoder.sample_rate().get() as f32 * f32::from(decoder.channels().get());
     let samples = decoder.count();
-    (samples > 0).then(|| samples as f32 / per_second)
+    (samples > 0).then_some(samples as f32 / per_second)
 }
 
 /// Clamp a playback-speed/pitch factor to a value that is safe for rodio's `Speed`
