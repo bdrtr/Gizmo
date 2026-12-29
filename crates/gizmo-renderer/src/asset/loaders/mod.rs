@@ -7,6 +7,7 @@
 
 use super::decode_obj_vertices_for_async;
 use super::error::AssetError;
+use super::pace::{at_once, Pace};
 use crate::components::{Material, Mesh};
 use crate::renderer::Vertex;
 use gizmo_animation::skeletal::{AnimationClip, Keyframe, SkeletonHierarchy, SkeletonJoint, Track};
@@ -122,17 +123,40 @@ impl super::AssetManager {
         texture_bind_group_layout: &wgpu::BindGroupLayout,
         path_or_uuid: &str,
     ) -> Result<Arc<GltfSceneAsset>, AssetError> {
+        let pace = Pace::default();
+        at_once(self.gltf_scene_paced(
+            device,
+            queue,
+            texture_bind_group_layout,
+            path_or_uuid,
+            &pace,
+        ))
+    }
+
+    /// [`gltf_scene`](Self::gltf_scene), stopping as `pace` says.
+    pub(crate) async fn gltf_scene_paced(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        texture_bind_group_layout: &wgpu::BindGroupLayout,
+        path_or_uuid: &str,
+        pace: &Pace,
+    ) -> Result<Arc<GltfSceneAsset>, AssetError> {
         if let Some(scene) = self.gltf_scenes.get(path_or_uuid) {
             return Ok(scene.clone());
         }
         let white = self.create_white_texture(device, queue, texture_bind_group_layout);
-        let scene = Arc::new(self.load_gltf_scene(
-            device,
-            queue,
-            texture_bind_group_layout,
-            white,
-            path_or_uuid,
-        )?);
+        let scene = self
+            .load_gltf_scene_paced(
+                device,
+                queue,
+                texture_bind_group_layout,
+                white,
+                path_or_uuid,
+                pace,
+            )
+            .await?;
+        let scene = Arc::new(scene);
         self.gltf_scenes
             .insert(path_or_uuid.to_string(), scene.clone());
         Ok(scene)
@@ -148,6 +172,26 @@ impl super::AssetManager {
         default_tbind: Arc<wgpu::BindGroup>,
         path_or_uuid: &str,
     ) -> Result<GltfSceneAsset, AssetError> {
+        let pace = Pace::default();
+        at_once(self.load_gltf_scene_paced(
+            device,
+            queue,
+            texture_bind_group_layout,
+            default_tbind,
+            path_or_uuid,
+            &pace,
+        ))
+    }
+
+    async fn load_gltf_scene_paced(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        texture_bind_group_layout: &wgpu::BindGroupLayout,
+        default_tbind: Arc<wgpu::BindGroup>,
+        path_or_uuid: &str,
+        pace: &Pace,
+    ) -> Result<GltfSceneAsset, AssetError> {
         let file_path = self.resolve_path_from_meta_source(path_or_uuid)?;
         let cache_key = self
             .get_uuid(&file_path)
@@ -155,9 +199,9 @@ impl super::AssetManager {
             .unwrap_or_else(|| file_path.clone());
 
         let import_result = if let Some(data) = self.embedded_assets.get(&file_path) {
-            gltf_compat::import_slice(data.as_ref())
+            gltf_compat::import_slice_paced(data.as_ref(), pace).await
         } else {
-            gltf_compat::import(&file_path)
+            gltf_compat::import_paced(&file_path, pace).await
         };
 
         let (document, buffers, images) =
@@ -165,7 +209,8 @@ impl super::AssetManager {
                 path: std::path::PathBuf::from(&file_path),
                 source,
             })?;
-        self.load_gltf_from_import(
+        pace.rest().await;
+        self.load_gltf_from_import_paced(
             device,
             queue,
             texture_bind_group_layout,
@@ -174,7 +219,9 @@ impl super::AssetManager {
             document,
             buffers,
             images,
+            pace,
         )
+        .await
     }
 
     /// Upload a pre-parsed glTF import to the GPU.
@@ -193,6 +240,33 @@ impl super::AssetManager {
         buffers: Vec<gltf::buffer::Data>,
         images: Vec<gltf::image::Data>,
     ) -> Result<GltfSceneAsset, AssetError> {
+        let pace = Pace::default();
+        at_once(self.load_gltf_from_import_paced(
+            device,
+            queue,
+            texture_bind_group_layout,
+            default_tbind,
+            file_path,
+            document,
+            buffers,
+            images,
+            &pace,
+        ))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn load_gltf_from_import_paced(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        texture_bind_group_layout: &wgpu::BindGroupLayout,
+        default_tbind: Arc<wgpu::BindGroup>,
+        file_path: &str,
+        document: gltf::Document,
+        buffers: Vec<gltf::buffer::Data>,
+        images: Vec<gltf::image::Data>,
+        pace: &Pace,
+    ) -> Result<GltfSceneAsset, AssetError> {
         // ── 1. Textures ───────────────────────────────────────────────────
         // Classify each image by usage so colour maps (base/emissive) are uploaded
         // as sRGB while data maps (normal/MR/AO) stay linear, then upload.
@@ -205,7 +279,9 @@ impl super::AssetManager {
             &images,
             &srgb_flags,
             &mut self.gltf_images,
-        );
+            pace,
+        )
+        .await;
         // Each image by its name (`gltf_image_key`), in the colour space it was uploaded in: what a
         // glTF material's description names, so it resolves to these same textures.
         for (index, (image, srgb)) in gpu_images.iter().zip(&srgb_flags).enumerate() {
@@ -232,7 +308,9 @@ impl super::AssetManager {
 
         // ── 3. Node tree ──────────────────────────────────────────────────
         let mut roots = Vec::new();
-        let mut meshes = mesh::upload_gltf_meshes(device, &document, &buffers, file_path);
+        let mut meshes =
+            mesh::upload_gltf_meshes(device, &document, &buffers, file_path, pace).await;
+        pace.rest().await;
         // One guard for the whole import, not one per root: a node named by two scenes — or
         // twice by one scene's root list — is the same duplicate as a node named by two
         // parents, and it materialises the same subtree twice. See `parse_gltf_node`.
@@ -252,8 +330,12 @@ impl super::AssetManager {
             }
         }
 
+        pace.rest().await;
+
         // ── 4. Animations ─────────────────────────────────────────────────
         let animations = parse_animations(&document, &buffers);
+
+        pace.rest().await;
 
         // ── 5. Skeletons ──────────────────────────────────────────────────
         // Build a node-index → parent-node-index lookup (used when resolving

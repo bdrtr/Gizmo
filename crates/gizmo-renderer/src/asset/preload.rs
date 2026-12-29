@@ -20,14 +20,21 @@
 //! ```
 //!
 //! The whole import is done on another thread, the upload with it. A `GltfModel` that names a file still
-//! on its way waits for it rather than importing it again. In a browser, which has no such thread, a
-//! requested model is imported in the next frame.
+//! on its way waits for it rather than importing it again.
+//!
+//! A browser has no such thread. There the import takes a little of every frame until it is through
+//! ([`ModelPreloads::over_frames`]): an image, a mesh, and back to the game. It takes that much longer, so
+//! ask that much sooner.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use gizmo_core::World;
 
+use super::pace::{at_once, slice, Pace};
 use super::AssetManager;
 
 /// Where a requested model is ([`ModelPreloads::state`]).
@@ -42,21 +49,58 @@ pub enum PreloadState {
     Failed,
 }
 
-/// What a worker hands back: an asset manager holding the one model, or `None` when it failed.
-type Finished = Arc<Mutex<Option<Option<Box<AssetManager>>>>>;
+/// What an import makes: an asset manager holding the one model, or `None` when it failed.
+type Made = Option<Box<AssetManager>>;
+
+/// Where a worker leaves it.
+type Finished = Arc<Mutex<Option<Made>>>;
+
+/// An import under way.
+enum Work {
+    /// On a thread of its own.
+    Aside(Finished),
+    /// A slice of each frame. (The lock is never contended: it makes a resource of the future.)
+    Sliced(Mutex<Pin<Box<dyn Future<Output = Made> + Send>>>, Pace),
+}
+
+/// What an import takes of a frame where there is no thread for it.
+const SLICE: Duration = Duration::from_millis(4);
 
 /// The models a game wants before it needs them, and those it no longer does — a resource. See the
 /// [module docs](self).
-#[derive(Default)]
 pub struct ModelPreloads {
     states: HashMap<String, PreloadState>,
     queue: VecDeque<String>,
     /// The one being imported: one at a time, so that a level's files share a core, not take them all.
-    working: Option<(String, Finished)>,
+    working: Option<(String, Work)>,
     releasing: HashSet<String>,
+    slice: Option<Duration>,
+}
+
+impl Default for ModelPreloads {
+    fn default() -> Self {
+        Self {
+            states: HashMap::new(),
+            queue: VecDeque::new(),
+            working: None,
+            releasing: HashSet::new(),
+            slice: cfg!(target_arch = "wasm32").then_some(SLICE),
+        }
+    }
 }
 
 impl ModelPreloads {
+    /// Imports in the frames themselves, `budget` of each, and not on a thread. In a browser it is always
+    /// so, 4 ms unless this says otherwise; elsewhere it is for seeing what a browser will do.
+    ///
+    /// The budget is looked at between parts, and an image is one part, so a frame can go over it by the
+    /// time the file's largest image takes to decode.
+    #[must_use]
+    pub fn over_frames(mut self, budget: Duration) -> Self {
+        self.slice = Some(budget);
+        self
+    }
+
     /// Asks for the model at `path`, as a `GltfModel` would name it. Asking again changes nothing; one
     /// that failed is tried again.
     pub fn request(&mut self, path: impl Into<String>) {
@@ -121,10 +165,18 @@ fn step(world: &mut World, renderer: &crate::Renderer) -> HashSet<String> {
         return HashSet::new();
     };
     let preloads = &mut *preloads;
-    let finished = preloads
-        .working
-        .as_ref()
-        .and_then(|(_, slot)| collect(slot));
+    let budget = preloads.slice.unwrap_or(SLICE);
+    let finished = match &mut preloads.working {
+        Some((_, Work::Aside(slot))) => collect(slot),
+        Some((path, Work::Sliced(..))) if preloads.releasing.contains(path) => Some(None),
+        Some((_, Work::Sliced(work, pace))) => {
+            let work = work
+                .get_mut()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            slice(work.as_mut(), pace, budget)
+        }
+        None => None,
+    };
     if let Some(made) = finished {
         let path = preloads.working.take().map(|(path, _)| path);
         // (Released while it was being read: what was made is dropped here.)
@@ -149,9 +201,8 @@ fn step(world: &mut World, renderer: &crate::Renderer) -> HashSet<String> {
     }
     if preloads.working.is_none() {
         if let Some(path) = preloads.queue.pop_front() {
-            let slot = Finished::default();
-            import(renderer, path.clone(), slot.clone());
-            preloads.working = Some((path, slot));
+            let work = import(renderer, path.clone(), preloads.slice.is_some());
+            preloads.working = Some((path, work));
         }
     }
     released
@@ -176,7 +227,7 @@ fn give_back() {
 
 /// What the worker left in `slot`, or `None` while it is still at it. A worker that panicked leaves
 /// nothing and holds the slot no longer: that is a failure, not a wait without end.
-fn collect(slot: &Finished) -> Option<Option<Box<AssetManager>>> {
+fn collect(slot: &Finished) -> Option<Made> {
     // (Asked before looking: a worker leaves its result, then lets go.)
     let alone = Arc::strong_count(slot) == 1;
     let left = slot
@@ -198,35 +249,54 @@ fn manager(renderer: &crate::Renderer) -> std::sync::RwLockWriteGuard<'_, AssetM
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// Imports `path` into a manager of its own, on a thread of its own, and leaves it in `slot`.
-fn import(renderer: &crate::Renderer, path: String, slot: Finished) {
-    let mut own = manager(renderer).apprentice(&path);
+/// Starts importing `path` into a manager of its own, `sliced` or on a thread of its own.
+fn import(renderer: &crate::Renderer, path: String, sliced: bool) -> Work {
+    let own = manager(renderer).apprentice(&path);
     let (device, queue) = (renderer.device.clone(), renderer.queue.clone());
     let layout = renderer.scene.texture_bind_group_layout.clone();
-    let work = move || {
-        let made = match own.gltf_scene(&device, &queue, &layout, &path) {
-            Ok(_) => {
-                // What was written waits in the queue for the next submission: this one, not a frame's.
-                queue.submit(std::iter::empty());
-                Some(Box::new(own))
-            }
-            Err(error) => {
-                tracing::warn!(path, %error, "[ModelPreloads] the model would not load");
-                None
-            }
-        };
-        *slot
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(made);
-        gizmo_core::heap::trim();
-    };
-    #[cfg(target_arch = "wasm32")]
-    work();
-    #[cfg(not(target_arch = "wasm32"))]
+    if sliced {
+        let pace = Pace::sliced();
+        let work = make(own, device, queue, layout, path, pace.clone());
+        return Work::Sliced(Mutex::new(Box::pin(work)), pace);
+    }
+    let slot = Finished::default();
+    let theirs = slot.clone();
     std::thread::Builder::new()
         .name("gizmo-model-preload".into())
-        .spawn(work)
+        .spawn(move || {
+            let made = at_once(make(own, device, queue, layout, path, Pace::default()));
+            *theirs
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(made);
+            gizmo_core::heap::trim();
+        })
         .expect("spawn the model preload thread");
+    Work::Aside(slot)
+}
+
+/// Imports `path` into `own`.
+async fn make(
+    mut own: AssetManager,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    layout: wgpu::BindGroupLayout,
+    path: String,
+    pace: Pace,
+) -> Made {
+    match own
+        .gltf_scene_paced(&device, &queue, &layout, &path, &pace)
+        .await
+    {
+        Ok(_) => {
+            // What was written waits in the queue for the next submission: this one, not a frame's.
+            queue.submit(std::iter::empty());
+            Some(Box::new(own))
+        }
+        Err(error) => {
+            tracing::warn!(path, %error, "[ModelPreloads] the model would not load");
+            None
+        }
+    }
 }
 
 impl AssetManager {

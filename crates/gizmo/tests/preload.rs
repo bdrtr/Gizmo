@@ -191,3 +191,62 @@ fn a_model_built_over_frames_is_the_same_model_and_hidden_until_whole() {
     assert!(run.world.get::<BuildOverFrames>(paced).is_none());
     assert!(run.world.get::<BuildOverFrames>(missing).is_none());
 }
+
+/// **Imported over frames, it is the same model, and no frame has it all to do.** With no time to spare a
+/// frame does one part: the file read, its document, each image, each mesh. The model placed on it waits as
+/// for a thread and comes out the same; one released half way is dropped, and the next in line is begun.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_model_imported_over_frames_is_the_same_model() {
+    let mut run = match GpuFrames::new(64, 64, |_, _| {}) {
+        Ok(run) => run,
+        Err(e) => {
+            eprintln!("skipping: no usable GPU adapter ({e})");
+            return;
+        }
+    };
+    let file = small_tree();
+    let path = file.to_str().expect("a temporary path is text");
+    let place = |world: &mut World| {
+        world.spawn_bundle((
+            Transform::new(Vec3::ZERO),
+            GlobalTransform::default(),
+            GltfModel::new(path),
+        ))
+    };
+    let at_once = place(&mut run.world);
+    run.frame(1.0 / 60.0, idle);
+    let expected = tree(&run.world, at_once);
+    assert_eq!(expected.len(), 1 + 7 + 5 * 2);
+
+    let mut preloads = ModelPreloads::default().over_frames(std::time::Duration::ZERO);
+    preloads.request(CUBE);
+    preloads.request(path);
+    run.world.insert_resource(preloads);
+    let state = |world: &World| {
+        world
+            .get_resource::<ModelPreloads>()
+            .and_then(|p| p.state(path))
+    };
+    run.frame(1.0 / 60.0, idle);
+    run.frame(1.0 / 60.0, idle);
+    run.world
+        .get_resource_mut::<ModelPreloads>()
+        .expect("inserted above")
+        .release(CUBE);
+    let waiting = place(&mut run.world);
+    let mut frames = 0;
+    while state(&run.world) == Some(PreloadState::Loading) {
+        run.frame(1.0 / 60.0, idle);
+        frames += 1;
+        if state(&run.world) == Some(PreloadState::Loading) {
+            assert_eq!(tree(&run.world, waiting).len(), 1, "built before it was in");
+        }
+        assert!(frames < 100, "never through");
+    }
+    let _ = std::fs::remove_file(&file);
+    assert_eq!(state(&run.world), Some(PreloadState::Ready));
+    assert!(frames > 5, "all of it in {frames} frames");
+    run.frame(1.0 / 60.0, idle);
+    assert_eq!(tree(&run.world, waiting), expected);
+}
