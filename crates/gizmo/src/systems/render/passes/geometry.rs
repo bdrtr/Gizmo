@@ -94,6 +94,13 @@ pub fn record_deferred_geometry(
 
     decal_pass(encoder, renderer, world, cam_pos);
 
+    // The ambient occlusion of what the G-buffer holds, which the lighting multiplies by.
+    if renderer.ssao.as_ref().is_some_and(|s| s.enabled) {
+        renderer.gpu_mark(encoder, "gpu.decals");
+        super::record_ssao(encoder, renderer);
+        renderer.gpu_mark(encoder, "gpu.ssao");
+    }
+
     // ── Deferred lighting pass (G-buffers → HDR) ──────────────────────────
     if let Some(ref def) = renderer.deferred {
         lighting_pass(encoder, renderer, def);
@@ -496,7 +503,9 @@ fn lighting_pass(
     light_pass.set_pipeline(&def.lighting_pipeline);
     light_pass.set_bind_group(0, renderer.scene.view_bind_group(), &[]);
     light_pass.set_bind_group(1, &renderer.scene.shadow_bind_group, &[]);
-    light_pass.set_bind_group(2, &def.gbuffer_bind_group, &[]);
+    let ssao = renderer.ssao.as_ref().filter(|s| s.enabled);
+    let gbuffer = ssao.map_or(&def.gbuffer_bind_group, |s| &s.lighting_bind_group);
+    light_pass.set_bind_group(2, gbuffer, &[]);
     // Group 3 is always bound because the pipeline layout always declares it; an empty grid
     // is a one-probe buffer of zeros and `gi_sample` returns black for it.
     light_pass.set_bind_group(3, &def.irradiance.bind_group, &[]);

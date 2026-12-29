@@ -2308,10 +2308,6 @@ mod tests {
                 ("post_process_wasm.wgsl", post_reduced.as_str()),
                 ("ssao.wgsl", include_str!("../shaders/ssao.wgsl")),
                 ("ssao_blur.wgsl", include_str!("../shaders/ssao_blur.wgsl")),
-                (
-                    "ssao_apply.wgsl",
-                    include_str!("../shaders/ssao_apply.wgsl"),
-                ),
                 ("ssr.wgsl", include_str!("../shaders/ssr.wgsl")),
                 ("ssr_apply.wgsl", include_str!("../shaders/ssr_apply.wgsl")),
                 ("ssr_blur.wgsl", include_str!("../shaders/ssr_blur.wgsl")),

@@ -34,7 +34,7 @@
 //! | 1,0 | 135,26 | 191,51 | **3,77** |
 //!
 //! İki şey birden doğru: karartma şiddette **doğrusal**, ve açık zemin **hiç** değişmiyor —
-//! 191,51, dört ölçümde de virgülden sonra iki hane aynı. Bu tam olarak `ssao_apply.wgsl`'in
+//! 191,51, dört ölçümde de virgülden sonra iki hane aynı. Bu tam olarak `deferred_lighting.wgsl`'in
 //! yaptığı şey: `mix(1.0, ao_raw, strength)`.
 //!
 //! ### Karartmanın haritası

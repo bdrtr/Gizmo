@@ -21,7 +21,7 @@ fn vs_main(@builtin(vertex_index) vi: u32) -> VertexOutput {
 
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
-    // Use the interpolated [0,1] UV (like ssr_apply / ssao_apply), NOT
+    // Use the interpolated [0,1] UV (like ssr_apply), NOT
     // frag_coord / textureDimensions(source): the apply pass renders at full HDR
     // resolution while t_ssgi_blurred is half-res, so dividing full-res frag_coord by
     // the half-res source size pushed UV up to ~2.0 and clamped everything outside the

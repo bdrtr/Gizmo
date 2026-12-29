@@ -349,9 +349,7 @@ fn draw_camera_view_with(
     // The decals and the lighting pass; the depth prepass and the G-buffer are marked inside
     // (`gpu.prepass`, `gpu.gbuffer`).
     renderer.gpu_mark(encoder, "gpu.lighting");
-    passes::record_ssao(encoder, renderer);
     laps.draw_lap(renderer, "view.geometry");
-    renderer.gpu_mark(encoder, "gpu.ssao");
     parts.cut(encoder, &renderer.device);
     // CPU-computed inverse of the (unjittered) view-projection for the volumetric smoke raymarch
     // (the WGSL inverse_mat4 returns a wrong inverse for the perspective matrix).

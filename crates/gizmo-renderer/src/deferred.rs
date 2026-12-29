@@ -165,8 +165,10 @@ pub struct DeferredState {
     /// The layout of the four-target bind group, kept so other passes (SSAO, SSR, decals) can
     /// declare a matching one.
     pub gbuffer_bind_group_layout: wgpu::BindGroupLayout,
-    /// The four G-buffer views as the lighting pass reads them. Rebuilt on resize.
+    /// The G-buffer's views as the lighting pass reads them, with no ambient occlusion
+    /// (`SsaoState::lighting_bind_group` has it). Rebuilt on resize.
     pub gbuffer_bind_group: wgpu::BindGroup,
+    unoccluded: wgpu::Buffer,
     /// The sampler used for all four — nearest, since a G-buffer must never be interpolated
     /// between two surfaces.
     pub gbuf_sampler: wgpu::Sampler,
@@ -240,6 +242,7 @@ impl DeferredState {
         let (emissive_tex, emissive_view) = Self::create_emissive_texture(device, width, height);
         let (velocity_tex, velocity_view) = Self::create_velocity_texture(device, width, height);
 
+        let unoccluded = Self::create_unoccluded(device);
         let gbuffer_bind_group = Self::create_gbuffer_bind_group(
             device,
             &gbuffer_bind_group_layout,
@@ -251,6 +254,9 @@ impl DeferredState {
             &emissive_view,
             &velocity_view,
             depth_view,
+            // (Never read, at the strength beside it.)
+            &normal_roughness_view,
+            &unoccluded,
         );
 
         let seen_bgl = Self::create_seen_layout(device);
@@ -310,6 +316,7 @@ impl DeferredState {
             irradiance,
             gbuffer_bind_group_layout,
             gbuffer_bind_group,
+            unoccluded,
             gbuf_sampler,
             depth_view: depth_view.clone(),
             seen_texture,
@@ -559,6 +566,8 @@ impl DeferredState {
             &emissive_view,
             &velocity_view,
             depth_view,
+            &normal_roughness_view,
+            &self.unoccluded,
         );
         self.emissive_tex = emissive_tex;
         self.emissive_view = emissive_view;
@@ -880,10 +889,71 @@ impl DeferredState {
                     },
                     count: None,
                 },
+                // The ambient occlusion (`ssao_blur.wgsl`'s target) the lit colour is multiplied by.
+                wgpu::BindGroupLayoutEntry {
+                    binding: 8,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        multisampled: false,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    },
+                    count: None,
+                },
+                // Its strength (`SsaoParams`); 0 where there is none, and nothing is read then.
+                wgpu::BindGroupLayoutEntry {
+                    binding: 9,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: wgpu::BufferSize::new(std::mem::size_of::<
+                            crate::ssao::SsaoParams,
+                        >() as u64),
+                    },
+                    count: None,
+                },
             ],
         })
     }
 
+    /// The buffer that says there is no ambient occlusion: [`SsaoParams`](crate::ssao::SsaoParams) of
+    /// strength 0.
+    fn create_unoccluded(device: &wgpu::Device) -> wgpu::Buffer {
+        // Zeros, as every buffer starts.
+        device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("no ambient occlusion"),
+            size: std::mem::size_of::<crate::ssao::SsaoParams>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM,
+            mapped_at_creation: false,
+        })
+    }
+
+    /// [`gbuffer_bind_group`](Self::gbuffer_bind_group) with an ambient occlusion in it, `ao` at the strength
+    /// in `params`: what the lighting pass reads while SSAO is on.
+    pub(crate) fn occluded_bind_group(
+        &self,
+        device: &wgpu::Device,
+        ao: &wgpu::TextureView,
+        params: &wgpu::Buffer,
+    ) -> wgpu::BindGroup {
+        Self::create_gbuffer_bind_group(
+            device,
+            &self.gbuffer_bind_group_layout,
+            &self.albedo_metallic_view,
+            &self.normal_roughness_view,
+            &self.world_position_view,
+            &self.world_tangent_view,
+            &self.gbuf_sampler,
+            &self.emissive_view,
+            &self.velocity_view,
+            &self.depth_view,
+            ao,
+            params,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn create_gbuffer_bind_group(
         device: &wgpu::Device,
         layout: &wgpu::BindGroupLayout,
@@ -895,6 +965,8 @@ impl DeferredState {
         emissive_v: &wgpu::TextureView,
         velocity_v: &wgpu::TextureView,
         depth_v: &wgpu::TextureView,
+        ao_v: &wgpu::TextureView,
+        ao_params: &wgpu::Buffer,
     ) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("gbuffer_bind_group"),
@@ -931,6 +1003,14 @@ impl DeferredState {
                 wgpu::BindGroupEntry {
                     binding: 7,
                     resource: wgpu::BindingResource::TextureView(depth_v),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 8,
+                    resource: wgpu::BindingResource::TextureView(ao_v),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 9,
+                    resource: ao_params.as_entire_binding(),
                 },
             ],
         })

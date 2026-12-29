@@ -77,10 +77,11 @@ impl Default for SsaoParams {
 
 // ── SsaoState ────────────────────────────────────────────────────────────────
 
-/// Screen-space ambient occlusion: three passes, and everything they need.
+/// Screen-space ambient occlusion: two passes, and everything they need.
 ///
-/// Compute the AO term from the G-buffer's depth and normals, blur it (the sample kernel is noisy
-/// by construction — that is what trades banding for grain), then multiply it into the HDR target.
+/// Compute the AO term from the G-buffer's depth and normals and blur it (the sample kernel is noisy
+/// by construction — that is what trades banding for grain); the lighting pass after them multiplies what
+/// it lights by it. (A pass of its own did until 2026-12-29, reading again what the lighting had read.)
 /// The blur is a separate texture rather than in-place because a blur that reads what it is writing
 /// smears in one direction.
 pub struct SsaoState {
@@ -117,12 +118,9 @@ pub struct SsaoState {
     /// Its input. Rebuilt on resize.
     pub blur_bind_group: wgpu::BindGroup,
 
-    // Apply pass: blurred AO × HDR (multiply blend)
-    /// The apply pass: multiplies the blurred AO into the HDR target.
-    pub apply_pipeline: wgpu::RenderPipeline,
-    apply_bgl: wgpu::BindGroupLayout,
-    /// Its input. Rebuilt on resize.
-    pub apply_bind_group: wgpu::BindGroup,
+    /// The lighting pass's G-buffer inputs with the blurred AO among them
+    /// (`DeferredState::gbuffer_bind_group` has none), which multiplies what it lights. Rebuilt on resize.
+    pub lighting_bind_group: wgpu::BindGroup,
 
     /// The AO targets' width, in pixels.
     pub width: u32,
@@ -136,10 +134,9 @@ pub struct SsaoState {
     /// could not be turned back on.
     ///
     /// Off, the pass is skipped entirely rather than drawing a neutral result. That is safe here
-    /// because every texture this state owns is read only by this state's own apply pass, which is
-    /// skipped with it, and the apply pass composites into the HDR target with `LoadOp::Load` —
-    /// so a skipped effect leaves the frame exactly as it found it. Resizing still happens while
-    /// off, so switching back on costs no rebuild.
+    /// because every texture this state owns is read only through
+    /// [`lighting_bind_group`](Self::lighting_bind_group), which the lighting pass takes only while this is
+    /// on. Resizing still happens while off, so switching back on costs no rebuild.
     pub enabled: bool,
 }
 
@@ -191,7 +188,6 @@ impl SsaoState {
         // ── Bind group layouts ──────────────────────────────────────────────
         let ssao_gbuf_bgl = mk_ssao_gbuf_bgl(device);
         let blur_bgl = mk_blur_bgl(device);
-        let apply_bgl = mk_apply_bgl(device);
 
         // ── Bind groups ─────────────────────────────────────────────────────
         let ssao_gbuf_bind_group = mk_ssao_gbuf_bg(
@@ -211,20 +207,12 @@ impl SsaoState {
             &gbuf_sampler,
             &deferred.normal_roughness_view,
         );
-        let apply_bind_group = mk_apply_bg(
-            device,
-            &apply_bgl,
-            &ao_blurred_view,
-            &gbuf_sampler,
-            &params_buffer,
-            &deferred.world_position_view,
-            &deferred.normal_roughness_view,
-        );
+        let lighting_bind_group =
+            deferred.occluded_bind_group(device, &ao_blurred_view, &params_buffer);
 
         // ── Pipelines ───────────────────────────────────────────────────────
         let ssao_pipeline = mk_ssao_pipeline(device, scene, &ssao_gbuf_bgl);
         let blur_pipeline = mk_blur_pipeline(device, &blur_bgl);
-        let apply_pipeline = mk_apply_pipeline(device, &apply_bgl);
 
         Self {
             enabled: true,
@@ -244,9 +232,7 @@ impl SsaoState {
             blur_pipeline,
             blur_bgl,
             blur_bind_group,
-            apply_pipeline,
-            apply_bgl,
-            apply_bind_group,
+            lighting_bind_group,
             width,
             height,
         }
@@ -282,15 +268,8 @@ impl SsaoState {
             &self.gbuf_sampler,
             &deferred.normal_roughness_view,
         );
-        self.apply_bind_group = mk_apply_bg(
-            device,
-            &self.apply_bgl,
-            &ao_blurred_view,
-            &self.gbuf_sampler,
-            &self.params_buffer,
-            &deferred.world_position_view,
-            &deferred.normal_roughness_view,
-        );
+        self.lighting_bind_group =
+            deferred.occluded_bind_group(device, &ao_blurred_view, &self.params_buffer);
 
         self.ao_texture = ao_texture;
         self.ao_view = ao_view;
@@ -554,64 +533,6 @@ fn mk_blur_bgl(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     })
 }
 
-fn mk_apply_bgl(device: &wgpu::Device) -> wgpu::BindGroupLayout {
-    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("ssao_apply_bgl"),
-        entries: &[
-            wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    multisampled: false,
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 1,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 2,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: wgpu::BufferSize::new(
-                        std::mem::size_of::<SsaoParams>() as u64
-                    ),
-                },
-                count: None,
-            },
-            // The G-buffer's position: this pixel's, to tell which of the AO's points are on its surface.
-            wgpu::BindGroupLayoutEntry {
-                binding: 3,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    multisampled: false,
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                },
-                count: None,
-            },
-            // The G-buffer's normal: the plane a neighbour has to lie on.
-            wgpu::BindGroupLayoutEntry {
-                binding: 4,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    multisampled: false,
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                },
-                count: None,
-            },
-        ],
-    })
-}
-
 // ── Bind group constructors ───────────────────────────────────────────────────
 
 #[allow(clippy::too_many_arguments)]
@@ -678,43 +599,6 @@ fn mk_blur_bg(
             },
             wgpu::BindGroupEntry {
                 binding: 2,
-                resource: wgpu::BindingResource::TextureView(normal_view),
-            },
-        ],
-    })
-}
-
-fn mk_apply_bg(
-    device: &wgpu::Device,
-    layout: &wgpu::BindGroupLayout,
-    ao_view: &wgpu::TextureView,
-    sampler: &wgpu::Sampler,
-    params_buf: &wgpu::Buffer,
-    position_view: &wgpu::TextureView,
-    normal_view: &wgpu::TextureView,
-) -> wgpu::BindGroup {
-    device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("ssao_apply_bg"),
-        layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(ao_view),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: wgpu::BindingResource::Sampler(sampler),
-            },
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: params_buf.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 3,
-                resource: wgpu::BindingResource::TextureView(position_view),
-            },
-            wgpu::BindGroupEntry {
-                binding: 4,
                 resource: wgpu::BindingResource::TextureView(normal_view),
             },
         ],
@@ -813,58 +697,6 @@ fn mk_blur_pipeline(device: &wgpu::Device, bgl: &wgpu::BindGroupLayout) -> wgpu:
     })
 }
 
-fn mk_apply_pipeline(device: &wgpu::Device, bgl: &wgpu::BindGroupLayout) -> wgpu::RenderPipeline {
-    let shader = load_shader(
-        device,
-        "demo/assets/shaders/ssao_apply.wgsl",
-        include_str!("shaders/ssao_apply.wgsl"),
-        "SSAO Apply Shader",
-    );
-    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("ssao_apply_layout"),
-        bind_group_layouts: &[Some(bgl)],
-        immediate_size: 0,
-    });
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("ssao_apply_pipeline"),
-        layout: Some(&layout),
-        vertex: wgpu::VertexState {
-            module: &shader,
-            entry_point: Some("vs_main"),
-            compilation_options: Default::default(),
-            buffers: &[],
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: &shader,
-            entry_point: Some("fs_main"),
-            compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: wgpu::TextureFormat::Rgba16Float,
-                // Multiply blend: hdr_final = hdr_existing * ao
-                blend: Some(wgpu::BlendState {
-                    color: wgpu::BlendComponent {
-                        src_factor: wgpu::BlendFactor::Dst,
-                        dst_factor: wgpu::BlendFactor::Zero,
-                        operation: wgpu::BlendOperation::Add,
-                    },
-                    alpha: wgpu::BlendComponent::REPLACE,
-                }),
-                // Colour only: the HDR target's alpha is the fog of war's weight (`fog_of_war`), which this keeps.
-                write_mask: wgpu::ColorWrites::COLOR,
-            })],
-        }),
-        primitive: wgpu::PrimitiveState {
-            topology: wgpu::PrimitiveTopology::TriangleList,
-            cull_mode: None,
-            ..Default::default()
-        },
-        depth_stencil: None,
-        multisample: wgpu::MultisampleState::default(),
-        multiview_mask: None,
-        cache: None,
-    })
-}
-
 crate::view_targets::screen_targets! {
     SsaoState => SsaoTargets {
         key blur_bgl: wgpu::BindGroupLayout;
@@ -872,7 +704,7 @@ crate::view_targets::screen_targets! {
         ao_view: wgpu::TextureView,
         ao_blurred_texture: wgpu::Texture,
         ao_blurred_view: wgpu::TextureView,
-        apply_bind_group: wgpu::BindGroup,
+        lighting_bind_group: wgpu::BindGroup,
         blur_bind_group: wgpu::BindGroup,
         ssao_gbuf_bind_group: wgpu::BindGroup,
         width: u32,

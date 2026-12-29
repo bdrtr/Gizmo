@@ -427,7 +427,7 @@ const BAKED_SUN_SHARE: f32 = 0.45;
 // and above anything a lit surface packs there (`0.5 + 0.49·anisotropy + floor(100·subsurface)`, at
 // most 100.99), so every reader of RT2 can tell it apart — the lighting pass finishes it as baked-lit
 // does, SSAO and SSGI leave it alone (its baked light has its occlusion and its bounce in it). Read
-// as "above 150"; `ssao_apply.wgsl`, which is not composed, writes the number out.
+// as "above 150".
 const BAKED_SURFACE: f32 = 200.5;
 
 // Whether RT2's `.w` says a baked-lit surface (`BAKED_SURFACE`).
