@@ -8,7 +8,10 @@
 /// let go, and the next chapter's are cut out of heaps, one per loading thread, that never shrink again
 /// for what small block is left at their end. A game that kept nothing grew by 130 % over eight chapters
 /// (Dipkent, 306 to 702 MB, 2026-12-29); with the bar held where it starts, by 29 %, and with [`trim`]
-/// by 14 %.
+/// by 14 %, and it went on: 240 to 301 MB over sixteen. Those were the heaps themselves, up to eight for
+/// each core, every one keeping its own small blocks and the holes between them; so there are two. With
+/// that, and a trim when a model is released, it settles 9 to 14 % up at the sixth and stays there for the
+/// next eighteen.
 pub fn return_large_blocks() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     {
@@ -17,10 +20,13 @@ pub fn return_large_blocks() {
         }
         /// `malloc.h`: the size from which a block has a mapping of its own.
         const M_MMAP_THRESHOLD: core::ffi::c_int = -3;
+        /// `malloc.h`: how many heaps the threads share.
+        const M_ARENA_MAX: core::ffi::c_int = -8;
         // SAFETY: glibc's own function, declared as `malloc.h` has it; it takes two numbers, may be called
         // at any time from any thread, and on a number it does not take returns 0 and changes nothing.
         unsafe {
             mallopt(M_MMAP_THRESHOLD, 128 * 1024);
+            mallopt(M_ARENA_MAX, 2);
         }
     }
 }
