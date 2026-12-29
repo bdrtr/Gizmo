@@ -65,7 +65,7 @@ pub use placement::{
 };
 pub use rail::{Going, RailNetwork, RailTraffic};
 pub use selection::{Candidate, SelectMode, Selectable, Selection};
-pub use sight::{SightGrid, SightSource, SightState};
+pub use sight::{SightGrid, SightRelief, SightSource, SightState};
 pub use spatial::PointGrid;
 pub use touch::{Finger, TouchFrame, TouchGesture, TouchGestures, Trace};
 

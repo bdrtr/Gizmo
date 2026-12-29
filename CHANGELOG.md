@@ -50,6 +50,9 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Hills and walls hide what is behind them** (`gizmo_rts`): `SightGrid::update_over` takes a `SightRelief`, how high
+  each cell stands, and leaves dark what a source has no line of sight to. `SightSource::eye` is how high it looks
+  from. `SightGrid::update` sees by the radius alone, as before.
 - **A smooth edge for the fog of war** (`FogOfWar::smooth`, off by default): a slanting edge of sight is a soft line
   where it showed the steps of the grid's cells. Four texture reads a pixel in place of one.
 - **In a browser a model's large images are decoded by the browser**, on its own threads (WebCodecs'
