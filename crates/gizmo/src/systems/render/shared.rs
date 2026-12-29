@@ -575,6 +575,8 @@ pub struct SceneSetup {
     /// The cascade matrices the frame carries, kept as `Mat4` because the shadow pass writes them
     /// to its own per-cascade uniform buffers.
     pub cascade_view_projs: [gizmo_math::Mat4; 4],
+    /// The part of each cascade's map this view can read, which is what its pass draws.
+    pub cascade_footprints: [crate::renderer::csm::CascadeFootprint; 4],
     /// The collected lights.
     pub lights: SceneLights,
     /// The local lights' shadow layers, as the frame carries them: the caller draws each layer
@@ -638,6 +640,9 @@ pub struct SceneSetupInputs {
     /// forward-only one (the browser's and a phone's) took the sun's shadow; off, nothing is fitted
     /// or culled for them.
     pub sun_shadow_maps: bool,
+    /// Whether the eye is in the water (`Renderer::eye_in_water`), whose light is looked up outside the
+    /// view: the cascades' maps are then drawn whole.
+    pub eye_in_water: bool,
     /// Whether this path draws the local lights' layers. The forward-only path does not, and must leave
     /// it off: nothing is planned or culled for maps it never draws, and the lookups would otherwise read
     /// whatever the local layers held when last drawn.
@@ -708,6 +713,19 @@ pub fn collect_scene_setup(world: &World, inputs: &SceneSetupInputs) -> SceneSet
         seen,
     );
     let cascade_view_projs = cascades.view_projs;
+    let resolution = inputs.shadow_settings.resolution.max(1);
+    let cascade_footprints = if inputs.eye_in_water {
+        [crate::renderer::csm::CascadeFootprint::whole(resolution); 4]
+    } else {
+        crate::renderer::csm::cascade_footprints(
+            inputs.camera.view_proj,
+            inputs.camera.position,
+            inputs.camera.forward,
+            &cascades,
+            resolution,
+            lights.sun_angular_radius > 0.0,
+        )
+    };
 
     let local_shadows = if inputs.local_shadow_maps {
         LocalShadows::plan(lights.shadow_casters.iter().copied())
@@ -803,6 +821,7 @@ pub fn collect_scene_setup(world: &World, inputs: &SceneSetupInputs) -> SceneSet
             elapsed_time: inputs.elapsed_time,
         },
         cascade_view_projs,
+        cascade_footprints,
         lights,
         local_shadows,
         sun_shadow_maps: inputs.sun_shadow_maps,
@@ -1044,6 +1063,7 @@ mod tests {
             environment: Default::default(),
             sun_shadow_maps: true,
             local_shadow_maps: false,
+            eye_in_water: false,
             elapsed_time: 0.0,
             light_cookies: Default::default(),
             shadow_settings: crate::renderer::ShadowSettings::default().with_fit_to_scene(fit),
@@ -1106,6 +1126,7 @@ mod tests {
             environment: Default::default(),
             sun_shadow_maps: true,
             local_shadow_maps: true,
+            eye_in_water: false,
             elapsed_time: 0.0,
             light_cookies: Default::default(),
             shadow_settings: Default::default(),
@@ -1150,6 +1171,23 @@ mod tests {
             [lit.local_shadows.layers()[0].view_proj],
             "then the spot's layer"
         );
+        // Each pass draws the part of its map the view can read; an eye in the water reads all of it.
+        let whole = |s: &SceneSetup| {
+            let part = s.cascade_footprints[0];
+            part.width == part.height && part.width == inputs.shadow_settings.resolution
+        };
+        assert!(!whole(&lit), "{:?}", lit.cascade_footprints[0]);
+        let below = collect_scene_setup(
+            &world,
+            &SceneSetupInputs {
+                eye_in_water: true,
+                environment: Default::default(),
+                light_cookies: Default::default(),
+                decals: Vec::new(),
+                ..inputs
+            },
+        );
+        assert!(whole(&below), "{:?}", below.cascade_footprints[0]);
 
         // The forward-only path — the browser's, a phone's — draws the sun's cascades and no local
         // light's layer: it plans none, and keeps no off-screen object for them.

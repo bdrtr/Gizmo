@@ -2,7 +2,7 @@
 //! several cascades, each rendered to a layer of a `depth2d_array` with its own light
 //! orthographic projection (tighter texel density near the camera).
 
-use gizmo_math::{Aabb, Frustum, Mat4, Vec3, Vec3A};
+use gizmo_math::{Aabb, Frustum, Mat4, Vec2, Vec3, Vec3A};
 
 /// Must match `texture_depth_2d_array` layer count and `SceneUniforms.light_view_proj` length.
 pub const CASCADE_COUNT: usize = 4;
@@ -623,9 +623,246 @@ pub fn directional_cascade_view_projs(
     mats
 }
 
+/// How far from a point's own place the sun's lookup reads its cascade, in texels: the 3×3 filter, the push
+/// along the normal and the linear tap round each, or a wide sun's widest penumbra
+/// (`MAX_SUN_PENUMBRA_TEXELS` in `common.wgsl`) at the corner of its grid.
+fn lookup_reach(sun_has_size: bool) -> f32 {
+    if sun_has_size {
+        64.0 * std::f32::consts::SQRT_2 + 8.0
+    } else {
+        8.0
+    }
+}
+
+/// The part of a cascade's map that can be read: texels `x..x + width`, `y..y + height`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CascadeFootprint {
+    /// The left column.
+    pub x: u32,
+    /// The top row.
+    pub y: u32,
+    /// Columns; 0 where nothing the camera sees is in the cascade's map.
+    pub width: u32,
+    /// Rows, as `width`.
+    pub height: u32,
+}
+
+impl CascadeFootprint {
+    /// All of a map `resolution` texels a side.
+    #[must_use]
+    pub fn whole(resolution: u32) -> Self {
+        Self {
+            x: 0,
+            y: 0,
+            width: resolution,
+            height: resolution,
+        }
+    }
+
+    /// `view_proj`, the cascade's, narrowed to this part of its map: whose frustum holds the casters that
+    /// can be seen in it.
+    #[must_use]
+    pub fn narrowed(&self, view_proj: Mat4, resolution: u32) -> Mat4 {
+        let res = resolution.max(1) as f32;
+        let (w, h) = (self.width.max(1) as f32, self.height.max(1) as f32);
+        let middle = Vec3::new(
+            (2.0 * self.x as f32 + w) / res - 1.0,
+            1.0 - (2.0 * self.y as f32 + h) / res,
+            0.0,
+        );
+        let scale = Vec3::new(res / w, res / h, 1.0);
+        Mat4::from_scale(scale) * Mat4::from_translation(-middle) * view_proj
+    }
+}
+
+/// The part of each cascade's map a view can read: where the slice of its frustum the cascade is for falls,
+/// and as far round it as a lookup reaches (`sun_has_size`: `DirectionalLight::angular_radius` above 0).
+///
+/// A cascade's box is round its slice's bounding sphere, so that its texels hold still as the camera turns,
+/// and the slice fills about half of it. Every lookup chooses its cascade by the depth of a point the camera
+/// sees, and the light is parallel: what falls outside the slice's own place in the map shadows nothing the
+/// view shows. The passes draw into this part alone.
+///
+/// The slice is read out of `view_proj`, not the field of view, so a rolled, an off-centre or an orthographic
+/// camera's is its own; a matrix it cannot be read from leaves every map whole.
+///
+/// **Not for an eye in the water** (`Renderer::eye_in_water`): the light in it is looked up where the bent
+/// sun comes in, which is outside the view, in the first map that holds the place (`sun_over` in
+/// `water.wgsl`).
+#[must_use]
+pub fn cascade_footprints(
+    view_proj: Mat4,
+    cam_pos: Vec3,
+    forward: Vec3,
+    cascades: &ShadowCascades,
+    resolution: u32,
+    sun_has_size: bool,
+) -> [CascadeFootprint; CASCADE_COUNT] {
+    let mut out = [CascadeFootprint::whole(resolution); CASCADE_COUNT];
+    let back = view_proj.inverse();
+    let mut rays = [(Vec3::ZERO, Vec3::ZERO); 4];
+    for (ray, (x, y)) in rays
+        .iter_mut()
+        .zip([(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)])
+    {
+        let a = back.project_point3(Vec3::new(x, y, 0.25)) - cam_pos;
+        let along = back.project_point3(Vec3::new(x, y, 0.75)) - cam_pos - a;
+        let deeper = along.dot(forward);
+        if !a.is_finite() || !along.is_finite() || deeper.abs() < 1e-6 {
+            return out;
+        }
+        // Per metre of depth, from the camera's own plane.
+        let along = along / deeper;
+        *ray = (a - along * a.dot(forward), along);
+    }
+    let res = resolution as f32;
+    let reach = lookup_reach(sun_has_size);
+    let mut near = 0.0;
+    for (i, slot) in out.iter_mut().enumerate() {
+        let far = cascades.splits[i];
+        let (mut lo, mut hi) = (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN));
+        for (from, along) in rays {
+            for depth in [near, far] {
+                let p = cascades.view_projs[i].project_point3(cam_pos + from + along * depth);
+                let texel = Vec2::new(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5) * res;
+                (lo, hi) = (lo.min(texel), hi.max(texel));
+            }
+        }
+        if CASCADES_DRAWN > 1 {
+            near = far;
+        }
+        if !lo.is_finite() || !hi.is_finite() {
+            continue;
+        }
+        let lo = (lo - reach).floor().clamp(Vec2::ZERO, Vec2::splat(res));
+        let hi = (hi + reach).ceil().clamp(Vec2::ZERO, Vec2::splat(res));
+        *slot = CascadeFootprint {
+            x: lo.x as u32,
+            y: lo.y as u32,
+            width: (hi.x - lo.x) as u32,
+            height: (hi.y - lo.y) as u32,
+        };
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What a cascade's pass draws is all a view can read of it: every point the camera sees, in the
+    /// cascade its depth chooses, with the widest lookup round it. And it is much less than the map.
+    #[test]
+    fn a_cascade_s_footprint_holds_every_point_the_camera_sees() {
+        let res = 2048;
+        let turned = |yaw: f32, pitch: f32, roll: f32| {
+            gizmo_math::Quat::from_rotation_y(yaw)
+                * gizmo_math::Quat::from_rotation_x(pitch)
+                * gizmo_math::Quat::from_rotation_z(roll)
+        };
+        let lens = [
+            Mat4::perspective_rh(1.0, 1.78, 0.1, 500.0),
+            Mat4::perspective_rh(1.2, 0.5, 0.1, 500.0),
+            Mat4::orthographic_rh(-12.0, 12.0, -5.0, 5.0, 0.1, 500.0),
+        ];
+        let (mut seen, mut drawn) = (0, 0.0);
+        let mut views = 0;
+        for (n, (yaw, pitch, roll)) in [
+            (0.0, 0.0, 0.0),
+            (0.7, -0.4, 0.0),
+            (2.5, -1.3, 0.0),
+            (4.0, 0.5, 1.4),
+            (5.5, -0.2, 0.6),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            for (l, proj) in lens.into_iter().enumerate() {
+                for size in [false, true] {
+                    let eye = Vec3::new(130.0 * n as f32, 7.0, -40.0);
+                    let turn = turned(yaw, pitch, roll);
+                    let forward = turn * Vec3::NEG_Z;
+                    let view_proj = proj * Mat4::from_rotation_translation(turn, eye).inverse();
+                    let (aspect, fov) = [(1.78, 1.0), (0.5, 1.2), (1.78, 1.0)][l];
+                    let cascades = compute_directional_cascades_with(
+                        eye,
+                        forward,
+                        aspect,
+                        fov,
+                        0.1,
+                        500.0,
+                        Vec3::new(0.35, -0.86, 0.30),
+                        ShadowSettings {
+                            resolution: res,
+                            ..ShadowSettings::default()
+                        },
+                        None,
+                    );
+                    let parts = cascade_footprints(view_proj, eye, forward, &cascades, res, size);
+                    views += CASCADES_DRAWN;
+                    for part in &parts[..CASCADES_DRAWN] {
+                        assert!(part.x + part.width <= res && part.y + part.height <= res);
+                        drawn +=
+                            (part.width as f32 / res as f32) * (part.height as f32 / res as f32);
+                    }
+                    let back = view_proj.inverse();
+                    let far = cascades.splits[CASCADE_COUNT - 1];
+                    for k in 0..4000u32 {
+                        let of = |step: f32| (k as f32 * step).fract();
+                        let on =
+                            Vec3::new(of(0.618_034) * 2.0 - 1.0, of(0.754_878) * 2.0 - 1.0, 0.0);
+                        let near = back.project_point3(on);
+                        let along = back.project_point3(on + Vec3::Z * 0.9) - near;
+                        // Depths evenly in their logarithm, so every cascade has its share.
+                        let depth = 0.1 * (far / 0.1).powf(of(0.569_840));
+                        let start = (near - eye).dot(forward);
+                        let p = near + along * ((depth - start) / along.dot(forward));
+                        let c = if CASCADES_DRAWN == 1 {
+                            0
+                        } else {
+                            (0..3).find(|&c| depth < cascades.splits[c]).unwrap_or(3)
+                        };
+                        let ndc = cascades.view_projs[c].project_point3(p);
+                        let at = Vec2::new(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * res as f32;
+                        // An orthographic camera can see past its cascade's map, where nothing is read.
+                        if at.min_element() < 0.0 || at.max_element() >= res as f32 {
+                            continue;
+                        }
+                        seen += 1;
+                        let reach = if size { 64.0 * 1.415 + 2.0 } else { 4.0 };
+                        let whole = Vec2::splat(res as f32);
+                        let lo = (at - reach).max(Vec2::ZERO);
+                        let hi = (at + reach).min(whole);
+                        let part = parts[c];
+                        assert!(
+                            lo.x >= part.x as f32
+                                && lo.y >= part.y as f32
+                                && hi.x <= (part.x + part.width) as f32
+                                && hi.y <= (part.y + part.height) as f32,
+                            "view {n}, lens {l}, cascade {c}: {at} is read outside {part:?}"
+                        );
+                        // And the narrowed matrix holds it.
+                        let inside = part.narrowed(cascades.view_projs[c], res).project_point3(p);
+                        assert!(inside.x.abs() <= 1.0 && inside.y.abs() <= 1.0, "{inside}");
+                    }
+                }
+            }
+        }
+        assert!(seen > 60_000, "{seen}");
+        let share = drawn / views as f32;
+        assert!(share < 0.75, "{share} of the maps is still drawn");
+    }
+
+    /// A matrix the slice cannot be read out of leaves the maps whole.
+    #[test]
+    fn a_view_that_cannot_be_read_leaves_the_maps_whole() {
+        let cascades = ShadowCascades {
+            splits: [5.0, 10.0, 20.0, 40.0],
+            view_projs: [Mat4::IDENTITY; CASCADE_COUNT],
+        };
+        let parts = cascade_footprints(Mat4::ZERO, Vec3::ZERO, Vec3::Z, &cascades, 512, false);
+        assert_eq!(parts, [CascadeFootprint::whole(512); CASCADE_COUNT]);
+    }
 
     /// An integrated GPU starts with cascades it can afford; a discrete one with the full ones, and the
     /// rest of the settings are the defaults either way.
