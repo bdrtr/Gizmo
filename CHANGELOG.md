@@ -50,6 +50,11 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **An asset pack is no longer held in memory**: what it holds is listed when it is mounted, and a file's bytes are
+  read when they are asked for. `vfs::mount_pack_file` and `mount_pack_part` leave a pack on disk,
+  `vfs::mount_pack_source` anywhere a `PackSource` reads; `android::mount_pack` reads from the APK and
+  `web::mount_pack_from` from the browser's one copy. An 80 MB pack had added 154 MB to a game's memory in Chrome
+  and adds none. `vfs::mount_pack` still copies the bytes it is given.
 - **`ai`, `rts` and `terrain` are features of `gizmo-engine`**, on by default and in `headless`. **Breaking for
   `default-features = false`**: `gizmo::ai`, `gizmo::rts`, `gizmo::terrain` and `pointer::{cursor_on_heights,
   ray_on_heights}` were always there and now have to be asked for by name; `scene` and `scripting` bring `ai`,

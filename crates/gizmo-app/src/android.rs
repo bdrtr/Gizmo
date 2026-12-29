@@ -37,6 +37,12 @@ pub fn app() -> Option<AndroidApp> {
 /// fetches does. A game whose files are not compiled in mounts its packs here before `App::run`.
 /// Returns how many files it held.
 ///
+/// The pack is not held in memory: its files are read from the APK as they are asked for. That needs it stored
+/// in the APK as it is. `aapt` compresses what it does not know to be compressed already, and cargo-apk lets it
+/// in a release build; such a pack is unpacked at every start into a file of the app's own, which Android frees
+/// with the app, and only without room for that into memory. A pack whose name ends as a compressed format's
+/// does (`assets.ogg`) is stored as it is.
+///
 /// # Errors
 /// Before [`set_app`], when the APK has no such asset, or when it is not a pack.
 pub fn mount_pack(name: &str) -> Result<usize, String> {
@@ -46,9 +52,49 @@ pub fn mount_pack(name: &str) -> Result<usize, String> {
         .asset_manager()
         .open(&file)
         .ok_or_else(|| format!("{name}: not in the APK's assets"))?;
-    // (an asset stored uncompressed is mapped, not copied; a compressed one is inflated once)
-    let bytes = asset.buffer().map_err(|e| format!("{name}: {e}"))?;
-    gizmo_core::vfs::mount_pack(bytes).map_err(|e| format!("{name}: {e}"))
+    let mounted = if let Ok(part) = asset.open_file_descriptor() {
+        gizmo_core::vfs::mount_pack_part(part.fd.into(), part.offset as u64, part.size as u64)
+    } else {
+        match unpacked(&app, name, &mut asset) {
+            Ok((file, size)) => gizmo_core::vfs::mount_pack_part(file, 0, size),
+            Err(e) => {
+                tracing::warn!(error = %e, name, "[Android] the asset pack is held in memory");
+                let bytes = asset.buffer().map_err(|e| format!("{name}: {e}"))?;
+                gizmo_core::vfs::mount_pack(bytes)
+            }
+        }
+    };
+    mounted.map_err(|e| format!("{name}: {e}"))
+}
+
+/// A compressed asset's bytes in a file of the app's own, and how many they are. The file has no name by the
+/// time it is filled, so nothing is left of it when the app goes, however it goes.
+fn unpacked(
+    app: &AndroidApp,
+    name: &str,
+    asset: &mut impl std::io::Read,
+) -> std::io::Result<(std::fs::File, u64)> {
+    let dir = app
+        .internal_data_path()
+        .ok_or(std::io::ErrorKind::NotFound)?;
+    let path = dir.join(format!("{}.unpacked", name.replace('/', "_")));
+    let mut file = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(&path)?;
+    std::fs::remove_file(&path)?;
+    let mut part = vec![0; 1 << 20];
+    let mut size = 0;
+    loop {
+        let n = asset.read(&mut part)?;
+        if n == 0 {
+            return Ok((file, size));
+        }
+        std::io::Write::write_all(&mut file, &part[..n])?;
+        size += n as u64;
+    }
 }
 
 /// Shows or hides the status and navigation bars — a tablet's taskbar with them — over the
