@@ -105,6 +105,7 @@ fn draw_camera_view_with(
     simple: bool,
 ) {
     let mut laps = Laps::start();
+    let mut parts = Parts::new(capture.is_none());
     let of_a_camera = camera.is_some();
     // Without a G-buffer, nothing that reads one (`Renderer::keep_gbuffer_readers`).
     renderer.keep_gbuffer_readers();
@@ -335,6 +336,7 @@ fn draw_camera_view_with(
     );
     laps.draw_lap(renderer, "view.shadows");
     renderer.gpu_mark(encoder, "gpu.shadows");
+    parts.cut(encoder, &renderer.device);
     passes::record_deferred_geometry(
         encoder,
         renderer,
@@ -350,6 +352,7 @@ fn draw_camera_view_with(
     passes::record_ssao(encoder, renderer);
     laps.draw_lap(renderer, "view.geometry");
     renderer.gpu_mark(encoder, "gpu.ssao");
+    parts.cut(encoder, &renderer.device);
     // CPU-computed inverse of the (unjittered) view-projection for the volumetric smoke raymarch
     // (the WGSL inverse_mat4 returns a wrong inverse for the perspective matrix).
     let inv_view_proj = unjittered_view_proj.inverse().to_cols_array_2d();
@@ -439,6 +442,7 @@ fn draw_camera_view_with(
         renderer.gpu_mark(encoder, "gpu.taa");
     }
     passes::advance_taa(renderer);
+    parts.cut(encoder, &renderer.device);
 
     // A probe face stops at the HDR target: what it captures is radiance, not a graded picture.
     if capture.is_some() {
@@ -453,6 +457,8 @@ fn draw_camera_view_with(
     renderer.run_post_processing_in(encoder, view, region, overlay);
     laps.draw_lap(renderer, "view.post");
     renderer.gpu_mark(encoder, "gpu.post");
+    parts.submit(encoder, &renderer.device, &renderer.queue);
+    laps.draw_lap(renderer, "view.finish");
 }
 
 /// The ground the sun's shadows can reach in a view (`math::frustum::ShadowReach`): the view's frustum, cut

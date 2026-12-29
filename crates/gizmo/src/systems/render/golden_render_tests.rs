@@ -10592,6 +10592,19 @@ fn two_cameras_in_one_encoder_render_two_different_frames() {
         // other" — this test's original claim — does not imply it.
         let alone = render_first_camera_alone().await;
 
+        // Cut into parts, each pass is submitted before the next writes its camera, and the trap is
+        // not there (`systems::render::parts`; a machine of one thread cuts nothing, nor the forward-only path).
+        if !cfg!(gizmo_forward_only) && rayon::current_num_threads() > 1 {
+            let (a_cut, _) = render_two_cameras(false).await;
+            let (drift, total) = changed_pixels(&a_cut, &alone, 128);
+            assert_eq!(
+                drift, 0,
+                "submitted before the second, the first pass still differs on {drift}/{total} pixels",
+            );
+        }
+        // The rest is of passes that stay in the one encoder.
+        super::parts::WHOLE.set(true);
+
         // Without a view, the FIRST pass must not match the reference. The trap stated as an
         // observation rather than assumed: both passes read whichever camera was written last,
         // so it is the first that renders the wrong one.
@@ -10622,6 +10635,7 @@ fn two_cameras_in_one_encoder_render_two_different_frames() {
             "the two passes differ on only {changed}/{total} pixels — the second camera is \
                  not reaching its own pass",
         );
+        super::parts::WHOLE.set(false);
     });
 }
 
