@@ -144,6 +144,8 @@ fn step(world: &mut World, renderer: &crate::Renderer) -> HashSet<String> {
         for path in &released {
             assets.release_gltf(path);
         }
+        drop(assets);
+        give_back();
     }
     if preloads.working.is_none() {
         if let Some(path) = preloads.queue.pop_front() {
@@ -153,6 +155,23 @@ fn step(world: &mut World, renderer: &crate::Renderer) -> HashSet<String> {
         }
     }
     released
+}
+
+/// Returns what a released model leaves free to the system, off the frame's thread. A moment later: the
+/// entities that wore the model go in the same frames as it does.
+fn give_back() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        let spawned = std::thread::Builder::new()
+            .name("gizmo-heap-trim".into())
+            .spawn(|| {
+                std::thread::sleep(std::time::Duration::from_millis(500));
+                gizmo_core::heap::trim();
+            });
+        if let Err(error) = spawned {
+            tracing::debug!(%error, "[ModelPreloads] no thread to give memory back on");
+        }
+    }
 }
 
 /// What the worker left in `slot`, or `None` while it is still at it. A worker that panicked leaves
