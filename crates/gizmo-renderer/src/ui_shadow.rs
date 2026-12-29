@@ -23,7 +23,9 @@
 //! on**, in both directions at once, and has no pass at all: each pass of the separable blur cost a phone
 //! (Adreno 618) about a third of a millisecond however small its box, and Aevum's "+5" numbers, two shadows
 //! each, made four (2026-12-05: with the blur's passes left out the frame waited on the GPU 1.1 ms, not 4.5).
-//! A larger blur, whose taps squared would cost more than the passes, keeps them.
+//! A larger blur, whose taps squared would cost more than the passes, keeps them; and so does a small one over
+//! a large box ([`blurs_in_place`]): a hint across the screen's foot is a box of tens of thousands of pixels,
+//! and at 361 taps each it and a title took 0.3 ms of a 1920 × 1080 frame on a laptop's RTX 3050 (2026-12-29).
 //!
 //! A shadow of a text that is clipped (`ClipContent`, a scrolled list) is cut with its glyphs before the blur,
 //! so its blur can spill a few pixels past the clip where a page's would stop at it.
@@ -193,6 +195,19 @@ pub(crate) fn batches_of(boxes: &[[f32; 4]], blur: f32) -> Vec<usize> {
 /// × 25 taps a pixel of a box a few dozen pixels across, against two passes.
 pub(crate) const IN_PLACE_SIGMA: f32 = 4.0;
 
+/// The most taps a batch's blur may take in all to be made as the batch is laid on: about what the two passes
+/// of the separable blur cost of their own, on a phone and on a desktop alike.
+const IN_PLACE_TAPS: u64 = 2 << 20;
+
+/// Whether a blur of this deviation over a box of `size` pixels is made as the batch is laid on, rather than in
+/// passes of its own.
+fn blurs_in_place(sigma: f32, size: [u32; 2]) -> bool {
+    // (`blurred`'s taps: so many each way, squared)
+    let across = 2 * ((sigma * 3.0).ceil() as u64).min(12) + 1;
+    sigma <= IN_PLACE_SIGMA
+        && u64::from(size[0]) * u64::from(size[1]) * across * across <= IN_PLACE_TAPS
+}
+
 /// A batch made ready for the overlay: its layer, the box it is laid on in (output pixels) and its slot.
 struct Prepared {
     layer: i32,
@@ -332,6 +347,12 @@ impl Shadows {
             pad: u32,
             at: [u32; 2],
         }
+        impl Batch<'_> {
+            fn in_place(&self) -> bool {
+                let [x0, y0, x1, y1] = self.inner;
+                blurs_in_place(self.sigma, [x1 - x0, y1 - y0])
+            }
+        }
         let cut = |b: [f32; 4]| -> [u32; 4] {
             [
                 b[0].floor().clamp(0.0, w) as u32,
@@ -445,7 +466,7 @@ impl Shadows {
                 0.0,
             ];
             queue.write_buffer(&self.slots[i].canvas, 0, bytemuck::cast_slice(&canvas));
-            let here = if b.sigma > 0.25 && b.sigma <= IN_PLACE_SIGMA {
+            let here = if b.sigma > 0.25 && b.in_place() {
                 b.sigma
             } else {
                 0.0
@@ -487,12 +508,12 @@ impl Shadows {
             }
         }
         // A large blur in passes, each batch inside its box: across into the spare, then down back into the atlas
-        // (a small one is made as it is laid on, `IN_PLACE_SIGMA`).
+        // (a small one is made as it is laid on, `blurs_in_place`; one of no width is none).
         for b in &batches {
             let x0 = b.at[0] + (b.inner[0] - b.outer[0]);
             let y0 = b.at[1] + (b.inner[1] - b.outer[1]);
             let scissor = [x0, y0, b.inner[2] - b.inner[0], b.inner[3] - b.inner[1]];
-            if b.sigma > IN_PLACE_SIGMA {
+            if b.sigma > 0.25 && !b.in_place() {
                 // At most 48 taps a side: past a deviation of 16 pixels the taps spread out (the sampler's
                 // filter fills between them).
                 let stride = (b.sigma / 16.0).ceil().max(1.0);
@@ -603,7 +624,16 @@ impl Shadows {
 
 #[cfg(test)]
 mod tests {
-    use super::batches_of;
+    use super::{batches_of, blurs_in_place};
+
+    /// **A small blur is made in place only over a small box**: the numbers over a gatherer's head are, a hint
+    /// across the screen's foot with the same blur is not, and a large blur never is.
+    #[test]
+    fn a_small_blur_over_a_large_box_has_passes_of_its_own() {
+        assert!(blurs_in_place(3.0, [60, 44]));
+        assert!(!blurs_in_place(3.0, [600, 60]));
+        assert!(!blurs_in_place(6.0, [60, 44]));
+    }
 
     /// A line of `n` glyphs, 14 pixels apart, from `(x, y)`.
     fn line(x: f32, y: f32, n: usize) -> Vec<[f32; 4]> {
