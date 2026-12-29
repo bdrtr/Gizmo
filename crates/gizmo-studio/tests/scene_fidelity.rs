@@ -51,6 +51,8 @@ const NOT_SAVED: &[(&str, &str)] = &[
     ("Explosion", "a blast applied once and despawned with its entity in the same step"),
     ("Debris", "a piece a fracture makes during play; ⏹ removes what play made"),
     ("RenderStats", "the last frame's draw counts, written by the renderer"),
+    ("FallenModel", "the bodies a model that is down is drawn by, made by `fall` during play; ⏹ removes what play made"),
+    ("Held", "who holds a character for now, with what was taken off it meanwhile; put on by `hold` during play"),
     // ── Generic over a game's own type ──────────────────────────────────────────────────────────
     ("Handle", "`Handle<T>` is an id into a game's `Assets<T>` in memory; a game that saves one registers its own `T`'s"),
     ("DespawnOnEnter", "`DespawnOnEnter<S>` is over a game's state type; the game registers `DespawnOnEnter<ItsState>`"),
