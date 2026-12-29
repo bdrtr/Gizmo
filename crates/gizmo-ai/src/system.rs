@@ -16,7 +16,7 @@
 
 use crate::components::NavAgent;
 use crate::navmesh::NavMesh;
-use crate::pathfinding::NavGrid;
+use crate::pathfinding::{frame, NavGrid, NavPlane};
 use crate::steering;
 use gizmo_core::Entity;
 use gizmo_core::World;
@@ -233,20 +233,11 @@ pub fn ai_navigation_system(world: &World, dt: f32) {
     };
     let mesh = mesh_guard.as_deref();
     let grid = grid_guard.as_deref();
-    // The agents are still steered in XZ (see `NavPlane`): on another plane they would walk off
-    // their grid, so say so once rather than let them.
-    if let Some(grid) = grid.filter(|g| g.plane() != crate::pathfinding::NavPlane::Xz) {
-        static WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-        if !world.query::<&NavAgent>().is_empty()
-            && !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed)
-        {
-            tracing::warn!(
-                plane = ?grid.plane(),
-                "[AI] NavAgent steering is XZ-only; this NavGrid lies in another plane — ask it for routes (find_smooth_path) and move the agents yourself"
-            );
-        }
-        return;
-    }
+    // **The agents are steered on the grid's plane**, in its frame: X across, Z along, Y the layer.
+    // What comes in from the world is turned into it (`flat`), what goes out is turned back, and the
+    // same swap does both. On XZ, and on a mesh, it changes nothing.
+    let plane = grid.map_or(NavPlane::Xz, |g| g.plane());
+    let flat = |v: Vec3| frame(plane, v);
 
     // Buckets as wide as the widest separation, and no wider than the first avoidance search: a
     // bucket the size of a whole reach puts a crowd in nine of them.
@@ -281,14 +272,16 @@ pub fn ai_navigation_system(world: &World, dt: f32) {
     // own radius overlaps. Measured, 1000 / 2000 agents: 13.1 / 53.2 ms a frame with the scan.
     let positions: Vec<Option<Vec3>> = agent_entities
         .iter()
-        .map(|&id| transforms.get(id).map(|t| t.position))
+        .map(|&id| transforms.get(id).map(|t| flat(t.position)))
         .collect();
     // What avoidance reads of the others, as the frame began: how they move, how wide they are,
     // whether they will step aside (they avoid, and have somewhere to go).
     let others: Vec<(Vec3, f32, bool)> = agent_entities
         .iter()
         .map(|&id| {
-            let velocity = velocities.get_mut(id).map_or(Vec3::ZERO, |v| v.linear);
+            let velocity = velocities
+                .get_mut(id)
+                .map_or(Vec3::ZERO, |v| flat(v.linear));
             let agent = agents.get_mut(id);
             let (radius, steps_aside) = agent.map_or((0.0, false), |a| {
                 (a.radius, a.avoidance && a.target.is_some())
@@ -305,7 +298,9 @@ pub fn ai_navigation_system(world: &World, dt: f32) {
         .iter()
         .zip(agent_entities.iter())
         .map(|(p, &id)| {
-            let ground = p.zip(grid).map_or(1.0, |(p, grid)| grid.speed_at_world(p));
+            let ground = p
+                .zip(grid)
+                .map_or(1.0, |(p, grid)| grid.speed_at_world(flat(p)));
             let (affinity, bonus) = agents
                 .get_mut(id)
                 .map_or((1.0, 1.0), |a| (a.road_affinity, a.road_bonus));
@@ -368,7 +363,7 @@ pub fn ai_navigation_system(world: &World, dt: f32) {
             target_pos,
             dt,
             grid_changed,
-            mesh.is_some(),
+            grid,
             &mut tally,
         ) {
             requests.push(RouteRequest {
@@ -412,11 +407,14 @@ pub fn ai_navigation_system(world: &World, dt: f32) {
         };
         let mut agent = agents.get_mut(agent_id).unwrap();
         let (sent, fall) = (agent.target.is_some(), v.linear.y);
+        let at = flat(t.position);
+        v.linear = flat(v.linear);
         steer(
             &mut agent,
             &mut v,
             agent_id,
-            t,
+            at,
+            plane,
             planned[index].take(),
             &crowd,
             index,
@@ -425,12 +423,13 @@ pub fn ai_navigation_system(world: &World, dt: f32) {
             &mut tally,
         );
         if let Some(grid) = grid {
-            keep_to_its_ground(grid, agent.travel, &mut v, t.position, dt);
+            keep_to_its_ground(grid, agent.travel, &mut v, at, dt);
         }
+        let walk = flat(Vec3::new(v.linear.x, 0.0, v.linear.z));
+        v.linear = flat(v.linear);
         if let Some(mut character) = characters.get_mut(agent_id) {
             // The controller walks as it is asked and falls by itself.
             if sent {
-                let walk = Vec3::new(v.linear.x, 0.0, v.linear.z);
                 character.target_velocity = match agent.target {
                     Some(_) => walk,
                     None => Vec3::ZERO,
@@ -439,7 +438,7 @@ pub fn ai_navigation_system(world: &World, dt: f32) {
             }
         } else if let (Some(mesh), true) = (mesh, dt > 0.0) {
             let below = feet(agent_id, t);
-            let next = t.position + below + Vec3::new(v.linear.x, 0.0, v.linear.z) * dt;
+            let next = t.position + below + walk * dt;
             let step = mesh.settings().max_climb;
             if let Some(floor) = mesh.floor_under(next) {
                 // Onto the floor at a step's height a tenth of a second at most: up a stair, not
@@ -647,7 +646,7 @@ impl Crowd {
     fn neighbours(
         &self,
         index: usize,
-        t: &Transform,
+        at: Vec3,
         agent: &NavAgent,
         nearby: &mut Vec<usize>,
     ) -> (Vec<Vec3>, Vec<(f32, crate::avoidance::Neighbour)>) {
@@ -678,8 +677,8 @@ impl Crowd {
             neighbor_positions.clear();
             avoid_neighbours.clear();
             let (lo, hi) = (
-                self.key(t.position - Vec3::splat(within)),
-                self.key(t.position + Vec3::splat(within)),
+                self.key(at - Vec3::splat(within)),
+                self.key(at + Vec3::splat(within)),
             );
             nearby.clear();
             for x in lo.0..=hi.0 {
@@ -695,9 +694,9 @@ impl Crowd {
                 if k == index || self.afloat[k] != self.afloat[index] {
                     continue;
                 }
-                let level = |p: &Vec3| (p.y - t.position.y).abs() <= self.storey;
+                let level = |p: &Vec3| (p.y - at.y).abs() <= self.storey;
                 if let Some(p) = self.positions[k].filter(level) {
-                    let dist_sq = (p - t.position).length_squared();
+                    let dist_sq = (p - at).length_squared();
                     // Separated from everyone, or — with a group — from its own group alone.
                     let pushes = agent
                         .separation_group
@@ -726,7 +725,7 @@ impl Crowd {
 }
 
 /// Pass 1 for one agent with a target: stuck detection, and whether its route is planned again
-/// this frame — `Some(target)`, flattened onto the agent's height unless there are `floors`, when it is.
+/// this frame — `Some(target)`, flattened onto the agent's layer of the `grid` if there is one, when it is.
 #[allow(clippy::too_many_arguments)]
 fn decide_replan(
     agent: &mut NavAgent,
@@ -735,7 +734,7 @@ fn decide_replan(
     mut target_pos: Vec3,
     dt: f32,
     grid_changed: bool,
-    floors: bool,
+    grid: Option<&NavGrid>,
     tally: &mut NavTally,
 ) -> Option<Vec3> {
     // Stuck Algılama
@@ -764,10 +763,10 @@ fn decide_replan(
         agent.last_agent_pos = Some(t.position);
     }
 
-    // On a grid agents walk in XZ alone (pathfinding would fail otherwise); on a mesh the target's
+    // On a grid agents walk in its plane alone (pathfinding would fail otherwise); on a mesh the target's
     // height says which floor.
-    if !floors {
-        target_pos.y = t.position.y;
+    if let Some(grid) = grid {
+        target_pos = grid.on_layer_of(target_pos, t.position);
     }
 
     agent.recalc.timer -= dt;
@@ -826,10 +825,11 @@ fn route_end(grid: &NavGrid, from: Vec3, to: Vec3, who: crate::pathfinding::Move
                 a.distance(from)
                     .total_cmp(&b.distance(from))
                     .then(a.x.total_cmp(&b.x))
+                    .then(a.y.total_cmp(&b.y))
                     .then(a.z.total_cmp(&b.z))
             });
         if let Some(at) = open {
-            return Vec3::new(at.x, to.y, at.z);
+            return grid.on_layer_of(at, to);
         }
     }
     to
@@ -975,7 +975,8 @@ fn steer(
     agent: &mut NavAgent,
     v: &mut Velocity,
     agent_id: Entity,
-    t: &Transform,
+    at: Vec3,
+    plane: NavPlane,
     route: Option<Option<Vec<Vec3>>>,
     crowd: &Crowd,
     index: usize,
@@ -992,12 +993,13 @@ fn steer(
                 .speed_cap
                 .map_or(agent.max_speed, |cap| cap.min(agent.max_speed))
                 * crowd.terrain[index];
-            let push = crowd.yield_push(index, t.position, agent.radius, nearby);
+            let push = crowd.yield_push(index, at, agent.radius, nearby);
             let wanted = match agent.holds {
                 Some(home) if push == Vec3::ZERO => {
-                    let home = Vec3::new(home.x, t.position.y, home.z);
-                    if home.distance(t.position) > agent.arrival_radius * 0.5 {
-                        steering::arrive_velocity(t.position, home, top, agent.arrival_radius * 2.0)
+                    let home = frame(plane, home);
+                    let home = Vec3::new(home.x, at.y, home.z);
+                    if home.distance(at) > agent.arrival_radius * 0.5 {
+                        steering::arrive_velocity(at, home, top, agent.arrival_radius * 2.0)
                     } else {
                         Vec3::ZERO
                     }
@@ -1013,10 +1015,10 @@ fn steer(
         return;
     }
 
-    let mut target_pos = agent.target.unwrap();
-    target_pos.y = t.position.y;
+    let mut target_pos = frame(plane, agent.target.unwrap());
+    target_pos.y = at.y;
 
-    take_route(agent, agent_id, t.position, route, tally);
+    take_route(agent, agent_id, frame(plane, at), route, tally);
 
     // Neighbours, for separation and for avoidance: the buckets a radius around the agent
     // overlaps, visited in agent order (sorted), so the forces sum in the same order a full scan
@@ -1024,14 +1026,16 @@ fn steer(
     // few of its own widths away, so the search starts there (`near_search`) and widens to the
     // whole reach only when it has not found ten — measured, 600 ants searching their whole 4 m
     // reach every frame: 12 ms.
-    let (neighbor_positions, avoid_neighbours) = crowd.neighbours(index, t, agent, nearby);
+    let (neighbor_positions, avoid_neighbours) = crowd.neighbours(index, at, agent, nearby);
 
     // Its top speed this frame: its own, on the ground it stands on (a road is faster).
     let top = agent
         .speed_cap
         .map_or(agent.max_speed, |cap| cap.min(agent.max_speed))
         * crowd.terrain[index];
-    let Some(along_route) = path_velocity(agent, v, agent_id, t, target_pos, top, dt, tally) else {
+    let Some(along_route) =
+        path_velocity(agent, v, agent_id, at, plane, target_pos, top, dt, tally)
+    else {
         return;
     };
 
@@ -1039,19 +1043,14 @@ fn steer(
     // reached no faster than its acceleration limit. (Integrating `desired − current` steering
     // terms instead closed on the desired velocity in a fixed second whatever `steering_force`
     // said, and a weighted sum of two such terms counted the current velocity twice.)
-    let push = steering::separation_velocity(
-        t.position,
-        &neighbor_positions,
-        agent.separation_radius,
-        top,
-    );
+    let push = steering::separation_velocity(at, &neighbor_positions, agent.separation_radius, top);
     let desired = (along_route + push * agent.separation_weight).clamp_length_max(top);
     v.linear = steering::approach(v.linear, desired, agent.steering_force, dt);
 
     apply_avoidance(
         agent,
         v,
-        t,
+        at,
         crowd.others[index].0,
         avoid_neighbours,
         top,
@@ -1084,7 +1083,7 @@ fn keep_to_its_ground(
     if !grid.has_water() {
         return;
     }
-    let open = |d: Vec3| travel.crosses(grid.surface_at_world(at + d * dt));
+    let open = |d: Vec3| travel.crosses(grid.surface_at_world(frame(grid.plane(), at + d * dt)));
     if !open(Vec3::ZERO) || open(Vec3::new(v.linear.x, 0.0, v.linear.z)) {
         return;
     }
@@ -1101,11 +1100,13 @@ fn keep_to_its_ground(
 /// The force along the agent's route — seek, or arrive on its last waypoint — or straight at the
 /// target with no route: a desired velocity. `None` when the agent arrived this frame (its velocity
 /// then already set).
+#[allow(clippy::too_many_arguments)]
 fn path_velocity(
     agent: &mut NavAgent,
     v: &mut Velocity,
     agent_id: Entity,
-    t: &Transform,
+    at: Vec3,
+    plane: NavPlane,
     target_pos: Vec3,
     top: f32,
     dt: f32,
@@ -1115,10 +1116,10 @@ fn path_velocity(
 
     // Eğer yolda node varsa o node'a doğru ilerle
     if !agent.is_done() {
-        let mut next_node = agent.current_waypoint().copied().unwrap_or(t.position);
-        next_node.y = t.position.y;
+        let mut next_node = agent.current_waypoint().map_or(at, |&w| frame(plane, w));
+        next_node.y = at.y;
 
-        let dist_to_node = (next_node - t.position).length();
+        let dist_to_node = (next_node - at).length();
 
         // Reached the waypoint — or stalled close to it: nearly stopped, within 2.5 arrival radii,
         // and no progress for STALL_GRACE (a crowd round the destination, a neighbour in the way).
@@ -1133,33 +1134,29 @@ fn path_velocity(
             agent.advance(); // O(1) — remove(0) yerine indeks ilerlet
             if agent.is_done() {
                 // Arrived: slow down toward the target as fast as the agent may.
-                let wanted = steering::arrive_velocity(
-                    t.position,
-                    target_pos,
-                    top,
-                    agent.arrival_radius * 2.0,
-                );
+                let wanted =
+                    steering::arrive_velocity(at, target_pos, top, agent.arrival_radius * 2.0);
                 v.linear = steering::approach(v.linear, wanted, agent.steering_force, dt);
                 v.linear.y = 0.0;
 
-                agent.holds = agent.yields.then_some(target_pos);
+                agent.holds = agent.yields.then_some(frame(plane, target_pos));
                 agent.target = None;
                 agent.state = crate::components::NavAgentState::Reached;
                 tally.reached += 1;
                 tracing::trace!(entity = %agent_id, "[AI] Ajan hedefe ulaştı");
                 return None;
             } else {
-                next_node = agent.current_waypoint().copied().unwrap_or(t.position);
-                next_node.y = t.position.y;
+                next_node = agent.current_waypoint().map_or(at, |&w| frame(plane, w));
+                next_node.y = at.y;
             }
         }
 
         // Eğer son node'a geldiysek Arrive, aksi halde Seek kullan
         let remaining_nodes = agent.path_len() - agent.path_index();
         desired = if remaining_nodes == 1 {
-            steering::arrive_velocity(t.position, next_node, top, agent.arrival_radius * 2.0)
+            steering::arrive_velocity(at, next_node, top, agent.arrival_radius * 2.0)
         } else {
-            steering::seek_velocity(t.position, next_node, top)
+            steering::seek_velocity(at, next_node, top)
         };
 
         agent.state = crate::components::NavAgentState::Moving;
@@ -1168,9 +1165,9 @@ fn path_velocity(
         // it. Steering straight at it is all there is — and arriving has to count here too: an
         // agent sent to the cell it stands in used to stay `Moving` with its target set forever,
         // so a patrol whose first point was where the guard started never went on to the next.
-        if (target_pos - t.position).length() < agent.arrival_radius {
+        if (target_pos - at).length() < agent.arrival_radius {
             v.linear = Vec3::ZERO;
-            agent.holds = agent.yields.then_some(target_pos);
+            agent.holds = agent.yields.then_some(frame(plane, target_pos));
             agent.target = None;
             agent.state = crate::components::NavAgentState::Reached;
             tally.reached += 1;
@@ -1185,8 +1182,7 @@ fn path_velocity(
             return None;
         }
         // The target is in its own cell: straight at it.
-        desired =
-            steering::arrive_velocity(t.position, target_pos, top, agent.arrival_radius * 2.0);
+        desired = steering::arrive_velocity(at, target_pos, top, agent.arrival_radius * 2.0);
         agent.state = crate::components::NavAgentState::Moving;
     }
     Some(desired)
@@ -1197,7 +1193,7 @@ fn path_velocity(
 fn apply_avoidance(
     agent: &NavAgent,
     v: &mut Velocity,
-    t: &Transform,
+    at: Vec3,
     own: Vec3,
     mut avoid_neighbours: Vec<(f32, crate::avoidance::Neighbour)>,
     top: f32,
@@ -1215,7 +1211,7 @@ fn apply_avoidance(
         let neighbours: Vec<crate::avoidance::Neighbour> =
             avoid_neighbours.iter().map(|(_, n)| *n).collect();
         let chosen = crate::avoidance::avoid(
-            gizmo_math::Vec2::new(t.position.x, t.position.z),
+            gizmo_math::Vec2::new(at.x, at.z),
             gizmo_math::Vec2::new(own.x, own.z),
             agent.radius,
             gizmo_math::Vec2::new(v.linear.x, v.linear.z),
@@ -1230,6 +1226,115 @@ fn apply_avoidance(
         let chosen = chosen.clamp_length_max(top);
         v.linear.x = chosen.x;
         v.linear.z = chosen.y;
+    }
+}
+
+#[cfg(test)]
+mod plane_tests {
+    use super::*;
+
+    /// A crowd crossing another through a gap in a wall, with a river, a road, an idle agent in the
+    /// way and separation and avoidance on, in `plane`: where each is after every step, in the
+    /// plane's own frame, and how many arrived.
+    fn crossing(plane: NavPlane) -> (Vec<Vec3>, usize) {
+        let at = |x: f32, z: f32| frame(plane, Vec3::new(x, 0.0, z));
+        let mut world = World::new();
+        let mut grid = NavGrid::new(1.0, 40, 24).with_plane(plane);
+        grid.centre_on(Vec3::ZERO);
+        for z in (-12..-3).chain(3..12) {
+            grid.add_obstacle_world(at(0.5, z as f32 + 0.5));
+        }
+        for x in -20..-8 {
+            grid.set_speed_world(at(x as f32 + 0.5, 0.5), 2.0);
+            grid.set_surface_world(
+                at(x as f32 + 0.5, 9.5),
+                crate::pathfinding::Surface::Shallow,
+            );
+        }
+        grid.needs_rebuild = false;
+        world.insert_resource(grid);
+        world.insert_resource(crate::flow::FlowFields::default());
+        let mut agents = Vec::new();
+        for k in 0..25 {
+            let (row, column) = ((k % 6) as f32 * 1.5 - 4.0, (k / 6) as f32 * 1.3);
+            let side = if k < 12 { -1.0 } else { 1.0 };
+            let mut agent = NavAgent::default();
+            agent.avoidance = k % 3 != 0;
+            agent.separation_weight = 1.0;
+            let mut start = at(side * (6.0 + column), row);
+            if k == 24 {
+                (start, agent.yields) = (at(0.5, 0.0), true);
+            } else {
+                agent.target = Some(at(-side * 12.0, row * 0.5));
+            }
+            let e = world.spawn();
+            world.add_component(e, Transform::new(start));
+            world.add_component(e, Velocity::default());
+            world.add_component(e, agent);
+            agents.push(e);
+        }
+        let dt = 1.0 / 60.0;
+        let mut seen = Vec::new();
+        for _ in 0..1200 {
+            ai_navigation_system(&world, dt);
+            let moves: Vec<Vec3> = {
+                let velocities = world.query::<&Velocity>();
+                let moved = |&e: &Entity| velocities.get(e).unwrap().linear * dt;
+                agents.iter().map(moved).collect()
+            };
+            let mut transforms = world.query_mut::<&mut Transform>();
+            for (&e, by) in agents.iter().zip(moves) {
+                let mut t = transforms.get_mut(e).unwrap();
+                t.position += by;
+                seen.push(frame(plane, t.position));
+            }
+        }
+        let states = world.query::<&NavAgent>();
+        let arrived = agents[..24]
+            .iter()
+            .filter(|&&e| states.get(e).unwrap().target.is_none())
+            .count();
+        (seen, arrived)
+    }
+
+    /// **Agents walk an XY grid as they walk an XZ one**, to the bit: routes, separation, avoidance,
+    /// making way, roads. They were steered in XZ whatever the grid, so on an upright one the system
+    /// left them standing and said so.
+    #[test]
+    fn a_crowd_moves_on_an_upright_grid_as_on_the_ground() {
+        let (ground, arrived) = crossing(NavPlane::Xz);
+        assert!(arrived >= 20, "only {arrived} of 24 arrived on the ground");
+        let (upright, there) = crossing(NavPlane::Xy);
+        assert_eq!(arrived, there);
+        let apart = ground.iter().zip(&upright).position(|(a, b)| a != b);
+        assert_eq!(apart, None, "the two crowds part at this sample");
+        assert!(upright.iter().all(|p| p.y == 0.0), "left the plane");
+    }
+
+    /// A character walking an upright grid is asked for the velocity in the plane, up and down too.
+    #[test]
+    fn a_character_on_an_upright_grid_is_asked_to_climb() {
+        let mut world = World::new();
+        let mut grid = NavGrid::new(1.0, 20, 20).with_plane(NavPlane::Xy);
+        grid.centre_on(Vec3::ZERO);
+        grid.needs_rebuild = false;
+        world.insert_resource(grid);
+        let e = world.spawn();
+        world.add_component(e, Transform::new(Vec3::new(0.5, -5.5, 3.0)));
+        world.add_component(e, Velocity::default());
+        world.add_component(
+            e,
+            gizmo_physics_core::components::CharacterController::default(),
+        );
+        let mut agent = NavAgent::default();
+        agent.target = Some(Vec3::new(0.5, 6.5, 0.0));
+        world.add_component(e, agent);
+        for _ in 0..30 {
+            ai_navigation_system(&world, 1.0 / 60.0);
+        }
+        let characters = world.query::<&gizmo_physics_core::components::CharacterController>();
+        let asked = characters.get(e).unwrap().target_velocity;
+        assert!(asked.y > 0.0 && asked.z == 0.0, "asked for {asked}");
     }
 }
 

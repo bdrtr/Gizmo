@@ -10,7 +10,9 @@
 //! Navigation is planar: the system overwrites the target's `y` with the agent's own `y` and
 //! zeroes `Velocity::linear.y` on every update in which it steers. Pathfinding and steering
 //! are therefore done entirely in XZ and never contribute vertical velocity — the agent's
-//! height is whatever the rest of the pipeline leaves it at.
+//! height is whatever the rest of the pipeline leaves it at. On a grid lying in the XY plane
+//! ([`NavPlane::Xy`](crate::pathfinding::NavPlane::Xy)) it is `z` that is kept and zeroed, and
+//! the agent is steered in X and Y.
 
 use gizmo_math::Vec3;
 
@@ -122,7 +124,8 @@ pub struct NavAgent {
     /// parked in [`NavAgentState::Idle`] and its velocity is damped out.
     ///
     /// The `y` component is ignored: the navigation system substitutes the agent's own
-    /// height before pathing and steering, so only XZ matters.
+    /// height before pathing and steering, so only XZ matters
+    /// (on an XY grid, the same of `z`).
     ///
     /// Cleared automatically on arrival, so an agent that has finished its journey is
     /// indistinguishable from one that was never given a destination. Prefer

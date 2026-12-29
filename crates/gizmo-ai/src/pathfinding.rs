@@ -171,10 +171,9 @@ pub enum NavPlane {
 /// [`grid_to_world`](NavGrid::grid_to_world), the routes ([`find_path`](NavGrid::find_path),
 /// [`find_smooth_path`](NavGrid::find_smooth_path), [`smooth_path`](NavGrid::smooth_path)),
 /// flow-field routes, [`centre_on`](NavGrid::centre_on), [`fitted_on`](NavGrid::fitted_on) and
-/// the rebuild from the physics world. What does **not** yet: the agent systems (`NavAgent`
-/// steering, separation and avoidance, crowd flow) still move agents in XZ — on an XY grid, ask
-/// the grid for routes and walk them yourself. The navigation system says so once when it meets
-/// such a grid.
+/// the rebuild from the physics world, and the agents: a `NavAgent` is steered, kept apart and
+/// makes way in the grid's plane, and keeps its place across it. A `NavMesh` is a 3D scene's ground,
+/// and always XZ.
 ///
 /// The navigable area is the world-space box `origin + [0, width·cell_size) × [0,
 /// height·cell_size)` in X/Z. Everything outside it is unwalkable, so **where the grid sits
@@ -962,7 +961,7 @@ impl NavGrid {
 /// A world vector in the frame of a grid lying in `plane` — across, layer, along — or back: on the
 /// XY plane the two differ by swapping Y and Z, which undoes itself.
 #[inline]
-fn frame(plane: NavPlane, v: Vec3) -> Vec3 {
+pub(crate) fn frame(plane: NavPlane, v: Vec3) -> Vec3 {
     match plane {
         NavPlane::Xz => v,
         NavPlane::Xy => Vec3::new(v.x, v.z, v.y),
