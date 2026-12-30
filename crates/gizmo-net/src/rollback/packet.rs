@@ -10,7 +10,7 @@
 //! carries `#[non_exhaustive]` from the workspace-wide 1.0 semver pass (adding a variant must
 //! not break downstream crates), so downstream `match`es need a wildcard arm.
 //!
-//! `Hello`, `Inputs` and `Leave` are driven by this crate, and an `Input` is understood. Nothing here emits a `Ping`, answers one
+//! `Hello`, `Inputs`, `Leave`, `Resume`, `Want` and `Past` are driven by this crate, and an `Input` is understood. Nothing here emits a `Ping`, answers one
 //! with a `Pong`, or acts on a `FullState`: those variants exist so an application (or a
 //! future resync path) can carry them over the same socket.
 
@@ -89,6 +89,36 @@ pub enum NetworkPacket {
     Leave {
         /// The `run` of its [`Inputs`](Self::Inputs).
         run: u64,
+    },
+
+    /// To a peer that was started again, from one that kept the match
+    /// ([`RollbackSession::allow_rejoin`](super::RollbackSession::allow_rejoin)): it goes on. Sent for
+    /// each packet of the peer's that shows it does not know.
+    Resume {
+        /// The sender's `run`.
+        run: u64,
+        /// The `run` of the peer that is told; it goes on as the one after it.
+        to: u64,
+        /// The first tick whose inputs are not both known: where the match goes on from.
+        tick: u64,
+    },
+
+    /// A returning peer's asking for the inputs before [`Resume::tick`](Self::Resume::tick).
+    Want {
+        /// The `run` it goes on under.
+        run: u64,
+        /// The first ticks of the [`Past`](Self::Past)s it wants.
+        first: Vec<u64>,
+    },
+
+    /// What was asked for with [`Want`](Self::Want).
+    Past {
+        /// The sender's `run`.
+        run: u64,
+        /// The tick of the first.
+        first: u64,
+        /// Tick by tick the sender's input, then the receiver's: buttons, stick x, stick y.
+        inputs: Vec<[(u32, i8, i8); 2]>,
     },
 }
 

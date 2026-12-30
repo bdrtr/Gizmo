@@ -81,6 +81,12 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `WindowVisibility` says hidden, which neither Wayland nor Windows did. Quitting such a window no longer hangs either.
   `RenderStage::undrawn` is a stage's part of such a frame. Not with `with_render_thread(false)` or a raw render hook,
   whose draw is the loop's own.
+- **A rollback peer whose game was closed comes back to the match.** `RollbackSession::allow_rejoin` (both sides, before
+  the first tick): the one who stayed keeps every input, sixteen bytes a tick, and sends them to a peer that was started
+  again, which plays them from the start, a second of the match a call, and goes on from where the two were — the game's
+  own state with it. `catching_up` and `peer_returning` say so meanwhile. `InvitedTransport::host_again` opens an invite
+  anew for the one who invited, with the same room at the relay. A crash ended the match for both. Tests:
+  `gizmo-net/tests/rollback_rejoin.rs`, `rollback_invite.rs`.
 - **Rollback peers meet by an invite.** `rollback::InvitedTransport` (features `rollback` and `client-server`) is
   a `Transport` opened with `host` and `join`: the same `Invite` text, router and relay as `client_server::invite`,
   for a game with no server. It takes whichever way answers, tries the others when that one falls silent, encrypts

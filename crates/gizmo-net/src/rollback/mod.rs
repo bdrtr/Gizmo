@@ -47,6 +47,7 @@ pub mod transport;
 mod cues;
 #[cfg(feature = "client-server")]
 mod invited;
+mod rejoin;
 
 pub use cues::{CueListener, Cues, Heard};
 pub use input_buffer::{InputBuffer, PlayerInput};

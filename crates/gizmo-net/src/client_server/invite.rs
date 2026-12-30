@@ -43,6 +43,7 @@ use super::relay::{RelayedHost, Room};
 use super::router::{is_on_the_internet, Opening};
 use super::server::{NetworkServer, ServerOptions};
 use super::session::{letter, JoinCode, ALPHABET, CODE_LENGTH};
+use renet_netcode::generate_random_bytes;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, ToSocketAddrs, UdpSocket};
 use std::sync::mpsc::Receiver;
 use std::sync::Mutex;
@@ -71,6 +72,11 @@ impl Invite {
             .flatten()
             .map(SocketAddr::V4)
             .collect()
+    }
+
+    /// The port it was hosted on, as far as an address of the host's own says.
+    pub(crate) fn port(&self) -> Option<u16> {
+        self.home.map(|a| a.port())
     }
 
     /// The relay among them, and the session's room there.
@@ -312,6 +318,7 @@ pub struct Hosting {
 pub(crate) struct Ways {
     port: u16,
     code: JoinCode,
+    hold: (Option<Room>, [u8; 8]),
     home: Option<Ipv4Addr>,
     internet: Option<SocketAddrV4>,
     opening: Option<Opening>,
@@ -337,6 +344,18 @@ pub(crate) fn lan_address() -> Option<Ipv4Addr> {
 impl Ways {
     /// The ways to `port`, which something has open.
     pub(crate) fn to(port: u16, code: JoinCode, ask_router: bool, relay: Option<String>) -> Self {
+        let hold = (None, generate_random_bytes());
+        Self::held(port, code, ask_router, relay, hold)
+    }
+
+    /// With the relay's room held as `hold` says ([`RelayedHost::new`]).
+    pub(crate) fn held(
+        port: u16,
+        code: JoinCode,
+        ask_router: bool,
+        relay: Option<String>,
+        hold: (Option<Room>, [u8; 8]),
+    ) -> Self {
         let home = lan_address();
         // A machine that is on the internet itself needs no router.
         let internet = home
@@ -357,6 +376,7 @@ impl Ways {
         Self {
             port,
             code,
+            hold,
             home,
             internet,
             router_asked: opening.is_some(),
@@ -386,7 +406,7 @@ impl Ways {
         let told = self.looked_up.as_mut().and_then(|l| l.get_mut().ok());
         if let Some(told) = told.and_then(|l| l.try_recv().ok()) {
             self.looked_up = None;
-            let relay = told.and_then(|at| RelayedHost::new(at, self.port).ok());
+            let relay = told.and_then(|at| RelayedHost::new(at, self.port, self.hold).ok());
             if relay.is_none() {
                 tracing::warn!("the relay's address is not found");
             }

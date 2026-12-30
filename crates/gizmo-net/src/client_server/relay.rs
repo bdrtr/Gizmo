@@ -370,15 +370,21 @@ pub(super) struct RelayedHost {
 }
 
 impl RelayedHost {
-    pub(super) fn new(relay: SocketAddr, server_port: u16) -> Result<Self, NetError> {
+    /// `hold`: the room, if not a new one, and what it is held with. A host started again has its room
+    /// again by them.
+    pub(super) fn new(
+        relay: SocketAddr,
+        server_port: u16,
+        hold: (Option<Room>, [u8; 8]),
+    ) -> Result<Self, NetError> {
         let socket = UdpSocket::bind("0.0.0.0:0")?;
         socket.set_nonblocking(true)?;
         Ok(Self {
             socket,
             relay,
             server: (Ipv4Addr::LOCALHOST, server_port).into(),
-            room: generate_random_bytes(),
-            key: generate_random_bytes(),
+            room: hold.0.unwrap_or_else(generate_random_bytes),
+            key: hold.1,
             guests: Vec::new(),
             wait: 0.0,
             silence: f64::INFINITY,

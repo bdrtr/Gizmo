@@ -10,6 +10,7 @@
 
 use super::input_buffer::{InputBuffer, PlayerInput};
 use super::packet::{NetworkPacket, ROLLBACK_PROTOCOL};
+use super::rejoin::{self, Kept, Return};
 use gizmo_math::{Quat, Vec3};
 use gizmo_physics_core::BodyHandle;
 use gizmo_physics_rigid::{PhysicsWorld, WorldSnapshot};
@@ -316,6 +317,12 @@ pub struct RollbackSession<T: Transport, S = ()> {
     handshake: Handshake,
     /// Whether the peer has answered this peer's opening, so it has it.
     answered: bool,
+    /// What a peer that comes back needs, if one may ([`allow_rejoin`](Self::allow_rejoin)).
+    rejoin: Option<Kept>,
+    /// The world and the state as they started, to come back from.
+    origin: Option<(WorldSnapshot, S)>,
+    /// This side has come back, and is catching up.
+    back: Option<Return>,
 }
 
 impl<T: Transport> RollbackSession<T> {
@@ -427,7 +434,151 @@ impl<T: Transport, S: Clone> RollbackSession<T, S> {
             start: None,
             handshake: Handshake::Waiting,
             answered: false,
+            rejoin: None,
+            origin: None,
+            back: None,
         }
+    }
+
+    /// Lets a peer whose game was closed come back to the match. Both sides call it, before the first
+    /// tick; the opening refuses a peer that did not.
+    ///
+    /// The one who comes back makes a session as at the start — the same world, state and player ids,
+    /// over a transport that reaches the same peer (an [`InvitedTransport`](super::InvitedTransport) by
+    /// the same invite does) — and finds the match going on: its [`try_advance`](Self::try_advance)
+    /// plays what has been played, a second of it a call, and then goes on from where the two were.
+    /// Until then it returns `false` and [`catching_up`](Self::catching_up) says how far it is. The one
+    /// who stayed waits meanwhile ([`peer_returning`](Self::peer_returning)), as for any silence.
+    ///
+    /// It keeps every input of the match, sixteen bytes a tick: 3.5 MB for an hour at 60 Hz. A peer that
+    /// [left](Self::leave) does not come back.
+    ///
+    /// **Why it exists.** A crash or a closed window ended the match for both.
+    pub fn allow_rejoin(&mut self) {
+        self.rejoin.get_or_insert_with(Kept::default);
+    }
+
+    /// While this side, started again, plays what it has missed: the tick it is at, and the one the
+    /// match goes on from. The world is a past one until then: nothing to be drawn or heard.
+    pub fn catching_up(&self) -> Option<(u64, u64)> {
+        self.back.as_ref().map(|b| (self.tick, b.to))
+    }
+
+    /// Whether the peer was started again and is catching up.
+    pub fn peer_returning(&self) -> bool {
+        self.rejoin.as_ref().is_some_and(|k| k.returning.is_some())
+    }
+
+    /// Writes down the ticks that both players' inputs are now known for.
+    fn write_down(&mut self) {
+        let settled = self.remote_next.min(self.tick);
+        let kept = self.kept();
+        let Some(rejoin) = &mut self.rejoin else {
+            return;
+        };
+        for t in rejoin.past.len() as u64..settled {
+            if t + kept <= self.tick.max(self.remote_next) {
+                // Only the plain `advance`, which never waits, gets this far.
+                tracing::warn!("the match has run too far apart for the peer to come back to it");
+                self.rejoin = None;
+                return;
+            }
+            let both = [&self.local_buf, &self.remote_buf];
+            rejoin
+                .past
+                .push(both.map(|b| rejoin::brief(b.get_or_predict(t))));
+        }
+    }
+
+    /// The peer sends under a run that is not the one the match is with. Whether that is dealt with: a
+    /// game that is over, or one started again that may come back.
+    fn another_run(&mut self, run: u64) -> bool {
+        self.write_down();
+        let settled = self.remote_next.min(self.tick);
+        let Some(rejoin) = &mut self.rejoin else {
+            return false;
+        };
+        if rejoin.returning != Some(run) {
+            if rejoin.gone.contains(&run) {
+                return true;
+            }
+            tracing::info!(
+                settled,
+                "the rollback peer was started again; the match goes on"
+            );
+            rejoin.gone.extend(self.peer_run);
+            rejoin.gone.push(run);
+            rejoin.returning = Some(run);
+            // Both were started again, one after the other: what this side has caught up with is what
+            // is left of the match.
+            self.back = None;
+            self.peer_run = Some(rejoin::goes_on_as(run));
+            // What it sent and will not have sent: an input for a tick this side has not reached.
+            self.remote_next = settled;
+            self.peer_has = settled;
+        }
+        self.silence = 0;
+        self.transport.send(&NetworkPacket::Resume {
+            run: self.run,
+            to: run,
+            tick: settled,
+        });
+        true
+    }
+
+    /// The match this session thought was starting has been going on: back to the start, to play it.
+    fn come_back(&mut self, peer: u64, to: u64) {
+        let Some((world, state)) = self.origin.clone() else {
+            return;
+        };
+        tracing::info!(to, "the match goes on; catching up");
+        self.world.restore_snapshot(&world);
+        self.state = state;
+        self.run = rejoin::goes_on_as(self.run);
+        self.peer_run = Some(peer);
+        (self.tick, self.remote_next, self.peer_has) = (0, 0, 0);
+        let cap = self.kept() as usize;
+        self.local_buf = InputBuffer::new(self.local_id, cap);
+        self.remote_buf = InputBuffer::new(self.remote_id, cap);
+        self.snaps.clear();
+        self.hashes.clear();
+        self.their_hashes.clear();
+        self.pending_rollback = None;
+        self.rejoin = Some(Kept::default());
+        self.back = Some(Return::new(to));
+    }
+
+    /// Plays what has come of the match so far. `true` for a call this was the work of, the last one too:
+    /// the input it was given is of a player who had not seen the match yet.
+    fn catch_up(&mut self, apply: &ApplyInputWith<'_, S>, rule: &StepRule<'_, S>) -> bool {
+        if self.back.is_none() {
+            return false;
+        }
+        self.receive();
+        self.rolled_back = 0;
+        self.corrections.clear();
+        for _ in 0..rejoin::AT_ONCE {
+            let t = self.tick;
+            let Some(back) = self.back.as_mut().filter(|b| t < b.to) else {
+                break;
+            };
+            let Some([theirs, mine]) = back.inputs(t) else {
+                return true;
+            };
+            let (local, remote) = (rejoin::whole(t, mine), rejoin::whole(t, theirs));
+            self.local_buf.insert(local);
+            self.remote_buf.insert(remote);
+            self.hash_start(t);
+            self.simulate_tick(t, &local, &remote, apply, rule);
+            self.tick = t + 1;
+            (self.remote_next, self.peer_has) = (self.tick, self.tick);
+            self.write_down();
+        }
+        if self.back.as_ref().is_some_and(|b| self.tick >= b.to) {
+            tracing::info!(tick = self.tick, "caught up");
+            self.back = None;
+        }
+        true
     }
 
     /// Where the session's opening stands. Each peer sends a [`NetworkPacket::Hello`] — its wire
@@ -450,13 +601,19 @@ impl<T: Transport, S: Clone> RollbackSession<T, S> {
 
     /// This peer's opening, or its answer to the other's.
     fn opening(&mut self, answer: bool) -> NetworkPacket {
-        let (world, fixed_dt) = (&self.world, self.fixed_dt);
+        let (world, fixed_dt, rejoin) = (&self.world, self.fixed_dt, self.rejoin.is_some());
+        if rejoin && self.origin.is_none() {
+            self.origin = Some((world.snapshot(), self.state.clone()));
+        }
         let start = *self.start.get_or_insert_with(|| {
             use std::hash::Hasher as _;
             let mut h = std::collections::hash_map::DefaultHasher::new();
             h.write_u64(world.state_hash());
             h.write_u64(world.settings_hash());
             h.write_u32(fixed_dt.to_bits());
+            if rejoin {
+                h.write(b"rejoin");
+            }
             h.finish()
         });
         NetworkPacket::Hello {
@@ -556,7 +713,8 @@ impl<T: Transport, S: Clone> RollbackSession<T, S> {
         self.silence
     }
 
-    /// Whether the peer [left](Self::leave), or was started again and is in another match.
+    /// Whether the peer [left](Self::leave), or was started again and is in another match (unless it
+    /// [may come back](Self::allow_rejoin)).
     /// [`try_advance`](Self::try_advance) holds from then on.
     pub fn peer_left(&self) -> bool {
         self.peer_left
@@ -591,7 +749,7 @@ impl<T: Transport, S: Clone> RollbackSession<T, S> {
     /// back to. What a waiting peer calls each frame — it also sends what the other has not
     /// acknowledged, or two peers each waiting for the other's lost inputs would wait for good.
     pub fn poll_remote(&mut self) {
-        if self.handshake == Handshake::Agreed {
+        if self.handshake == Handshake::Agreed && self.back.is_none() {
             self.send_inputs(self.tick);
         }
         self.receive();
@@ -599,7 +757,8 @@ impl<T: Transport, S: Clone> RollbackSession<T, S> {
 
     /// The local inputs before tick `end` that the peer has not said it has.
     fn send_inputs(&mut self, end: u64) {
-        if self.peer_left {
+        // (One that is catching up has no use for them yet.)
+        if self.peer_left || self.peer_returning() {
             return;
         }
         let first = self.peer_has.max(end.saturating_sub(self.kept()));
@@ -662,6 +821,12 @@ impl<T: Transport, S: Clone> RollbackSession<T, S> {
             self.transport.send(&mine);
         }
         self.silence += 1;
+        if let Some(back) = self.back.as_mut().filter(|_| !self.peer_left) {
+            let first = back.wanted(self.tick);
+            // (Asked for nothing it is still a sign of life.)
+            let run = self.run;
+            self.transport.send(&NetworkPacket::Want { run, first });
+        }
         for pkt in self.transport.poll() {
             if self.peer_left {
                 // Drained: a session made next over the same socket should not hear it.
@@ -688,6 +853,16 @@ impl<T: Transport, S: Clone> RollbackSession<T, S> {
                     inputs,
                     checked,
                 } => {
+                    if self.rejoin.is_some()
+                        && self.peer_run.is_some_and(|r| r != run)
+                        && self.another_run(run)
+                    {
+                        continue;
+                    }
+                    if self.back.is_some() {
+                        self.silence = 0;
+                        continue;
+                    }
                     // Meant for whoever sat here before: this session has not got that far.
                     if ack > self.tick + 1 {
                         continue;
@@ -698,6 +873,9 @@ impl<T: Transport, S: Clone> RollbackSession<T, S> {
                         continue;
                     }
                     self.silence = 0;
+                    if let Some(rejoin) = &mut self.rejoin {
+                        rejoin.returning = None;
+                    }
                     self.peer_has = self.peer_has.max(ack);
                     if let Some(first) = inputs.first().filter(|i| i.tick > self.remote_next) {
                         // It no longer has them: only a peer that never waits gets this far ahead.
@@ -715,13 +893,40 @@ impl<T: Transport, S: Clone> RollbackSession<T, S> {
                         self.their_hashes.insert(tick, hash);
                     }
                 }
-                NetworkPacket::Leave { run } if self.peer_run == Some(run) => {
+                NetworkPacket::Resume { run, to, tick } if to == self.run => {
+                    if self.rejoin.is_some() {
+                        self.silence = 0;
+                        self.come_back(run, tick);
+                    }
+                }
+                NetworkPacket::Want { run, first } if self.peer_run == Some(run) => {
+                    self.silence = 0;
+                    let (Some(kept), run) = (&self.rejoin, self.run) else {
+                        continue;
+                    };
+                    for first in first.into_iter().take(8) {
+                        let inputs = kept.chunk(first);
+                        let past = NetworkPacket::Past { run, first, inputs };
+                        self.transport.send(&past);
+                    }
+                }
+                NetworkPacket::Past { run, first, inputs } if self.peer_run == Some(run) => {
+                    self.silence = 0;
+                    if let Some(back) = &mut self.back {
+                        back.take(first, inputs, self.tick);
+                    }
+                }
+                NetworkPacket::Leave { run }
+                    if self.peer_run == Some(run)
+                        || (self.rejoin.as_ref()).is_some_and(|k| k.returning == Some(run)) =>
+                {
                     tracing::info!("the rollback peer left");
                     self.peer_left = true;
                 }
                 _ => {}
             }
         }
+        self.write_down();
         self.compare();
     }
 
@@ -742,6 +947,12 @@ impl<T: Transport, S: Clone> RollbackSession<T, S> {
 
     /// The start of tick `t`: kept to roll back to, and hashed where the peers compare.
     fn keep(&mut self, t: u64) {
+        self.hash_start(t);
+        self.snaps
+            .insert(t, (self.world.snapshot(), self.state.clone()));
+    }
+
+    fn hash_start(&mut self, t: u64) {
         if t.is_multiple_of(Self::CHECK_EVERY) {
             let mut hash = self.world.state_hash();
             if let Some(of) = self.hash_state {
@@ -753,8 +964,6 @@ impl<T: Transport, S: Clone> RollbackSession<T, S> {
             }
             self.hashes.insert(t, hash);
         }
-        self.snaps
-            .insert(t, (self.world.snapshot(), self.state.clone()));
     }
 
     /// [`advance`](Self::advance), unless this peer is more than `max_lead` ticks ahead of the
@@ -794,6 +1003,9 @@ impl<T: Transport, S: Clone> RollbackSession<T, S> {
             if self.handshake != Handshake::Agreed || self.peer_left {
                 return false;
             }
+        }
+        if self.catch_up(apply, rule) {
+            return false;
         }
         if self.frames_ahead() > max_lead {
             self.poll_remote();
@@ -858,6 +1070,9 @@ impl<T: Transport, S: Clone> RollbackSession<T, S> {
             self.poll_remote();
             return;
         }
+        if self.catch_up(apply, rule) {
+            return;
+        }
         let t = self.tick;
         local_input.tick = t;
         self.local_buf.insert(local_input);
@@ -866,6 +1081,10 @@ impl<T: Transport, S: Clone> RollbackSession<T, S> {
 
         // Uzak girdileri al; geçmiş bir tick için tahmin bozulursa rollback hedefi belirle.
         self.receive();
+        if self.back.is_some() {
+            // Heard just now that the match has been going on.
+            return;
+        }
         let rollback_to = self.pending_rollback.take();
         self.rolled_back = 0;
         self.corrections.clear();
