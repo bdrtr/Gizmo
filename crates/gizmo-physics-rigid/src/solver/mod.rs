@@ -520,6 +520,10 @@ pub struct ConstraintSolver {
     /// 2026-08-06 — see `BLOCK_ITERS_FLOOR` in `solver/tgs.rs` for the ensembles — and the
     /// claim that a caller "cannot lower it" went stale with that change.)
     ///
+    /// An island of thin bodies stacked two deep or more is swept more too, by how coarse the
+    /// substep is for them (`thin_sweeps`): 3 mm coins 2.7 times as much at 60 Hz, and no more than
+    /// `iterations` at 240.
+    ///
     /// It is also a TGS-path policy: the gate includes
     /// [`block_solver`](Self::block_solver), which only `solver/tgs.rs` reads, so an island
     /// that falls to the split-impulse path (every island, with
@@ -839,7 +843,7 @@ impl ConstraintSolver {
         }
 
         let island_depth = self.island_depth(manifolds, ends, rigid_bodies);
-        let n_iterations = self.sweep_count(island_depth);
+        let n_iterations = self.sweep_count(island_depth, manifolds, dt);
 
         // Tall, bucklable stacks (support-depth ≥ 5) are the historically unstable case
         // (resting-stack instability). Only these deep islands reach this branch, so a
@@ -972,7 +976,7 @@ impl ConstraintSolver {
     }
 
     /// The biased sweeps the TGS path runs for an island of support depth `island_depth`.
-    fn sweep_count(&self, island_depth: u32) -> usize {
+    fn sweep_count(&self, island_depth: u32, manifolds: &[ContactManifold], dt: f32) -> usize {
         // Adaptive iterations: a stacked column of support-depth D is linearly unstable
         // (buckling) until support propagates to its top, which needs sweeps that scale
         // with D. Shallow islands (D<5, no buckling) keep the base count; bucklable stacks
@@ -1028,9 +1032,40 @@ impl ConstraintSolver {
         //     until 2026-11-25, and run on TGS now).
         if self.adaptive_iterations && self.block_solver && island_depth >= 5 {
             let target = (island_depth as usize * 3 / 2).max(Self::BLOCK_ITERS_FLOOR);
-            self.iterations.max(target).min(Self::BLOCK_ITERS_CAP)
+            self.thin_sweeps(self.iterations.max(target), manifolds, dt)
+                .min(Self::BLOCK_ITERS_CAP)
+        } else if self.adaptive_iterations && self.block_solver && island_depth >= 2 {
+            let sweeps = self.thin_sweeps(self.iterations, manifolds, dt);
+            sweeps.min(Self::BLOCK_ITERS_CAP.max(self.iterations))
         } else {
             self.iterations
+        }
+    }
+
+    /// `sweeps`, more of them for an island of thin bodies stacked at a coarse substep: by the
+    /// substep over the time gravity takes through what the thinnest pair may rest in each other
+    /// (`ContactManifold::slop`), where that is more than one. As they were for a pair the solver's
+    /// own slop holds for, whatever the substep.
+    ///
+    /// What the sweeps leave unsolved of a substep's `g·dt` goes into the bodies as depth. In a
+    /// thick one it is nothing; at 60 Hz a substep's fall is 2.7 mm, and a coin is 3 mm thick. Of
+    /// sixty stacks of five such coins, 36 stood at the 20 sweeps, 59 at 40 and at 60, and what
+    /// was left rocked those that stood: 5, 32 and 46 slept. At 240 Hz the fall is 0.17 mm, under
+    /// a coin's slop, and the sweeps are the 20 they were.
+    ///
+    /// Standard gravity, not the world's: it is a measure of the substep, and the solver is not
+    /// told the world's.
+    fn thin_sweeps(&self, sweeps: usize, manifolds: &[ContactManifold], dt: f32) -> usize {
+        const GRAVITY: f32 = 9.81;
+        let slop = manifolds.iter().fold(self.slop, |s, m| s.min(m.slop));
+        if slop >= self.slop || slop <= 0.0 {
+            return sweeps;
+        }
+        let coarse = (GRAVITY * dt * dt / slop).sqrt();
+        if coarse > 1.0 {
+            (sweeps as f32 * coarse).ceil().min(1e4) as usize
+        } else {
+            sweeps
         }
     }
 

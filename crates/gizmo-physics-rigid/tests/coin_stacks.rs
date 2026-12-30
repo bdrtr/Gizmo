@@ -13,17 +13,18 @@ fn rnd(s: &mut u32) -> f32 {
     (*s >> 8) as f32 / (1u32 << 24) as f32
 }
 
-#[test]
-fn stacks_of_coins_stand() {
-    const STACKS: usize = 20;
+const STACKS: usize = 20;
+
+/// How many of `STACKS` stacks of five coins stand after five seconds at `hz` substeps a second, and
+/// how many sleep.
+fn stacks(hz: u32, mut seed: u32) -> (usize, usize) {
     const COINS: usize = 5;
     let (radius, half) = (0.012f32, 0.0015f32);
     let coin = Collider::cylinder(radius, half);
     let tall = half + 2.0 * half * (COINS - 1) as f32;
-    let mut seed = 5u32;
-    let mut standing = 0;
+    let (mut standing, mut asleep) = (0, 0);
     for _ in 0..STACKS {
-        let mut w = PhysicsWorld::new();
+        let mut w = PhysicsWorld::new().with_substep_rate(hz).unwrap();
         w.add_body(
             BodyHandle::from_id(1),
             RigidBody::new_static(),
@@ -57,15 +58,33 @@ fn stacks_of_coins_stand() {
             .get(&(10 + COINS as u32 - 1))
             .copied()
             .unwrap();
-        if w.transforms[top].position.y > 0.85 * tall {
-            standing += 1;
-        }
+        standing += usize::from(w.transforms[top].position.y > 0.85 * tall);
+        asleep += usize::from(w.rigid_bodies[top].is_sleeping);
     }
-    // 19 of 20 now; none before.
-    assert!(
-        standing >= 18,
-        "{standing} of {STACKS} stacks of {COINS} coins stand"
-    );
+    (standing, asleep)
+}
+
+#[test]
+fn stacks_of_coins_stand() {
+    // All 20 now; none before.
+    let (standing, _) = stacks(240, 5);
+    assert!(standing >= 18, "{standing} of {STACKS} stacks stand");
+}
+
+/// At 60 Hz too, where a substep's fall is nearly a coin's thickness: an island of thin bodies is
+/// swept more at a coarse substep (`ConstraintSolver::thin_sweeps`). Of these sixty, 36 stood and 5
+/// slept at the 20 sweeps any island had; 58 and 41 now, as at 240 Hz.
+#[test]
+fn stacks_of_coins_stand_at_60_hz() {
+    let (mut standing, mut asleep) = (0, 0);
+    for seed in [5, 77, 991] {
+        let (s, a) = stacks(60, seed);
+        standing += s;
+        asleep += a;
+    }
+    let all = 3 * STACKS;
+    assert!(standing >= 52, "{standing} of {all} stacks stand");
+    assert!(asleep >= 25, "{asleep} of {all} stacks sleep");
 }
 
 /// A stack of coins put down square comes to rest and sleeps. A contact took the impulse it had in
