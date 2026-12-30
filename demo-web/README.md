@@ -79,12 +79,14 @@ policy requires a user gesture, so audio can only begin after the first click).
 ## What the web build does differently
 
 Browser WebGPU exposes `maxBindGroups = 4`, so the web pipeline uses the
-4-group scheme (`global`, `texture`, `skeleton`, `instance`) — shadows,
-deferred shading, screen-space effects and GPU compute subsystems are disabled
-on wasm and the forward shaders are rewritten at load
-(`gizmo_renderer::pipeline`'s `load_shader_web`). The post-process grade goes
-with them: the browser runs a reduced `post_process_wasm.wgsl` with no depth of
-field, chromatic aberration or film grain. Networking (UDP) is native-only for
+4-group scheme (`global`, `texture`, `skeleton`, `instance`) — deferred shading
+and the screen-space effects (AO, GI, reflections, TAA) are disabled on wasm and
+the forward shaders are rewritten at load (`gizmo_renderer::pipeline`'s
+`load_shader_web`). The browser runs a reduced post pass,
+`post_process_wasm.wgsl`: the desktop's grade, lens and shutter, the bloom, lens
+flare and auto exposure where a game asks for them
+(`Renderer::forward_only_bloom`, `Renderer::set_auto_exposure`), and no blur of
+what moves nor local exposure. Networking (UDP) is native-only for
 now, so this crate does not enable it. Scripting runs in the browser as on the
 desktop (Rhai is pure Rust): `?oyun=yilan` above is a script, embedded in the
 wasm — there is no file to read it from, so nothing hot-reloads. **Audio is not in that group** — `demo-web` enables the `audio`

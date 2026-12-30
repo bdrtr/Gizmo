@@ -22,9 +22,9 @@ fn vs_fullscreen(@builtin(vertex_index) vertex_index: u32) -> FullscreenVertexOu
 
 // `PostProcessParams`, `params` (group 2), the tone curves, the vignette and the dither are in
 // `post_common.wgsl`, which `post_process::post_shader_source` puts in front of this file, so this
-// composite gives a pixel the colour the desktop's does. What it leaves out needs a pass or a texture
-// this path does not have: depth of field, motion blur, chromatic aberration, the underwater fog,
-// local exposure. `adapted_exposure` is auto exposure's, put in front with the rest (`REDUCED_EXPOSURE`):
+// composite gives a pixel the colour the desktop's does. What it leaves out needs a pass or a
+// texture this path does not have: the motion blur of what moves (the camera's own it has) and local exposure.
+// `adapted_exposure` is auto exposure's, put in front with the rest (`REDUCED_EXPOSURE`):
 // 1 until the game asks for one (`Renderer::set_auto_exposure`). The fog of war it applies, from the scene's depth; the bloom and the lens flare
 // (`post_bloom.wgsl`) where the game asked for them (`Renderer::forward_only_bloom`).
 
@@ -36,6 +36,11 @@ override TONEMAP_CURVE: f32 = 3.0;
 override DEBAND_DITHER: bool = false;
 override VIGNETTE: bool = false;
 override FILM_GRAIN: bool = false;
+/// Whether the lens has a chromatic aberration, a depth of field, and the shutter a motion blur
+/// (`post_lens.wgsl`).
+override ABERRATION: bool = false;
+override DEPTH_OF_FIELD: bool = false;
+override MOTION_BLUR: bool = false;
 /// Whether the bloom and the lens flare are drawn.
 override BLOOM: bool = false;
 /// The colour look-up table's mode (`LutDomain::params`), 0 for none: what it is, its range stays a
@@ -55,6 +60,23 @@ override ENCODE_SRGB: bool = false;
 fn fs_composite(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let hdr = textureSample(t_source, s_source, in.uv);
     var hdr_color = hdr.rgb;
+    if (ABERRATION) {
+        hdr_color = aberrated(in.uv);
+    }
+    // The depth, where anything reads it: a phone fetches it for nothing else.
+    var depth = 1.0;
+    let fogged = params.display_fog_camera.w > 0.5 || params.fog_of_war[1].w > 0.5 || params.underwater > 0.5;
+    if (fogged || DEPTH_OF_FIELD || MOTION_BLUR) {
+        let dims = vec2<i32>(textureDimensions(t_depth, 0));
+        depth = textureLoad(t_depth, min(vec2<i32>(in.uv * vec2<f32>(dims)), dims - vec2<i32>(1)), 0);
+    }
+    // The camera's motion alone: this path keeps no velocity of what moves in front of it.
+    if (MOTION_BLUR) {
+        hdr_color = smeared(in.uv, hdr_color, camera_velocity(in.uv, depth) * params.motion.x);
+    }
+    if (DEPTH_OF_FIELD) {
+        hdr_color = depth_of_field(hdr_color, in.uv, view_distance(depth));
+    }
     if (BLOOM) {
         hdr_color = bloomed(hdr_color, in.uv);
     }
@@ -64,10 +86,9 @@ fn fs_composite(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     );
     // A fog in the display encoding, then the fog of war, as the desktop's composite applies them: where the
     // depth says the surface is (three.js fogs a material before a strategy game's patch darkens it).
-    if (params.display_fog_camera.w > 0.5 || params.fog_of_war[1].w > 0.5) {
-        let dims = textureDimensions(t_depth, 0);
-        let depth = textureLoad(t_depth, min(vec2<i32>(in.uv * vec2<f32>(dims)), vec2<i32>(dims) - vec2<i32>(1)), 0);
+    if (fogged) {
         color = display_fog(color, in.uv, depth);
+        color = underwater_fog(color, view_distance(depth));
         if (params.fog_of_war[1].w > 0.5) {
             color = fog_of_war(color, in.uv, depth, hdr.a);
         }

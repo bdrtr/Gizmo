@@ -24,6 +24,9 @@ pub struct PostProcessState {
     pub(crate) shader: wgpu::ShaderModule,
     /// What the composite was last built for. See [`sync_composite`].
     pub(crate) composite_variant: CompositeVariant,
+    /// The composites built so far on the forward-only path, by what for: two views of a frame that ask for
+    /// different ones, or a game that turns a lens on and off, build each once.
+    composites: Vec<(CompositeVariant, wgpu::RenderPipeline)>,
     /// The colour look-up table the composite reads; an empty one of two texels while none is set, which
     /// mode 0 never reads.
     pub(crate) lut_view: wgpu::TextureView,
@@ -928,6 +931,7 @@ pub fn build_post_process_resources(
         composite_pipeline,
         shader: post_shader,
         composite_variant,
+        composites: Vec::new(),
         lut_view,
         fow_texture,
         fow_view,
@@ -1200,6 +1204,35 @@ fn build_post_pipelines(
         }
     });
 
+    let composite_pipeline = build_composite_pipeline(
+        device,
+        post_shader,
+        post_bgl,
+        composite_bloom_bgl,
+        post_params_bgl,
+        exposure_bgl,
+        velocity_bgl,
+        local_bgl,
+        surface_format,
+        variant,
+    );
+    (bloom_pipelines, composite_pipeline)
+}
+
+/// The composite's pipeline, for `variant` on the forward-only path.
+#[allow(clippy::too_many_arguments)]
+fn build_composite_pipeline(
+    device: &wgpu::Device,
+    post_shader: &wgpu::ShaderModule,
+    post_bgl: &wgpu::BindGroupLayout,
+    composite_bloom_bgl: &wgpu::BindGroupLayout,
+    post_params_bgl: &wgpu::BindGroupLayout,
+    exposure_bgl: Option<&wgpu::BindGroupLayout>,
+    velocity_bgl: Option<&wgpu::BindGroupLayout>,
+    local_bgl: Option<&wgpu::BindGroupLayout>,
+    surface_format: wgpu::TextureFormat,
+    variant: CompositeVariant,
+) -> wgpu::RenderPipeline {
     let composite_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("Composite Pipeline Layout"),
         // Group 3 only where the composite reads an exposure buffer (native).
@@ -1218,7 +1251,7 @@ fn build_post_pipelines(
         }],
         immediate_size: 0,
     });
-    let composite_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("Composite Pipeline"),
         layout: Some(&composite_layout),
         vertex: wgpu::VertexState {
@@ -1248,9 +1281,7 @@ fn build_post_pipelines(
         multisample: wgpu::MultisampleState::default(),
         multiview_mask: None,
         cache: None,
-    });
-
-    (bloom_pipelines, composite_pipeline)
+    })
 }
 
 /// Recompiles just the post-process pipelines against a new shader module, leaving every texture and
@@ -1272,6 +1303,7 @@ pub fn rebuild_post_pipelines(renderer: &mut crate::Renderer, post_shader: &wgpu
     );
     renderer.post.bloom_pipelines = bloom;
     renderer.post.composite_pipeline = c;
+    renderer.post.composites.clear();
     renderer.post.shader = post_shader.clone();
     renderer.post.composite_variant = variant;
 }
@@ -1288,6 +1320,11 @@ pub(crate) struct CompositeVariant {
     pub(crate) vignette: bool,
     /// Whether there is film grain at all.
     pub(crate) film_grain: bool,
+    /// Whether the lens has a chromatic aberration at all, and a depth of field.
+    pub(crate) aberration: bool,
+    pub(crate) depth_of_field: bool,
+    /// Whether the shutter leaves any motion blur.
+    pub(crate) motion_blur: bool,
     /// The colour look-up table's mode, 0 for none.
     pub(crate) color_lut: f32,
     /// Whether the bloom and the lens flare are drawn at all ([`Renderer::forward_only_bloom`]); how strong
@@ -1304,6 +1341,9 @@ impl Default for CompositeVariant {
             deband_dither: false,
             vignette: false,
             film_grain: false,
+            aberration: false,
+            depth_of_field: false,
+            motion_blur: false,
             color_lut: 0.0,
             bloom: false,
         }
@@ -1319,6 +1359,9 @@ impl CompositeVariant {
             deband_dither: uniforms.deband_dither > 0.5,
             vignette: uniforms.vignette_intensity > 0.0,
             film_grain: uniforms.film_grain_intensity > 0.0,
+            aberration: uniforms.chromatic_aberration > 0.0,
+            depth_of_field: uniforms.dof_blur_size > 0.0,
+            motion_blur: uniforms.motion_blur > 0.0,
             color_lut: uniforms.color_lut[0],
         }
     }
@@ -1333,14 +1376,38 @@ pub fn sync_composite(renderer: &mut crate::Renderer, uniforms: &PostProcessUnif
     if !cfg!(gizmo_forward_only) || wanted == renderer.post.composite_variant {
         return;
     }
-    renderer.post.composite_variant = wanted;
-    let shader = renderer.post.shader.clone();
-    rebuild_post_pipelines(renderer, &shader);
+    let post = &mut renderer.post;
+    let (had, built) = (post.composite_variant, post.composite_pipeline.clone());
+    post.composite_variant = wanted;
+    if had.bloom != wanted.bloom {
+        let shader = post.shader.clone();
+        rebuild_post_pipelines(renderer, &shader);
+        return;
+    }
+    if !post.composites.iter().any(|(v, _)| *v == had) {
+        post.composites.push((had, built));
+    }
+    if let Some((_, kept)) = post.composites.iter().find(|(v, _)| *v == wanted) {
+        post.composite_pipeline = kept.clone();
+        return;
+    }
+    post.composite_pipeline = build_composite_pipeline(
+        &renderer.device,
+        &post.shader,
+        &post.post_bind_group_layout,
+        &post.composite_bloom_bind_group_layout,
+        &post.post_params_bind_group_layout,
+        post.exposure.as_ref().map(|e| &e.layout),
+        post.velocity.as_ref().map(|v| &v.layout),
+        post.local.as_ref().map(|l| &l.layout),
+        renderer.config.format,
+        wanted,
+    );
 }
 
 /// The source of the post shader: `display.wgsl` (the tone curves), `post_common.wgsl` (the parameters, the
 /// vignette and the dither, which both composites share), `post_bloom.wgsl` (the bloom's and the lens flare's
-/// passes) and then `main`, the composite itself.
+/// passes), `post_lens.wgsl` (the lens, the shutter and the water) and then `main`, the composite itself.
 pub(crate) fn post_shader_source(common: &str, main: &str) -> String {
     // The height fog first (`fog.wgsl`, the scene's own function: the composite mixes a fog in the display
     // encoding) and the way to the display, without their import paths, which are the composer's and not WGSL.
@@ -1353,8 +1420,11 @@ pub(crate) fn post_shader_source(common: &str, main: &str) -> String {
     };
     let fog = plain(crate::pipeline::shaders::FOG_WGSL);
     let display = plain(crate::pipeline::shaders::DISPLAY_WGSL);
-    let bloom = include_str!("shaders/post_bloom.wgsl");
-    format!("{fog}\n{display}\n{common}\n{bloom}\n{main}")
+    let (bloom, lens) = (
+        include_str!("shaders/post_bloom.wgsl"),
+        include_str!("shaders/post_lens.wgsl"),
+    );
+    format!("{fog}\n{display}\n{common}\n{bloom}\n{lens}\n{main}")
 }
 
 /// How the reduced composite is exposed besides the camera's own: by 1, or by what auto exposure left in the
@@ -1775,6 +1845,12 @@ fn composite_constants(
         ("DEBAND_DITHER", f64::from(u8::from(variant.deband_dither))),
         ("VIGNETTE", f64::from(u8::from(variant.vignette))),
         ("FILM_GRAIN", f64::from(u8::from(variant.film_grain))),
+        ("ABERRATION", f64::from(u8::from(variant.aberration))),
+        (
+            "DEPTH_OF_FIELD",
+            f64::from(u8::from(variant.depth_of_field)),
+        ),
+        ("MOTION_BLUR", f64::from(u8::from(variant.motion_blur))),
         ("COLOR_LUT", f64::from(variant.color_lut)),
         ("BLOOM", f64::from(u8::from(variant.bloom))),
     ]
@@ -1803,6 +1879,51 @@ crate::view_targets::screen_targets! {
         hdr_bind_group: wgpu::BindGroup,
         bloom: BloomChain,
         composite_bloom_bind_group: wgpu::BindGroup,
+    }
+}
+
+#[cfg(all(test, gizmo_forward_only))]
+mod composite_variant_tests {
+    use super::{sync_composite, CompositeVariant};
+    use crate::gpu_types::PostProcessUniforms;
+
+    /// Two views of a frame with lenses of their own, or a game that focuses and stops: each composite is
+    /// built once, and put back when it is asked for again. A new shader lets them all go.
+    #[test]
+    fn a_composite_asked_for_again_is_the_one_already_built() {
+        let _gpu = crate::test_gpu::gpu_lock();
+        if !pollster::block_on(crate::Renderer::headless_adapter_available()) {
+            eprintln!("skipped: no GPU");
+            return;
+        }
+        let mut renderer = pollster::block_on(crate::Renderer::new_headless(64, 64, None));
+        let plain = PostProcessUniforms::default();
+        let focused = PostProcessUniforms {
+            dof_blur_size: 8.0,
+            ..plain
+        };
+        sync_composite(&mut renderer, &plain);
+        let first = renderer.post.composite_pipeline.clone();
+        sync_composite(&mut renderer, &focused);
+        let second = renderer.post.composite_pipeline.clone();
+        assert!(first != second && renderer.post.composite_variant.depth_of_field);
+        for _ in 0..3 {
+            sync_composite(&mut renderer, &plain);
+            assert!(renderer.post.composite_pipeline == first);
+            sync_composite(&mut renderer, &focused);
+            assert!(renderer.post.composite_pipeline == second);
+        }
+        assert_eq!(
+            renderer.post.composite_variant,
+            CompositeVariant::of(&focused, false)
+        );
+
+        assert!(renderer.set_auto_exposure(Some(Default::default())));
+        sync_composite(&mut renderer, &plain);
+        assert!(
+            renderer.post.composite_pipeline != first,
+            "one from before the shader changed was put back"
+        );
     }
 }
 
@@ -1869,6 +1990,9 @@ mod srgb_tests {
             "DEBAND_DITHER",
             "VIGNETTE",
             "FILM_GRAIN",
+            "ABERRATION",
+            "DEPTH_OF_FIELD",
+            "MOTION_BLUR",
             "COLOR_LUT",
             "BLOOM",
         ] {
