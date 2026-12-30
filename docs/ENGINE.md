@@ -373,6 +373,10 @@ the first write (Unity's material instance — a hidden un-sharing).
 >     played from it played eight times, a hit predicted and corrected away could not be taken back, the opponent jumped
 >     to where the late input put them, and an animation trigger had no way to be late. `Cues` / `CueListener`,
 >     `RollbackSession::corrections`, `AnimationStateMachine::follow`. Found writing Çatı's second phase.
+> 27. ~~**A rollback match held only on a kind network between two alike machines.**~~ Linux and Windows parted in the last
+>     bit of a sine; an input lost nine times running, or overtaken by the next, was guessed at for good; two peers each
+>     waiting sent nothing and waited for ever; and nothing told the players that they had parted, or that the other was
+>     gone. `gizmo_math::portable`; acknowledged inputs; `desync`, `silence`, `peer_left`. Found by Çatı's third phase.
 
 > **2026-11-22 — five open items, each a piece of work of its own** *(all closed by 2026-11-23, with the three added after them)*. Found while splitting the
 > god functions and building `misket` and `rampa`; written down here so they are not lost, not as
@@ -2452,11 +2456,13 @@ word overshoots by ~40 because nearly every affected type explains the attribute
 ## 5. Determinism (reference)
 
 - The simulation state (Transform/Velocity/solver) runs entirely on **glam/f32**.
-- **Target:** same-platform replay + rollback bit-equality. Verified with `state_hash` +
-  a cross-process test.
-- **OUT of scope:** cross-platform bit-equal determinism — it requires an Fp32/softfloat
-  migration (the Q16.16 `Fp32` type EXISTS in gizmo-math but the sim does not use it,
-  experimental). It may become an optional feature after 1.0.
+- **Target:** replay + rollback bit-equality, on one platform and between x86-64 Linux and Windows. Verified with
+  `state_hash` + a cross-process test, and between systems by the bits `gizmo_math::portable`'s test pins and by
+  `gizmo-physics-rigid/tests/portable_math.rs`, which finds a call that asks the platform instead.
+- **This section said cross-platform equality needed a softfloat migration. It did not.** IEEE 754 fixes `+ − × ÷ √`, and
+  Rust neither contracts nor reorders them; only the C library's `sin`, `exp`, `atan2`… differed (measured 2026-12-30:
+  Linux against two Windows machines). `portable` carries them.
+- **OUT of scope:** equality between processor families. glam sums in another order on ARM and without SIMD; not measured.
 - The historical hashes appearing in this document (AAC365945335779E etc.) are point-in-time;
   they were superseded by later fixes — historical.
 - **What the snapshot carries is a compile-time decision (2026-08-14).** `snapshot()` and

@@ -64,6 +64,16 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   After a `restore_snapshot` they looked in the boxes of the future rolled back, and a fist that had landed hit nothing: the
   restore calls it, and a `RollbackSession` before each tick's inputs and its rule. Queries go through their candidates by id,
   so what they return no longer depends on the tree's history.
+- **One match, the same bits on Linux and on Windows.** `gizmo_math::portable` holds `sin`, `exp`, `atan2` and the rest from
+  a library the engine carries, and the physics crates, `sea` and `Rng` use it: they asked the platform's C library, whose
+  last bit differs. Four matches of Çatı, two minutes each: they had parted within twenty seconds, all 68 hashes agree
+  now. A rule both peers run should use it too. Results move in the last bits from the previous version's.
+- **A rollback match outlives a link that drops.** A peer sends each input until the other says it has it, and goes on
+  sending while it waits. It sent its last nine and no more: 0.2 s without a link, or packets overtaking each other, and
+  the two played different matches. One packet a tick in place of nine. The wire is `ROLLBACK_PROTOCOL` 2.
+- **`RollbackSession::desync`**, `silence`, `peer_left` and `leave`: the peers compare states every half second and say when
+  they simulate different matches (`hash_state_with` adds the game's own state); how long the peer has not been heard; and
+  whether it left, or was started again.
 - **`rollback::Cues` and `CueListener`**: what a rule says happened (a hit, a crate broken), kept in the state that is rolled
   back, and a listener outside it that says which are new and which were taken back. A hit re-simulated eight times is
   heard once, one a correction moved by a tick is the same hit, and one that never happened is `withdrawn`.

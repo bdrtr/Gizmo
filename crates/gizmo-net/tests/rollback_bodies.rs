@@ -125,8 +125,8 @@ fn input(player: u64, tick: u64) -> PlayerInput {
     }
     // Toward the other, mostly.
     let toward = if player == 0 { 1 } else { -1 };
-    input.joystick_x = if r % 4 == 0 { -90 } else { 110 } * toward;
-    if tick % 5 == 0 {
+    input.joystick_x = if r.is_multiple_of(4) { -90 } else { 110 } * toward;
+    if tick.is_multiple_of(5) {
         input.buttons = [THROW, HIT, HIT, 0][(r >> 8) as usize % 4];
     }
     input
