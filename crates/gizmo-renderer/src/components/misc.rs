@@ -644,6 +644,12 @@ pub struct ParticleEmitter {
     /// only be thrown up and fall back.
     #[serde(default = "full_gravity")]
     pub gravity_scale: f32,
+    /// How much of their light is their own where the system's particles are lit
+    /// (`GpuParticleSystem::lit`): `0` (the default) is lit as smoke and dust are, `1` gives off its
+    /// colour in the dark, as sparks and embers do. Lit or not was one switch for every particle
+    /// there was until 2026-12-30, so a scene had shaded smoke or bright sparks.
+    #[serde(default)]
+    pub glow: f32,
     /// The texture each particle is drawn with; `None` draws an untextured billboard.
     pub texture_source: Option<String>,
     /// While false the emitter spawns nothing. Existing particles still live out their lifespan.
@@ -681,6 +687,7 @@ impl ParticleEmitter {
             color_start: gizmo_math::Vec4::new(1.0, 0.5, 0.1, 1.0),
             color_end: gizmo_math::Vec4::new(1.0, 0.2, 0.0, 0.0),
             gravity_scale: 1.0,
+            glow: 0.0,
             texture_source: None,
             is_active: true,
         }

@@ -38,9 +38,12 @@ pub struct GpuParticle {
     /// pulls it: `1` falls as every particle did before this, `0` floats, below `0` rises — smoke and
     /// steam, which climb at `-gravity_scale × gravity / drag` once the drag has caught up.
     pub gravity_scale: f32,
-    /// Padding to 80 bytes — and to a whole `vec4` attribute slot, since the sizes are read as
-    /// one.
-    pub _padding: f32,
+    /// How much of its light is its own where the system's particles are lit
+    /// ([`GpuParticleSystem::lit`](super::GpuParticleSystem::lit)): `0` is lit as the rest are, `1`
+    /// gives off its colour whatever falls on it — a spark in a scene whose smoke is shaded. With
+    /// the system unlit every particle does. The 80th byte ends here, and the `vec4` attribute the
+    /// sizes are read as.
+    pub glow: f32,
 }
 
 impl GpuParticle {

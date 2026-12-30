@@ -1324,7 +1324,7 @@ fn a_texture_camera_where_the_frames_camera_stands_draws_the_frames_picture() {
                 size_start: 0.12,
                 size_end: 0.12,
                 gravity_scale: 1.0,
-                _padding: 0.0,
+                glow: 0.0,
             })
             .collect();
         renderer
@@ -2060,7 +2060,7 @@ fn a_view_draws_what_the_frames_step_simulated() {
             size_start: 0.2,
             size_end: 0.2,
             gravity_scale: 1.0,
-            _padding: 0.0,
+            glow: 0.0,
         };
         renderer
             .gpu_particles

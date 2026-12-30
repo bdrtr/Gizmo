@@ -236,7 +236,7 @@ fn particle(emitter: &ParticleEmitter, origin: Vec3, rng: &mut gizmo_math::Rng) 
         size_start: emitter.size_start,
         size_end: emitter.size_end,
         gravity_scale: emitter.gravity_scale,
-        _padding: 0.0,
+        glow: emitter.glow,
     }
 }
 

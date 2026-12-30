@@ -157,7 +157,7 @@ pub(super) fn raindrops(eye: Vec3, ahead: Vec3, rain: f32, clock: f32) -> Vec<Gp
                 size_start: 0.06,
                 size_end: 0.06,
                 gravity_scale: 1.0,
-                _padding: 0.0,
+                glow: 0.0,
             }
         })
         .collect()

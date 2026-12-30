@@ -8729,7 +8729,7 @@ fn a_particle_stands_in_the_fog_of_war_where_it_is() {
                     size_start: 0.6,
                     size_end: 0.6,
                     gravity_scale: 0.0,
-                    _padding: 0.0,
+                    glow: 0.0,
                 }],
             );
         let f = render_world(&mut renderer, &mut world).await;
@@ -10749,7 +10749,7 @@ fn a_smoke_splits_the_volumetric_air_as_a_pane_does() {
                         size_start: 0.35,
                         size_end: 0.35,
                         gravity_scale: 1.0,
-                        _padding: 0.0,
+                        glow: 0.0,
                     })
                     .collect::<Vec<_>>(),
             ),
@@ -25948,7 +25948,7 @@ fn particles_far_from_the_worlds_origin_reach_the_frame() {
                     size_start: 0.3,
                     size_end: 0.3,
                     gravity_scale: 1.0,
-                    _padding: 0.0,
+                    glow: 0.0,
                 })
                 .collect();
             particles.spawn_particles(&renderer.queue, &batch);
@@ -25975,6 +25975,7 @@ fn particles_far_from_the_worlds_origin_reach_the_frame() {
 /// same particles 4.7 m from it, past its reach, almost none. A lit particle had a fixed 0.4 of
 /// ambient and no local light until 2026-11-20, so the far ones glowed grey as much as the near ones,
 /// and a wet street's spray was no brighter by its lamps (`particle_light` in `particle_render.wgsl`).
+/// A particle that glows there is as bright as if none were lit.
 #[test]
 #[ignore = "requires a GPU adapter"]
 fn a_lit_particle_is_lit_by_the_lights_round_it_and_dark_where_none_reaches() {
@@ -25987,7 +25988,7 @@ fn a_lit_particle_is_lit_by_the_lights_round_it_and_dark_where_none_reaches() {
         return;
     }
     // The frame with lit particles round each of `spots`, a lamp at (10, 2, 1.5) reaching 3 m.
-    async fn frame(spots: &[Vec3]) -> Vec<u8> {
+    async fn frame(spots: &[Vec3], glow: f32) -> Vec<u8> {
         let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
         renderer.taa = None;
         renderer.ssgi = None;
@@ -26036,7 +26037,7 @@ fn a_lit_particle_is_lit_by_the_lights_round_it_and_dark_where_none_reaches() {
                     size_start: 0.3,
                     size_end: 0.3,
                     gravity_scale: 1.0,
-                    _padding: 0.0,
+                    glow,
                 });
             }
         }
@@ -26055,9 +26056,10 @@ fn a_lit_particle_is_lit_by_the_lights_round_it_and_dark_where_none_reaches() {
             .sum::<u64>()
     };
     pollster::block_on(async {
-        let none = light(&frame(&[]).await);
-        let near = light(&frame(&[Vec3::new(10.0, 2.0, 0.0)]).await) - none;
-        let far = light(&frame(&[Vec3::new(10.0, 2.0, -3.2)]).await) - none;
+        let none = light(&frame(&[], 0.0).await);
+        let near = light(&frame(&[Vec3::new(10.0, 2.0, 0.0)], 0.0).await) - none;
+        let far = light(&frame(&[Vec3::new(10.0, 2.0, -3.2)], 0.0).await) - none;
+        let spark = light(&frame(&[Vec3::new(10.0, 2.0, -3.2)], 1.0).await) - none;
         // 84,803 and 956 when written; with the old fixed ambient and no local light, the far ones as
         // bright as the near.
         assert!(
@@ -26067,6 +26069,10 @@ fn a_lit_particle_is_lit_by_the_lights_round_it_and_dark_where_none_reaches() {
         assert!(
             far * 20 < near,
             "past its reach, on a dark night, they are dark: {far} against {near}"
+        );
+        assert!(
+            spark > 20 * far.max(100),
+            "a spark there gives off its own light among them: {spark} against {far}"
         );
     });
 }

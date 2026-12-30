@@ -212,7 +212,7 @@ pub(super) fn update(
                                 size_start: 0.2 + rand::random::<f32>() * 0.2, // Very small
                                 size_end: 0.8 + rand::random::<f32>() * 0.4,   // Small dissipation
                                 gravity_scale: 1.0,
-                                _padding: 0.0,
+                                glow: 0.0,
                             });
                         }
 

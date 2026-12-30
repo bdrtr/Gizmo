@@ -50,6 +50,9 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`ParticleEmitter::glow`**: how much of its light a particle gives off itself where the system's particles are lit
+  (`GpuParticleSystem::lit`), so that sparks are bright beside shaded smoke. `GpuParticle::glow` takes the place of its
+  `_padding`: a game that fills the record itself renames the field, `0.0` as it was.
 - **A split screen is heard from each player.** Every entity with an `AudioListener` has ears; only the first had. A
   sound is as loud as for the nearest one, its side and Doppler shift are blended by nearness so it passes from one
   player to the other without a jump, and each one's ears turn as the view nearest to it.

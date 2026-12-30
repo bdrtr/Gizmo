@@ -162,6 +162,10 @@ pub fn draw_particle_emitter_section(
                         ui.label("Yerçekimi (Gravity ×):");
                         ui.add(egui::Slider::new(&mut emitter.gravity_scale, -1.0..=2.0));
                     });
+                    ui.horizontal(|ui| {
+                        ui.label("Kendi ışığı (Glow):");
+                        ui.add(egui::Slider::new(&mut emitter.glow, 0.0..=1.0));
+                    });
                 });
             ui.separator();
         }
