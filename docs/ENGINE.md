@@ -251,7 +251,7 @@ the first write (Unity's material instance — a hidden un-sharing).
 >    it denied (the approach along the held contact's normal, as `kinematic_ccd_step` does for a
 >    kinematic body), measured against the hill and CCD tests the hold exists for.
 >
-> 12. **A stack of light, thin bodies sinks into itself under its own weight, and never sleeps.**
+> 12. ~~**A stack of light, thin bodies sinks into itself under its own weight, and never sleeps.**~~
 >    Five 3 mm coins (5 g) stacked stand at 240 Hz since their faces touch along a patch
 >    (`round_face`, 2026-11-26), but each layer is 0.4–0.6 mm into the next, more down the stack,
 >    and the top coin a few degrees over; at 60 Hz all twenty stacks of `coin_stacks.rs`'s seeds sink
@@ -267,6 +267,13 @@ the first write (Unity's material instance — a hidden un-sharing).
 >    this substep (`within_reach`, measured and taken out again) stood 14 of the 20 at 60 Hz, but cost
 >    the pile 7–25 % and the spheres 12–18 % at both rates, an extra GJK distance per near pair: it
 >    wants a cheaper test before it goes in.
+>    *Closed 2026-12-30 down to 60 Hz, and not by the speculative contact:* what the stack lacked was
+>    sweeps. What they leave unsolved of a substep's `g·dt` goes into the coins as depth. Of sixty
+>    stacks 36 stood at 60 Hz (5 asleep); 59 with 40 or 60 sweeps, and the speculative contact, tried
+>    again for thin pairs alone, added nothing to that. So an island of thin bodies is swept more at
+>    a coarse substep (`ConstraintSolver::thin_sweeps`): 58 stand and 41 sleep, as at 240 Hz. Islands
+>    of thicker bodies, and coins at 240 Hz, are swept as they were. Still open: at 30 Hz, where a
+>    substep's fall is 11 mm, no such stack stands.
 >
 > **Closed in the same sweep, each where it stands:** the irradiance volume "connected to nothing"
 > (it is drawn); no default font (`bundled-font`); no EQ or compressor (`gizmo_audio::{equalizer,

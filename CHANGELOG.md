@@ -883,6 +883,10 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A stack of coins stands at 60 physics substeps a second**, as it did at 240: of sixty stacks of five 3 mm coins 58
+  stand where 36 did, and 41 fall asleep where 5 did. The solver sweeps an island of thin bodies more at a coarse
+  substep. Nothing changes where no body is thinner than 2 cm or, for such
+  coins, at the default 240. At 30 a stack of coins still sinks.
 - **An irradiance volume costs a pixel about half of what it did**: its probes are read four floats at a time. Three
   over a 1080p floor, RTX 3050 Laptop: 2.45 → 1.5 ms on the desktop's path, 2.9 → 1.6 ms on the forward-only one.
 - **An irradiance probe inside a wall** no longer lights the rooms beside it with what it saw through the wall. It is
