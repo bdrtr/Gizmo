@@ -10,7 +10,7 @@
 //! carries `#[non_exhaustive]` from the workspace-wide 1.0 semver pass (adding a variant must
 //! not break downstream crates), so downstream `match`es need a wildcard arm.
 //!
-//! `Input` and `Hello` are driven by this crate. Nothing here emits a `Ping`, answers one
+//! `Hello`, `Inputs` and `Leave` are driven by this crate, and an `Input` is understood. Nothing here emits a `Ping`, answers one
 //! with a `Pong`, or acts on a `FullState`: those variants exist so an application (or a
 //! future resync path) can carry them over the same socket.
 
@@ -22,8 +22,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[non_exhaustive]
 pub enum NetworkPacket {
-    /// The packet sent most often during play.
-    /// It carries nothing but the player's inputs for that tick.
+    /// One tick's input and nothing else. [`RollbackSession`](super::RollbackSession) sends
+    /// [`Inputs`](Self::Inputs), and takes one of these in its turn.
     Input(PlayerInput),
 
     /// For measuring the latency between the two machines.
@@ -70,12 +70,32 @@ pub enum NetworkPacket {
         /// does is not, and tells its receiver that its own has arrived.
         answer: bool,
     },
+
+    /// The packet sent every tick, and while waiting: the inputs the peer has not said it has, and
+    /// how far this one has the peer's.
+    Inputs {
+        /// Which session sent it, drawn at random when it was made: a peer that was started again
+        /// is not the one the match was with.
+        run: u64,
+        /// The sender has the receiver's inputs for every tick before this one.
+        ack: u64,
+        /// The sender's inputs from the first the receiver has not acknowledged, tick by tick.
+        inputs: Vec<PlayerInput>,
+        /// A tick whose start can no longer change for the sender, and its state there, hashed.
+        checked: Option<(u64, u64)>,
+    },
+
+    /// The sender has left the match ([`RollbackSession::leave`](super::RollbackSession::leave)).
+    Leave {
+        /// The `run` of its [`Inputs`](Self::Inputs).
+        run: u64,
+    },
 }
 
 /// The rollback wire's version, carried in [`NetworkPacket::Hello`]. Raised whenever a packet's
 /// encoding changes, so two builds that would misread each other say so at the start instead of
 /// dropping each other's datagrams.
-pub const ROLLBACK_PROTOCOL: u32 = 1;
+pub const ROLLBACK_PROTOCOL: u32 = 2;
 
 #[cfg(test)]
 mod tests {

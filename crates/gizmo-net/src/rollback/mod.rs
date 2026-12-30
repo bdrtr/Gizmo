@@ -51,7 +51,7 @@ pub use input_buffer::{InputBuffer, PlayerInput};
 pub use manager::RollbackManager;
 pub use packet::{NetworkPacket, ROLLBACK_PROTOCOL};
 pub use session::{
-    ApplyInput, ApplyInputWith, Correction, Handshake, LoopbackTransport, Mismatch,
+    ApplyInput, ApplyInputWith, Correction, Desync, Handshake, LoopbackTransport, Mismatch,
     RollbackSession, StepRule, Transport,
 };
 pub use snapshot::{EntityState, PhysicsStateSnapshot, RollbackBuffer};
