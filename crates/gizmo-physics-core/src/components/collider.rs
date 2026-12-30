@@ -1354,8 +1354,8 @@ pub struct TriMeshShape {
     /// edge `i` being the one opposite the triangle's corner `i` — [`EDGE_FLAT`](Self::EDGE_FLAT),
     /// or a fold of more than 5° towards the side the triangle's winding faces away from
     /// ([`EDGE_RIDGE_FRONT`](Self::EDGE_RIDGE_FRONT): an edge that stands out on the front) or
-    /// towards it ([`EDGE_RIDGE_BACK`](Self::EDGE_RIDGE_BACK)). An edge with no triangle across it,
-    /// or with more than one, is flat. Measured once when the collider is built, from positions,
+    /// towards it ([`EDGE_RIDGE_BACK`](Self::EDGE_RIDGE_BACK)). An edge with no triangle across it
+    /// is [`EDGE_OPEN`](Self::EDGE_OPEN), and one with more than one is flat. Measured once when the collider is built, from positions,
     /// so triangles that share a corner by value rather than by index still meet; rebuilt on load.
     ///
     /// Contact generation needs it to tell a ridge, whose own normal a body may rest along, from
@@ -1366,13 +1366,15 @@ pub struct TriMeshShape {
 }
 
 impl TriMeshShape {
-    /// An edge that is flat, a mesh border or shared by more than two triangles.
+    /// An edge that is flat, or shared by more than two triangles.
     pub const EDGE_FLAT: u8 = 0;
     /// An edge folding away from the front (the side the winding's normal points to): convex
     /// seen from the front.
     pub const EDGE_RIDGE_FRONT: u8 = 1;
     /// An edge folding towards the front: convex seen from the back.
     pub const EDGE_RIDGE_BACK: u8 = 2;
+    /// An edge with no triangle across it: the mesh's border, the top of a wall one sheet thick.
+    pub const EDGE_OPEN: u8 = 3;
 
     /// What edge `edge` (opposite corner `edge`) of triangle `tri` is — one of the `EDGE_*`
     /// values.
@@ -1406,6 +1408,10 @@ fn mesh_ridges(vertices: &[Vec3], indices: &[u32]) -> Vec<u8> {
     let cos_fold = 5f32.to_radians().cos();
     let mut out = vec![0u8; tris];
     for owners in edges.values() {
+        if let &[(t, e)] = owners.as_slice() {
+            out[t] |= TriMeshShape::EDGE_OPEN << (2 * e);
+            continue;
+        }
         let &[(t, e), (u, f)] = owners.as_slice() else {
             continue;
         };

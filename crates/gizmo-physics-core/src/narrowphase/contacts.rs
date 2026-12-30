@@ -714,6 +714,67 @@ pub(super) fn clip_on_triangle(
     clip_to_reference(incident, &triangle, up, up.dot(triangle[0]), normal)
 }
 
+/// A box's or a hull's face lying over a surface's open `edge`, touching it along `normal` (the shape
+/// towards the surface): the two ends of what of the edge is under the face, at their depths. Empty
+/// when no face of the shape faces `normal`, and the caller keeps its one point.
+///
+/// One point along a metre of edge was at one end of it this substep and at the other the next, and
+/// the box sank at whichever had none.
+pub(super) fn clip_edge_on_face(
+    shape: &ColliderShape,
+    pos: Vec3,
+    rot: Quat,
+    edge: [Vec3; 2],
+    normal: Vec3,
+) -> Vec<ContactPoint> {
+    /// How nearly the face faces `normal` (the cosine): EPA's normal is up to 2° off it.
+    const FACING: f32 = 0.999;
+    let Some(face) = support_feature(shape, pos, rot, normal).filter(|f| f.len() >= 3) else {
+        return Vec::new();
+    };
+    let out = (face[1] - face[0])
+        .cross(face[2] - face[0])
+        .normalize_or_zero();
+    let out = if out.dot(normal) < 0.0 { -out } else { out };
+    if out.dot(normal) < FACING {
+        return Vec::new();
+    }
+    let centre = face.iter().copied().sum::<Vec3>() / face.len() as f32;
+    let (mut from, mut to) = (0.0f32, 1.0f32);
+    for (k, &a) in face.iter().enumerate() {
+        let side = (face[(k + 1) % face.len()] - a).cross(out);
+        let side = if side.dot(a - centre) < 0.0 {
+            -side
+        } else {
+            side
+        };
+        let (d0, d1) = (side.dot(edge[0] - a), side.dot(edge[1] - a));
+        if d0 > 0.0 && d1 > 0.0 {
+            return Vec::new();
+        }
+        if d0 > 0.0 {
+            from = from.max(d0 / (d0 - d1));
+        } else if d1 > 0.0 {
+            to = to.min(d0 / (d0 - d1));
+        }
+    }
+    if from > to {
+        return Vec::new();
+    }
+    let ends = [from, to]
+        .into_iter()
+        .filter_map(|s| {
+            let p = edge[0].lerp(edge[1], s);
+            Some(mk_contact(
+                p,
+                normal,
+                patch_depth(out.dot(face[0] - p), 1e-4)?,
+            ))
+        })
+        .collect();
+    touching_patch(ends)
+}
+
 /// `polygon` (the incident face's corners) clipped to the sides of the `reference` face — its
 /// corners counter-clockwise about `ref_n`, its outward normal, with `ref_n · x = ref_offset` on
 /// it — and the points of what is left that lie behind the reference face, as contacts along
