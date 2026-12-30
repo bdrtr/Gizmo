@@ -1405,7 +1405,7 @@ fn mesh_ridges(vertices: &[Vec3], indices: &[u32]) -> Vec<u8> {
                 .push((t, edge));
         }
     }
-    let cos_fold = 5f32.to_radians().cos();
+    let cos_fold = gizmo_math::portable::cos(5f32.to_radians());
     let mut out = vec![0u8; tris];
     for owners in edges.values() {
         if let &[(t, e)] = owners.as_slice() {

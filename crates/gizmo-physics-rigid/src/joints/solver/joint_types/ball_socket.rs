@@ -86,7 +86,7 @@ impl JointSolver {
         // still 2·sin(θ/2) < θ, i.e. systematically permissive.
         let needs_swing = data.use_cone_limit || data.use_swing_limits;
         let swing_angle = if needs_swing {
-            2.0 * swing_quat.w.abs().clamp(0.0, 1.0).acos()
+            2.0 * gizmo_math::portable::acos(swing_quat.w.abs().clamp(0.0, 1.0))
         } else {
             0.0
         };
@@ -124,7 +124,7 @@ impl JointSolver {
         if data.use_twist_limit && data.twist_axis.length_squared() > 1e-6 {
             let axis_local = data.twist_axis.normalize();
             let proj = Vec3::new(q.x, q.y, q.z).dot(axis_local);
-            let twist_angle = 2.0 * proj.atan2(q.w);
+            let twist_angle = 2.0 * gizmo_math::portable::atan2(proj, q.w);
             let axis_world = transforms[idx_a].rotation * axis_local;
             if twist_angle > data.twist_upper {
                 self.apply_angular_constraint_soft(

@@ -360,7 +360,7 @@ fn clear_of_walls(
     /// A side this near upright is a wall whatever the character's height above its edge.
     const UPRIGHT: f32 = 0.05;
     let body = Collider::capsule(radius, (height * 0.5 - radius).max(0.0)).shape;
-    let too_steep = kcc.max_slope_angle.cos();
+    let too_steep = gizmo_math::portable::cos(kcc.max_slope_angle);
     let falling = !kcc.is_grounded && vel.linear.y <= 0.0;
     let mut budget = CLEAR_SPEED * dt;
     for _ in 0..4 {
@@ -924,7 +924,7 @@ fn climb_out(
     let (d, normal) = top?;
     let top_y = reach_top + 0.05 - d;
     // A ledge, not the bottom it is already over; and one it can stand on.
-    if top_y <= feet + 0.05 || normal.y < kcc.max_slope_angle.cos() {
+    if top_y <= feet + 0.05 || normal.y < gizmo_math::portable::cos(kcc.max_slope_angle) {
         return None;
     }
     // Room to stand: nothing over the ledge within the character's height.

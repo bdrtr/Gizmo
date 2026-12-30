@@ -73,6 +73,8 @@ pub mod frustum;
 /// two are deliberately separate and must not be assumed interchangeable.
 pub mod ray;
 
+pub mod portable;
+
 /// A seeded SplitMix64 generator ([`Rng`]) — the engine's own, so a game no longer carries a
 /// hand-rolled xorshift or puts `rand`'s types in its code. Same seed, same sequence, on every
 /// platform.

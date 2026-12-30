@@ -53,7 +53,7 @@ impl KinematicTarget {
         if delta.w < 0.0 {
             delta = -delta;
         }
-        let (axis, angle) = delta.to_axis_angle();
+        let (axis, angle) = gizmo_math::portable::to_axis_angle(delta);
         let angular = if angle.is_finite() && angle > 1e-7 {
             axis * (angle / dt)
         } else {

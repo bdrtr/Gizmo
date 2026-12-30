@@ -30,7 +30,7 @@ fn ackermann_steering_angle(
     if turn_radius.abs() < 1e4 {
         // Inner wheel (left on a left turn) subtracts half-track → tighter angle.
         let sign = if is_left { -1.0 } else { 1.0 };
-        (wheelbase / (turn_radius + sign * track_width * 0.5)).atan()
+        gizmo_math::portable::atan(wheelbase / (turn_radius + sign * track_width * 0.5))
     } else {
         steer_angle
     }
@@ -63,7 +63,7 @@ fn lift_pressure(exponent: f32, speed: f32, q: f32) -> f32 {
     if exponent == 2.0 {
         q
     } else {
-        0.5 * 1.225 * speed.powf(exponent)
+        0.5 * 1.225 * gizmo_math::portable::powf(speed, exponent)
     }
 }
 
@@ -304,7 +304,7 @@ pub fn update_vehicle_with_query(
     // in yaw, where positive turns the wheels left about +Y — hence the sign.
     let steer_angle = -vehicle.steering_input * vehicle.max_steering_angle;
     let turn_radius = if steer_angle.abs() > 0.01 {
-        vehicle.tuning.wheelbase / steer_angle.tan()
+        vehicle.tuning.wheelbase / gizmo_math::portable::tan(steer_angle)
     } else {
         f32::MAX
     };
@@ -945,7 +945,7 @@ impl Tyre {
             weather_grip,
             ..
         } = *step;
-        let steering_rot = Quat::from_axis_angle(up, wheel.steering_angle);
+        let steering_rot = gizmo_math::portable::from_axis_angle(up, wheel.steering_angle);
         let wheel_forward = steering_rot.mul_vec3(forward).normalize();
         let wheel_right = steering_rot.mul_vec3(right).normalize();
 
@@ -956,7 +956,7 @@ impl Tyre {
         let ref_vel = v_long.abs().max(0.5);
 
         // Lateral slip angle [rad]
-        let slip_angle = -(v_lat / ref_vel).atan();
+        let slip_angle = -gizmo_math::portable::atan(v_lat / ref_vel);
 
         // The traction weight counts while the wheel is driven forward (`traction_circle_weight`).
         let fx_weight = if wheel.drive_torque > 1.0 {
@@ -1090,7 +1090,10 @@ fn traction_control(
         return;
     };
     if wheel.drive_torque.abs() > 1.0 && wheel.radius > 1e-4 {
-        let spin_margin = target * tyre.ref_vel.max(tyre.v_long.hypot(tyre.v_lat));
+        let spin_margin = target
+            * tyre
+                .ref_vel
+                .max(gizmo_math::portable::hypot(tyre.v_long, tyre.v_lat));
         let hi = (tyre.v_long + spin_margin) / wheel.radius;
         let lo = (tyre.v_long - spin_margin) / wheel.radius;
         let pre_clamp_ω = wheel.angular_velocity;
@@ -1195,13 +1198,13 @@ fn contact_force(
     // And it holds at a place, not only against a speed: gravity moves the car on after the tyres have
     // had their say, every step.
     let locked = wheel.brake_torque > 0.0 && wheel.angular_velocity == 0.0;
-    if locked && tyre.v_long.hypot(tyre.v_lat) < 0.5 {
+    if locked && gizmo_math::portable::hypot(tyre.v_long, tyre.v_lat) < 0.5 {
         /// The share of the way back asked for in one step.
         const BACK: f32 = 0.2;
         let away = hit_point - *wheel.holding.get_or_insert(hit_point);
         let along = tyre.v_long + away.dot(tyre.forward) * BACK / dt;
         let across = tyre.v_lat + away.dot(tyre.right) * BACK / dt;
-        let total = along.hypot(across);
+        let total = gizmo_math::portable::hypot(along, across);
         if total <= f32::EPSILON {
             return Vec3::ZERO;
         }
@@ -1214,7 +1217,7 @@ fn contact_force(
             -v / (inv_mass * dt * grounded_share)
         };
         let (long, lat) = (wanted(along, tyre.forward), wanted(across, tyre.right));
-        let asked = long.hypot(lat);
+        let asked = gizmo_math::portable::hypot(long, lat);
         // More than the grip there is: it slides, and takes hold where it stops.
         let share = if asked > grip {
             wheel.holding = None;

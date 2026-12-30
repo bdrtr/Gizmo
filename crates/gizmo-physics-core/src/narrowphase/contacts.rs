@@ -494,9 +494,8 @@ pub(super) fn polyhedral_face(
     let v = local_n.cross(u);
     local.sort_by(|a, b| {
         let (pa, pb) = (*a - centre, *b - centre);
-        pa.dot(v)
-            .atan2(pa.dot(u))
-            .total_cmp(&pb.dot(v).atan2(pb.dot(u)))
+        let angle = |p: Vec3| gizmo_math::portable::atan2(p.dot(v), p.dot(u));
+        angle(pa).total_cmp(&angle(pb))
     });
     local.dedup_by(|a, b| (*a - *b).length_squared() < 1e-12);
     let normal = rot * local_n;
@@ -535,7 +534,11 @@ pub(super) fn support_feature(
         (0..8)
             .map(|k| {
                 let a = k as f32 * std::f32::consts::TAU / 8.0;
-                Vec3::new(radius * a.cos(), y, radius * a.sin())
+                Vec3::new(
+                    radius * gizmo_math::portable::cos(a),
+                    y,
+                    radius * gizmo_math::portable::sin(a),
+                )
             })
             .collect()
     };
@@ -607,7 +610,12 @@ fn round_face(shape: &ColliderShape, pos: Vec3, rot: Quat, dir: Vec3) -> Option<
     let corners: Vec<Vec3> = (0..8)
         .map(|k| {
             let a = turn * k as f32 * std::f32::consts::TAU / 8.0;
-            pos + rot * Vec3::new(radius * a.cos(), y, radius * a.sin())
+            pos + rot
+                * Vec3::new(
+                    radius * gizmo_math::portable::cos(a),
+                    y,
+                    radius * gizmo_math::portable::sin(a),
+                )
         })
         .collect();
     let normal = rot * up;

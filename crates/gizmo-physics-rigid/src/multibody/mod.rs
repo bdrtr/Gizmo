@@ -352,7 +352,7 @@ impl ArticulatedLink {
         let (local_rot, local_trans) = match self.joint_type {
             JointType::Fixed => (Quat::IDENTITY, Vec3::ZERO),
             JointType::Revolute(axis) => (
-                Quat::from_axis_angle(axis.normalize_or_zero(), self.q),
+                gizmo_math::portable::from_axis_angle(axis.normalize_or_zero(), self.q),
                 Vec3::ZERO,
             ),
             JointType::Prismatic(axis) => (Quat::IDENTITY, axis.normalize_or_zero() * self.q),

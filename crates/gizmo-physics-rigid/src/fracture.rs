@@ -317,8 +317,10 @@ pub fn voronoi_shatter(extents: Vec3, num_pieces: u32, seed: u64) -> Vec<Procedu
                 face_verts.sort_by(|a, b| {
                     let dir_a = *a - face_center;
                     let dir_b = *b - face_center;
-                    let angle_a = f32::atan2(dir_a.dot(tangent), dir_a.dot(bitangent));
-                    let angle_b = f32::atan2(dir_b.dot(tangent), dir_b.dot(bitangent));
+                    let angle_a =
+                        gizmo_math::portable::atan2(dir_a.dot(tangent), dir_a.dot(bitangent));
+                    let angle_b =
+                        gizmo_math::portable::atan2(dir_b.dot(tangent), dir_b.dot(bitangent));
                     angle_a
                         .partial_cmp(&angle_b)
                         .unwrap_or(std::cmp::Ordering::Equal)

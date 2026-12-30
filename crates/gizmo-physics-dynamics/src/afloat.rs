@@ -68,13 +68,13 @@ impl Swell {
         let tau = std::f32::consts::TAU;
         let k = tau / self.length.max(1e-3);
         let w = tau / self.period.max(1e-3);
-        let (s, c) = self.heading.sin_cos();
+        let (s, c) = gizmo_math::portable::sin_cos(self.heading);
         let along = x * c + z * s;
         // The cross train: shorter, faster, turned 0.6 rad off the main one.
-        let (s2, c2) = (self.heading + 0.6).sin_cos();
+        let (s2, c2) = gizmo_math::portable::sin_cos(self.heading + 0.6);
         let across = x * c2 + z * s2;
-        self.height * (k * along - w * time).sin()
-            + 0.5 * self.height * (1.6 * k * across - 1.3 * w * time + 1.0).sin()
+        self.height * gizmo_math::portable::sin(k * along - w * time)
+            + 0.5 * self.height * gizmo_math::portable::sin(1.6 * k * across - 1.3 * w * time + 1.0)
     }
 }
 
@@ -183,15 +183,14 @@ impl Afloat {
         );
         let heave = (bow + stern + starboard + port + at(position)) / 5.0;
         let limit = self.max_tilt.max(0.0);
-        let pitch = (bow - stern)
-            .atan2(self.length.max(1e-3))
-            .clamp(-limit, limit);
-        let roll = (starboard - port)
-            .atan2(self.beam.max(1e-3))
-            .clamp(-limit, limit);
-        let yaw = (-forward.x).atan2(-forward.z);
-        let rotation =
-            Quat::from_rotation_y(yaw) * Quat::from_rotation_x(pitch) * Quat::from_rotation_z(roll);
+        let pitch =
+            gizmo_math::portable::atan2(bow - stern, self.length.max(1e-3)).clamp(-limit, limit);
+        let roll =
+            gizmo_math::portable::atan2(starboard - port, self.beam.max(1e-3)).clamp(-limit, limit);
+        let yaw = gizmo_math::portable::atan2(-forward.x, -forward.z);
+        let rotation = gizmo_math::portable::from_axis_angle(Vec3::Y, yaw)
+            * gizmo_math::portable::from_axis_angle(Vec3::X, pitch)
+            * gizmo_math::portable::from_axis_angle(Vec3::Z, roll);
         (
             Vec3::new(position.x, level - self.draft + heave, position.z),
             rotation,

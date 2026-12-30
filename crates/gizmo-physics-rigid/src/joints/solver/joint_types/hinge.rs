@@ -96,7 +96,7 @@ impl JointSolver {
             } else {
                 -1.0
             };
-            data.current_angle = sign * cos_a.acos();
+            data.current_angle = sign * gizmo_math::portable::acos(cos_a);
 
             // 4. Angle limits
             if data.use_limits {

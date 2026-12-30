@@ -572,7 +572,7 @@ fn foresee_kinematic_moves(
     colliders: &mut [(BodyHandle, Transform, Collider)],
     dt: f32,
 ) -> Moves {
-    use gizmo_math::{Quat, Vec3};
+    use gizmo_math::Vec3;
     use gizmo_physics_rigid::components::KinematicTarget;
     let bodies = world.query::<&RigidBody>();
     let targets = world.query::<&KinematicTarget>();
@@ -608,8 +608,9 @@ fn foresee_kinematic_moves(
             }
             let velocity = velocities.get(entity)?;
             transform.position += velocity.linear * dt;
-            transform.rotation =
-                (Quat::from_scaled_axis(velocity.angular * dt) * transform.rotation).normalize();
+            transform.rotation = (gizmo_math::portable::from_scaled_axis(velocity.angular * dt)
+                * transform.rotation)
+                .normalize();
             Some((velocity.linear, velocity.angular))
         })
         .collect()

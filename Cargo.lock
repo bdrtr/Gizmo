@@ -3002,6 +3002,7 @@ dependencies = [
  "bevy_picking",
  "criterion",
  "glam",
+ "libm",
  "rand 0.10.2",
  "serde",
 ]

@@ -135,8 +135,8 @@ impl Integrator {
 
         // ── Exponential damping ───────────────────────────────────────────
         // exp(-d*dt) keeps energy decay frame-rate independent.
-        vel.linear *= (-rb.linear_damping * dt).exp();
-        vel.angular *= (-rb.angular_damping * dt).exp();
+        vel.linear *= gizmo_math::portable::exp(-rb.linear_damping * dt);
+        vel.angular *= gizmo_math::portable::exp(-rb.angular_damping * dt);
 
         // ── Axis locks (e.g. 2.5-D platformer) ───────────────────────────
         let pre_lin = vel.linear;
@@ -478,11 +478,11 @@ impl Turn {
 
     /// The rotation a body at `from` has after `share` of the turn.
     pub(crate) fn at(&self, from: Quat, share: f32) -> Quat {
-        let turned = Quat::from_scaled_axis(self.world * share) * from;
+        let turned = gizmo_math::portable::from_scaled_axis(self.world * share) * from;
         if self.own == Vec3::ZERO {
             turned.normalize()
         } else {
-            (turned * Quat::from_scaled_axis(self.own * share)).normalize()
+            (turned * gizmo_math::portable::from_scaled_axis(self.own * share)).normalize()
         }
     }
 

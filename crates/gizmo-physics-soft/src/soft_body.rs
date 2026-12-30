@@ -772,7 +772,7 @@ impl SoftBodyMesh {
                 return None;
             }
             let f_inv_t = f.inverse().transpose();
-            let ln_j = j.ln();
+            let ln_j = gizmo_math::portable::ln(j);
             let p = f_inv_t * (-self.mu) + f * self.mu + f_inv_t * (self.lambda * ln_j);
             let h = p * elem.inv_rest_matrix.transpose() * elem.rest_volume;
             let f1 = -h.col(0);
@@ -838,7 +838,7 @@ impl SoftBodyMesh {
             // path comes here too: its shader once had its own integrator, which applied
             // `max(1 - damping*dt, 0)`, a rate reading that damped ~99x harder at the 0.99
             // default (`tests/cpu_gpu_parity.rs`).
-            node.velocity *= self.damping.powf(dt);
+            node.velocity *= gizmo_math::portable::powf(self.damping, dt);
 
             let next_pos = node.position + node.velocity * dt;
 
