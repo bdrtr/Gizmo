@@ -8,7 +8,7 @@ struct Particle {
     size_start: f32,
     size_end: f32,
     gravity_scale: f32, // how much of the gravity pulls it: 1 falls, 0 floats, below 0 rises
-    padding: f32,
+    glow: f32, // the drawing's: how much of its light is its own
 }
 
 struct SimParams {

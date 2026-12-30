@@ -34,7 +34,7 @@ struct ParticleInstance {
     @location(0) pos_life: vec4<f32>, // xyz: pos, w: life
     @location(1) vel_maxlife: vec4<f32>, // xyz: vel, w: max_life
     @location(2) color: vec4<f32>,       
-    @location(3) sizes: vec4<f32>, // x: start_size, y: end_size
+    @location(3) sizes: vec4<f32>, // x: start_size, y: end_size, w: glow
     @location(5) color_end: vec4<f32>, // the tint at death (4 is the quad's corner)
 };
 
@@ -51,6 +51,8 @@ struct VertexOutput {
     @location(6) light: vec3<f32>,
     // What the fog of war does at the particle's centre (`fog_of_war_shade`).
     @location(7) shade: vec2<f32>,
+    // How much of its light is its own, where the particles are lit.
+    @location(8) @interpolate(flat) glow: f32,
 };
 
 const PI: f32 = 3.14159265;
@@ -119,6 +121,7 @@ fn vs_main(
         out.bb_up = vec3<f32>(0.0, 1.0, 0.0);
         out.light = vec3<f32>(0.0);
         out.shade = vec2<f32>(1.0, 0.0);
+        out.glow = 0.0;
         return out;
     }
 
@@ -165,6 +168,7 @@ fn vs_main(
     out.progress = progress;
     out.bb_right = right;
     out.bb_up = up;
+    out.glow = clamp(instance.sizes.w, 0.0, 1.0);
     out.light = vec3<f32>(0.0);
     if (flipbook_cfg.z > 0.5) {
         out.light = particle_light(instance.pos_life.xyz, to_camera);
@@ -233,7 +237,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // Lit: the sky's and the local lights' light at the particle's centre (`particle_light`), and the
     // sun's through the billboard taken as a sphere — a spherical normal, half-Lambert — so a puff is
     // bright on its sunlit side and shaded on the other. Over π, as every matt surface's. Off, the
-    // particle gives off its own light (sparks, fire).
+    // particle gives off its own light (sparks, fire), as it does by its share of `glow`.
     if (flipbook_cfg.z > 0.5) {
         let r2 = clamp(dot(in.uv, in.uv), 0.0, 1.0);
         let zc = sqrt(1.0 - r2);
@@ -244,7 +248,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
             let ndl = dot(n, normalize(scene.sun_direction.xyz)) * 0.5 + 0.5; // half-lambert
             lightv += scene.sun_color.rgb * scene.sun_color.w * ndl / PI;
         }
-        base_rgb *= lightv;
+        base_rgb *= mix(lightv, vec3<f32>(1.0), in.glow);
     }
 
     // SOFT PARTICLES: sahne derinliğini oku → dünya konumunu geri-projekte et → parçacık ile

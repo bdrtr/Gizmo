@@ -74,7 +74,8 @@ pub struct GpuParticleSystem {
     /// Is the flipbook on (the FS samples the atlas rather than a procedural disc)? Off by
     /// default, so existing spark/dust effects are unchanged; a smoke demo turns it on.
     pub flipbook_on: bool,
-    /// Whether the particles are lit, as smoke, dust and spray are, rather than giving off their own
+    /// Whether the particles are lit — all but what each has of its own
+    /// ([`GpuParticle::glow`]) — as smoke, dust and spray are, rather than giving off their own
     /// light, as sparks and fire do (off, the default). Lit, a particle takes the sky's light
     /// (`scene_environment`), the sun's through a spherical normal — one side of a puff bright, the
     /// other shaded — and the frame's local lights at its centre, through their cones and cookies and
@@ -109,7 +110,7 @@ impl GpuParticleSystem {
                 size_start: 0.0,
                 size_end: 0.0,
                 gravity_scale: 1.0,
-                _padding: 0.0,
+                glow: 0.0,
             });
         }
 
@@ -798,7 +799,7 @@ pub fn explosion_particles(
             size_start: 0.1 + rand::random::<f32>() * 0.2,
             size_end: 0.0,
             gravity_scale: 1.0,
-            _padding: 0.0,
+            glow: 0.0,
         });
     }
     new_particles
@@ -970,7 +971,7 @@ mod tests {
                 size_start: 1.0,
                 size_end: 1.0,
                 gravity_scale,
-                _padding: 0.0,
+                glow: 0.0,
             };
             system.spawn_particles(&queue, &[at(1.0), at(0.0), at(-0.2)]);
             system.update_params(&queue, 1.0 / 60.0, 0.0);

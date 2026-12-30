@@ -349,6 +349,9 @@ the first write (Unity's material instance — a hidden un-sharing).
 >    found the emitter: a tyre at 72 m/s left a puff every 1.2 m. *Found and closed 2026-12-30*, writing
 >    `dugum`. Each is put where the emitter was when it was due (`ParticleEmitter::path`); a jump leaves
 >    nothing along it, and an emitter that stands still puts out as before.
+> 19. ~~**Smoke was shaded or sparks were bright, not both.**~~ Whether particles are lit was the system's
+>    one switch, so a lit scene's sparks went dark at night. *Found and closed 2026-12-30*, writing
+>    `dugum`: `ParticleEmitter::glow` and `GpuParticle::glow`, in the four bytes that were padding.
 
 > **2026-11-22 — five open items, each a piece of work of its own** *(all closed by 2026-11-23, with the three added after them)*. Found while splitting the
 > god functions and building `misket` and `rampa`; written down here so they are not lost, not as
