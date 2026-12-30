@@ -331,6 +331,13 @@ the first write (Unity's material instance — a hidden un-sharing).
 >    how near they are (`Hearing`): it does not jump where the nearest changes. A split screen's cameras
 >    are not listeners by themselves, since a minimap is such a camera too. Left: the mix has one
 >    reverb, so a zone only one of two players is in is heard at half by both.
+>
+> 16. ~~**A sound mounted on something was heard at the world's origin.**~~ The ears were placed through
+>    their parents and the sounds were not: an `AudioSource`, and a `ReverbZone`, on a child was read off
+>    its own `Transform`, which is local. A car's engine and tyres are two sounds, so two children, and
+>    both played from beside (0, 0, 0). *Found and closed 2026-12-30*, writing `dugum`. The place is
+>    `world_position`'s, the speed for the Doppler shift is that of what it is mounted on, for the ears
+>    too, and `SoundOcclusion` does not take that body for a wall.
 
 > **2026-11-22 — five open items, each a piece of work of its own** *(all closed by 2026-11-23, with the three added after them)*. Found while splitting the
 > god functions and building `misket` and `rampa`; written down here so they are not lost, not as
