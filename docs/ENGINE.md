@@ -380,6 +380,9 @@ the first write (Unity's material instance — a hidden un-sharing).
 > 28. ~~**Two rollback peers had an address to type, and no way in from another home.**~~ Invites, the router's port and
 >     the relay were the client-server sessions' only. `rollback::InvitedTransport` opens the same ways for a match
 >     without a server. (`gizmo-net/tests/rollback_invite.rs`.)
+> 29. ~~**A covered window stopped the game.**~~ The display gives an unseen window no image, the draw waits for it and
+>     the loop waited for the draw. `gizmo-app/src/windowed/unseen.rs`: such a frame is played undrawn. Measured on
+>     Wayland; a minimized window on Windows takes the same path and has not been seen to.
 
 > **2026-11-22 — five open items, each a piece of work of its own** *(all closed by 2026-11-23, with the three added after them)*. Found while splitting the
 > god functions and building `misket` and `rampa`; written down here so they are not lost, not as

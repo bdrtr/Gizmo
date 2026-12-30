@@ -181,6 +181,17 @@ pub struct App<State: 'static = ()> {
     frame_ended_at: Option<FrameInstant>,
     /// The pacing delay's end: the next frame is not requested before it.
     next_frame_at: Option<FrameInstant>,
+    /// Whether frames are played without being drawn (`unseen`).
+    unseen: unseen::Unseen,
+    /// When a frame was asked for and has not come: a minimized window may get none.
+    asked_at: Option<FrameInstant>,
+    /// A resize that came while the draw waited for the display.
+    resized: Option<winit::dpi::PhysicalSize<u32>>,
+    /// The stage's part of a frame that is not drawn ([`RenderStage::undrawn`]).
+    undrawn: fn(&mut World),
+    /// The overlay UI's textures of the frames that were not drawn: it hands each over once.
+    #[cfg(feature = "egui")]
+    kept_textures: egui::TexturesDelta,
     /// The cursor last applied to `window` — see `apply_cursor`; `None` applies the next one
     /// whatever it is (the pointer came back into the window, where `egui_winit` re-sets its own).
     applied_cursor: Option<AppliedCursor>,
@@ -245,6 +256,7 @@ mod lifecycle;
 mod pacing;
 mod pipeline;
 mod stage;
+mod unseen;
 
 use pipeline::FramePipeline;
 pub use stage::{ConditionalSend, RenderStage};

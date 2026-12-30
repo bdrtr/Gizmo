@@ -26,12 +26,15 @@ pub(crate) struct DrawReport {
     /// The swapchain is stale (`Outdated`/`Lost`) and has to be configured again — by the loop, at
     /// the sync point, where nothing else submits (see `draw_and_present`).
     pub(crate) reconfigure: bool,
+    /// The frame was handed to the display; `false` when there was no image to draw it into.
+    pub(crate) presented: bool,
 }
 
 impl DrawReport {
     fn merge(&mut self, other: DrawReport) {
         self.exit |= other.exit;
         self.reconfigure |= other.reconfigure;
+        self.presented |= other.presented;
         // The latest frame's: the reports between two syncs are of one frame at most.
         self.busy = other.busy;
     }
@@ -164,6 +167,28 @@ impl<G: ConditionalSend + 'static> FramePipeline<G> {
             .expect("the draw's side is home after a sync")
     }
 
+    /// Waits for a draw in flight for at most `limit`, and says whether the draw's side is home. One
+    /// that panicked panics here, as at a [`sync`](Self::sync).
+    pub(crate) fn sync_within(&mut self, limit: std::time::Duration) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.home.is_none() {
+            if let Some(thread) = self.thread.as_ref() {
+                match thread.done.recv_timeout(limit) {
+                    Ok((side, report)) => {
+                        self.home = Some(side);
+                        self.report.merge(report);
+                    }
+                    Err(mpsc::RecvTimeoutError::Timeout) => return false,
+                    Err(mpsc::RecvTimeoutError::Disconnected) => {
+                        self.sync();
+                    }
+                }
+            }
+        }
+        let _ = limit;
+        true
+    }
+
     /// Draws a frame: now, or on the render thread. The draw's side is away until the next
     /// [`sync`](Self::sync).
     pub(crate) fn draw(&mut self, job: DrawJob<G>) {
@@ -212,6 +237,32 @@ impl<G> Drop for RenderThread<G> {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    /// A draw the display holds is not waited for longer than asked, and is there when it is done.
+    #[test]
+    fn a_held_draw_is_waited_for_only_so_long() {
+        let mut pipe = FramePipeline::threaded(0u32);
+        assert!(pipe.sync_within(Duration::ZERO));
+        let (let_go, held) = mpsc::channel::<()>();
+        pipe.draw(Box::new(move |n| {
+            let _ = held.recv();
+            *n += 1;
+            DrawReport {
+                presented: true,
+                ..DrawReport::default()
+            }
+        }));
+        assert!(!pipe.sync_within(Duration::ZERO));
+        assert!(!pipe.sync_within(Duration::from_millis(20)));
+        assert!(!pipe.take_report().presented);
+        let_go.send(()).unwrap();
+        assert!(pipe.sync_within(Duration::from_secs(20)));
+        assert_eq!(*pipe.sync(), 1);
+        assert!(pipe.take_report().presented);
+        let mut inline = FramePipeline::inline(0u32);
+        inline.draw(Box::new(|_| DrawReport::default()));
+        assert!(inline.sync_within(Duration::ZERO));
+    }
 
     /// The draw's side in these tests: the frames drawn, in order.
     type Side = Vec<u32>;

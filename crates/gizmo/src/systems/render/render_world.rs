@@ -266,6 +266,10 @@ impl gizmo_app::RenderStage for RenderWorld {
         self.set_up(game, renderer);
     }
 
+    fn undrawn(&self) -> fn(&mut World) {
+        super::undrawn_frame
+    }
+
     fn draw(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,

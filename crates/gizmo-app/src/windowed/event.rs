@@ -1,4 +1,5 @@
 use super::pipeline::DrawReport;
+use super::unseen::at_the_display;
 use super::*;
 
 /// Consecutive `get_current_texture()` failures (Outdated/Lost/Validation) since the last good
@@ -301,6 +302,8 @@ impl<State: 'static> App<State> {
             .unwrap_or_else(super::FrameInstant::now);
         let mut light_time = self.light_time;
 
+        // A frame to be run here, and not when the platform says: it does not say.
+        let mut unasked = false;
         {
             // Wait, not Poll: every `AboutToWait` asks for the next frame (`request_redraw`), and
             // a loop with a frame asked for does not wait — while the system lets it draw. When it
@@ -345,7 +348,10 @@ impl<State: 'static> App<State> {
                     window_id,
                 } if window_id == window.id() => {
                     self.on_window_event(event, &window, current_window, consumes_input);
-                    if let WindowEvent::RedrawRequested = event {
+                    // (while nobody sees the window frames come from `AboutToWait`, at their own pace)
+                    let early = self.unseen.is_on()
+                        && (self.next_frame_at).is_some_and(|at| super::FrameInstant::now() < at);
+                    if matches!(event, WindowEvent::RedrawRequested) && !early {
                         self.redraw(
                             &window,
                             current_window,
@@ -368,9 +374,27 @@ impl<State: 'static> App<State> {
                     {
                         #[cfg(not(target_arch = "wasm32"))]
                         Some(at) => current_window.set_control_flow(ControlFlow::WaitUntil(at)),
+                        _ if self.unseen.is_on() => {
+                            self.next_frame_at = None;
+                            unasked = true;
+                        }
                         _ => {
                             self.next_frame_at = None;
                             window.request_redraw();
+                            // A desktop may give a minimized window no frame at all. On a phone that
+                            // is the screen turned off, and there the loop is to sleep.
+                            #[cfg(not(any(
+                                target_arch = "wasm32",
+                                target_os = "android",
+                                target_os = "ios"
+                            )))]
+                            {
+                                let now = super::FrameInstant::now();
+                                let late =
+                                    *self.asked_at.get_or_insert(now) + super::unseen::PATIENCE;
+                                unasked = now >= late;
+                                current_window.set_control_flow(ControlFlow::WaitUntil(late));
+                            }
                         }
                     }
                 }
@@ -381,6 +405,23 @@ impl<State: 'static> App<State> {
                     self.input.on_mouse_delta(delta.0 as f32, delta.1 as f32);
                 }
                 _ => {}
+            }
+        }
+
+        if unasked {
+            self.redraw(
+                &window,
+                current_window,
+                #[cfg(feature = "egui")]
+                &mut editor,
+                &mut state,
+                &mut last_frame_time,
+                &mut light_time,
+            );
+            // The loop is about to wait: something has to end that wait.
+            match self.next_frame_at {
+                Some(at) => current_window.set_control_flow(ControlFlow::WaitUntil(at)),
+                None => window.request_redraw(),
             }
         }
 
@@ -464,29 +505,13 @@ impl<State: 'static> App<State> {
                 self.shut_down(current_window);
             }
             WindowEvent::Resized(physical_size) => {
-                // resize() web'de boyutu 640x360'a caplayabilir; WindowInfo'yu
-                // ham fiziksel boyuttan DEĞİL, renderer'ın gerçek (caplenmiş)
-                // boyutundan besle ki kamera aspect'i / picking math'i
-                // surface'le tutarlı kalsın.
-                let effective = {
-                    let r = self
-                        .renderer_mut()
-                        .expect("a window event comes after initialization");
-                    r.resize(*physical_size);
-                    r.size
-                };
-                let mut win_info = self
-                    .world
-                    .get_resource_mut_or_default::<gizmo_core::window::WindowInfo>();
-                win_info.width = effective.width as f32;
-                win_info.height = effective.height as f32;
-                tracing::debug!(
-                    physical_width = physical_size.width,
-                    physical_height = physical_size.height,
-                    effective_width = effective.width,
-                    effective_height = effective.height,
-                    "[App] window resized"
-                );
+                // While the draw waits for a display that shows nothing: at the next sync point, which
+                // comes when the window is seen again.
+                if self.unseen.is_on() {
+                    self.resized = Some(*physical_size);
+                } else {
+                    self.resize(*physical_size);
+                }
             }
             WindowEvent::KeyboardInput {
                 event: kb_event, ..
@@ -637,6 +662,7 @@ impl<State: 'static> App<State> {
             window.request_redraw();
             return;
         }
+        self.asked_at = None;
         let gap = self
             .frame_ended_at
             .map(|ended| frame_began.duration_since(ended))
@@ -692,18 +718,26 @@ impl<State: 'static> App<State> {
 
         self.simulate(window, current_window, state, dt, measured_dt);
 
-        let pace = self.sync_and_draw(
-            #[cfg(feature = "egui")]
-            window,
-            current_window,
-            #[cfg(feature = "egui")]
-            editor,
-            #[cfg(feature = "egui")]
-            full_output,
-            state,
-            gap,
-            *light_time,
-        );
+        let pace = if self.draw_is_back(window) {
+            self.sync_and_draw(
+                #[cfg(feature = "egui")]
+                window,
+                current_window,
+                #[cfg(feature = "egui")]
+                editor,
+                #[cfg(feature = "egui")]
+                full_output,
+                state,
+                gap,
+                *light_time,
+            )
+        } else {
+            self.leave_undrawn(
+                #[cfg(feature = "egui")]
+                full_output,
+            );
+            std::time::Duration::ZERO
+        };
 
         // The cursor this frame asked for — after the overlay UI's frame, which may have touched it.
         self.apply_cursor(
@@ -738,6 +772,7 @@ impl<State: 'static> App<State> {
             .world
             .get_resource::<crate::FrameLimit>()
             .and_then(|l| l.period());
+        let period = self.unseen.period(period);
         self.next_frame_at = crate::frame_limit::next_frame_at(frame_began, ended, pace, period);
     }
 
@@ -839,6 +874,72 @@ impl<State: 'static> App<State> {
         }
     }
 
+    /// Whether this frame can be drawn. Waits for the last draw, as the sync point does — unless it
+    /// is the display that holds it, which it does for as long as nobody sees the window (`unseen`).
+    fn draw_is_back(&mut self, window: &winit::window::Window) -> bool {
+        // Windows gives a minimized window an image of no size.
+        if cfg!(windows) && window.is_minimized() == Some(true) {
+            return false;
+        }
+        let patience = self.unseen.patience();
+        let gpu = self
+            .gpu
+            .as_mut()
+            .expect("a frame comes after initialization");
+        let mut limit = patience;
+        while !gpu.sync_within(limit) {
+            limit = match super::unseen::waited() {
+                Some(waited) if waited >= patience => return false,
+                Some(waited) => patience - waited,
+                // The draw is at work: a long one (a pipeline being built) is still waited for.
+                None => super::unseen::PATIENCE,
+            };
+        }
+        true
+    }
+
+    /// The rest of a frame that is played and not drawn, in place of `sync_and_draw`.
+    fn leave_undrawn(&mut self, #[cfg(feature = "egui")] mut full_output: egui::FullOutput) {
+        (self.undrawn)(&mut self.world);
+        #[cfg(feature = "egui")]
+        self.kept_textures
+            .append(std::mem::take(&mut full_output.textures_delta));
+        // How long the display held the draw says nothing of what a draw takes (`pacing`).
+        self.handed_at = None;
+        if self.unseen.played() {
+            tracing::debug!("[App] the window is not seen; the game goes on undrawn");
+            self.world
+                .insert_resource(gizmo_core::window::WindowVisibility::new(true));
+        }
+    }
+
+    /// The window's new size, to the renderer and to the game.
+    fn resize(&mut self, physical_size: winit::dpi::PhysicalSize<u32>) {
+        // resize() web'de boyutu 640x360'a caplayabilir; WindowInfo'yu
+        // ham fiziksel boyuttan DEĞİL, renderer'ın gerçek (caplenmiş)
+        // boyutundan besle ki kamera aspect'i / picking math'i
+        // surface'le tutarlı kalsın.
+        let effective = {
+            let r = self
+                .renderer_mut()
+                .expect("a window event comes after initialization");
+            r.resize(physical_size);
+            r.size
+        };
+        let mut win_info = self
+            .world
+            .get_resource_mut_or_default::<gizmo_core::window::WindowInfo>();
+        win_info.width = effective.width as f32;
+        win_info.height = effective.height as f32;
+        tracing::debug!(
+            physical_width = physical_size.width,
+            physical_height = physical_size.height,
+            effective_width = effective.width,
+            effective_height = effective.height,
+            "[App] window resized"
+        );
+    }
+
     /// The sync point with the draw, then the draw: here, or handed to the render thread. Returns
     /// how long the loop should wait before its next frame (`pacing`).
     #[allow(clippy::too_many_arguments)]
@@ -879,6 +980,13 @@ impl<State: 'static> App<State> {
         };
         if report.exit {
             self.shut_down(current_window);
+        }
+        if report.presented && self.unseen.presented() {
+            self.world
+                .insert_resource(gizmo_core::window::WindowVisibility::new(false));
+        }
+        if let Some(size) = self.resized.take() {
+            self.resize(size);
         }
         // The last frame's draw, timed on whichever thread ran it: with a render
         // thread it ran outside every scope of this one, and the `render` scope
@@ -936,7 +1044,15 @@ impl<State: 'static> App<State> {
             stage.prepare(&mut self.world, &mut side.renderer);
         }
         #[cfg(feature = "egui")]
-        let ui_frame = editor.end_frame(window, full_output);
+        let ui_frame = {
+            let mut full_output = full_output;
+            if !self.kept_textures.is_empty() {
+                let mut textures = std::mem::take(&mut self.kept_textures);
+                textures.append(std::mem::take(&mut full_output.textures_delta));
+                full_output.textures_delta = textures;
+            }
+            editor.end_frame(window, full_output)
+        };
 
         // ═══ The draw ═══
         if side.stage.is_some() {
@@ -1029,7 +1145,7 @@ fn draw_and_present(
     draw: impl FnOnce(&mut wgpu::CommandEncoder, &wgpu::TextureView, &mut Renderer),
 ) -> DrawReport {
     let acquiring = super::FrameInstant::now();
-    let output = match acquire_backbuffer(renderer) {
+    let output = match at_the_display(|| acquire_backbuffer(renderer)) {
         Backbuffer::Ready(output) => {
             // (how long the frame waited for a backbuffer: on a phone, until the GPU and the display give one back)
             renderer
@@ -1090,12 +1206,15 @@ fn draw_and_present(
     // Between submit and present: the surface texture is still alive and now holds the finished
     // frame, egui included. This is the only moment in the frame where the engine can see what the
     // user sees.
-    let report = service_screenshot(renderer, &output);
+    let report = DrawReport {
+        presented: true,
+        ..service_screenshot(renderer, &output)
+    };
 
     // wgpu 30 moved presentation off the texture and onto the queue:
     // `SurfaceTexture::present(self)` became `Queue::present(texture)`.
     let presenting = super::FrameInstant::now();
-    renderer.queue.present(output);
+    at_the_display(|| renderer.queue.present(output));
     renderer
         .draw_laps
         .push(("frame.present", presenting.elapsed()));
@@ -1125,7 +1244,7 @@ fn present_generated(
     #[cfg(feature = "egui")] painter: &mut crate::egui_ctx::EguiPainter,
 ) -> DrawReport {
     let generating = super::FrameInstant::now();
-    let output = match acquire_backbuffer(renderer) {
+    let output = match at_the_display(|| acquire_backbuffer(renderer)) {
         Backbuffer::Ready(output) => output,
         skipped => {
             if let Some(generation) = renderer.frame_generation.as_mut() {
@@ -1160,7 +1279,7 @@ fn present_generated(
     );
     renderer.queue.submit(std::iter::once(encoder.finish()));
     let report = service_screenshot(renderer, &output);
-    renderer.queue.present(output);
+    at_the_display(|| renderer.queue.present(output));
     renderer
         .draw_laps
         .push(("frame.generate", generating.elapsed()));

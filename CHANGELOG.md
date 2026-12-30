@@ -74,6 +74,13 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **`RollbackSession::desync`**, `silence`, `peer_left` and `leave`: the peers compare states every half second and say when
   they simulate different matches (`hash_state_with` adds the game's own state); how long the peer has not been heard; and
   whether it left, or was started again.
+- **A game goes on behind a covered window.** On Wayland a window that is not seen gets no image to draw into, and the
+  loop waited for one: under vsync the game stood still until it was seen again (5.07 s of a 5 s cover, measured under
+  a headless Weston; a frame a second without vsync), and a match over a network with it. A draw the display holds for
+  0.1 s is no longer waited for: frames are played undrawn, sixty a second at most, and after a second
+  `WindowVisibility` says hidden, which neither Wayland nor Windows did. Quitting such a window no longer hangs either.
+  `RenderStage::undrawn` is a stage's part of such a frame. Not with `with_render_thread(false)` or a raw render hook,
+  whose draw is the loop's own.
 - **Rollback peers meet by an invite.** `rollback::InvitedTransport` (features `rollback` and `client-server`) is
   a `Transport` opened with `host` and `join`: the same `Invite` text, router and relay as `client_server::invite`,
   for a game with no server. It takes whichever way answers, tries the others when that one falls silent, encrypts
