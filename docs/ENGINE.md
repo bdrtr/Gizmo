@@ -352,6 +352,10 @@ the first write (Unity's material instance — a hidden un-sharing).
 > 19. ~~**Smoke was shaded or sparks were bright, not both.**~~ Whether particles are lit was the system's
 >    one switch, so a lit scene's sparks went dark at night. *Found and closed 2026-12-30*, writing
 >    `dugum`: `ParticleEmitter::glow` and `GpuParticle::glow`, in the four bytes that were padding.
+> 20. ~~**Only the first gamepad worked a menu.**~~ `UiNavigation` and `InputBinding::captured_from` read
+>    `input.gamepad()`, the connected pad with the lowest id; `ActionMap` had listened to any since
+>    2026-08. With two players the second could neither move the focus, nor resume the game they had
+>    paused, nor bind a control. *Found and closed 2026-12-30*, writing `dugum`: both read every pad.
 
 > **2026-11-22 — five open items, each a piece of work of its own** *(all closed by 2026-11-23, with the three added after them)*. Found while splitting the
 > god functions and building `misket` and `rampa`; written down here so they are not lost, not as

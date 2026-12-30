@@ -894,6 +894,8 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A menu answers every gamepad, not only the first.** `UiNavigation` and `InputBinding::captured_from` read the
+  connected pad with the lowest id: a second player could not move the focus, press a button or bind a control.
 - **A fast particle emitter leaves a trail and not a row of puffs.** What it owes for a frame is laid along the way it
   went in that frame, not put all in one place.
 - **Particle emitters, texture streaming and `DespawnBelowY` on a child entity** go by its place in the world. They read
