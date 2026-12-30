@@ -54,7 +54,7 @@ Ranked and measured in [`CAPABILITY_GAPS.md`](CAPABILITY_GAPS.md); the short ver
   shadow is `casts_shadows`, as soft as its source is large), occlusion culling is opt-in (`Occluder`, §A7b), motion blur
   covers camera and objects but not transparent ones (§A7c, `PostProcess::motion_blur`; auto exposure
   is `renderer.auto_exposure`, metered by the frame's log-average; local exposure — each pixel exposed for its own
-  neighbourhood, a bilateral grid as UE5's — is `renderer.local_exposure`). Split screen works on the game path (`Camera::viewport`, §A5b), and a camera draws into a texture of the game's own with `CameraTarget` (on both paths, §A5b) — each drawn at its own size, not the window's (`Renderer::with_view_targets`); the studio previews a
+  neighbourhood, a bilateral grid as UE5's — is `Renderer::set_local_exposure`, on both paths). Split screen works on the game path (`Camera::viewport`, §A5b), and a camera draws into a texture of the game's own with `CameraTarget` (on both paths, §A5b) — each drawn at its own size, not the window's (`Renderer::with_view_targets`); the studio previews a
   split-screen game through its primary camera. Transparent materials blend by
   `Material::blend_mode` — alpha, additive, multiply, premultiplied (§B); an unlit one with
   `Material::on_top` draws over everything, untested by depth and last (a ground marker seen through the building it rings). Blended

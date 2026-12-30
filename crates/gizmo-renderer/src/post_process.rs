@@ -49,8 +49,9 @@ pub struct PostProcessState {
     /// The composite pass's group 4: the G-buffer's velocity target, for object motion blur.
     /// `None` in the browser. See [`VelocityBinding`].
     pub velocity: Option<VelocityBinding>,
-    /// The composite pass's group 5: local exposure's grid. `None` in the browser. See
-    /// [`crate::local_exposure`].
+    /// The composite pass's group 5: local exposure's grid. `None` on the forward-only path until
+    /// [`Renderer::set_local_exposure`](crate::Renderer::set_local_exposure) asks, and then its group 3, in
+    /// [`exposure`](Self::exposure)'s place and with it. See [`crate::local_exposure`].
     pub local: Option<crate::local_exposure::LocalExposureBinding>,
     /// The bloom's levels, the first of which is the bloom the composite adds, and the lens flare.
     pub bloom: BloomChain,
@@ -812,7 +813,7 @@ pub fn build_post_process_resources(
     height: u32,
     depth_view: &wgpu::TextureView,
 ) -> PostProcessState {
-    let post_shader = post_shader_module(device, false);
+    let post_shader = post_shader_module(device, ReducedExposure::Camera);
 
     let PostLayouts {
         post: post_bind_group_layout,
@@ -852,7 +853,7 @@ pub fn build_post_process_resources(
     #[cfg(gizmo_forward_only)]
     let velocity: Option<VelocityBinding> = None;
     #[cfg(not(gizmo_forward_only))]
-    let local = Some(crate::local_exposure::build_binding(device));
+    let local = Some(crate::local_exposure::build_binding(device, None));
     #[cfg(gizmo_forward_only)]
     let local: Option<crate::local_exposure::LocalExposureBinding> = None;
 
@@ -1233,9 +1234,15 @@ fn build_composite_pipeline(
     surface_format: wgpu::TextureFormat,
     variant: CompositeVariant,
 ) -> wgpu::RenderPipeline {
+    // On the forward-only path, of four groups, local exposure's is the exposure's too.
+    let (exposure_bgl, local_bgl) = if cfg!(gizmo_forward_only) {
+        (local_bgl.or(exposure_bgl), None)
+    } else {
+        (exposure_bgl, local_bgl)
+    };
     let composite_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("Composite Pipeline Layout"),
-        // Group 3 only where the composite reads an exposure buffer (native).
+        // Group 3 only where the composite reads an exposure buffer.
         bind_group_layouts: &[
             Some(post_bgl),
             Some(composite_bloom_bgl),
@@ -1407,8 +1414,17 @@ pub fn sync_composite(renderer: &mut crate::Renderer, uniforms: &PostProcessUnif
 
 /// The source of the post shader: `display.wgsl` (the tone curves), `post_common.wgsl` (the parameters, the
 /// vignette and the dither, which both composites share), `post_bloom.wgsl` (the bloom's and the lens flare's
-/// passes), `post_lens.wgsl` (the lens, the shutter and the water) and then `main`, the composite itself.
+/// passes), `post_lens.wgsl` (the lens, the shutter and the water), `post_local.wgsl` (local exposure) and then
+/// `main`, the composite itself.
+#[cfg_attr(gizmo_forward_only, allow(dead_code))]
 pub(crate) fn post_shader_source(common: &str, main: &str) -> String {
+    composite_source(common, LOCAL_EXPOSURE_WGSL, main)
+}
+
+const LOCAL_EXPOSURE_WGSL: &str = include_str!("shaders/post_local.wgsl");
+
+/// [`post_shader_source`], with `local` in local exposure's place.
+fn composite_source(common: &str, local: &str, main: &str) -> String {
     // The height fog first (`fog.wgsl`, the scene's own function: the composite mixes a fog in the display
     // encoding) and the way to the display, without their import paths, which are the composer's and not WGSL.
     let plain = |module: &str| -> String {
@@ -1424,45 +1440,96 @@ pub(crate) fn post_shader_source(common: &str, main: &str) -> String {
         include_str!("shaders/post_bloom.wgsl"),
         include_str!("shaders/post_lens.wgsl"),
     );
-    format!("{fog}\n{display}\n{common}\n{bloom}\n{lens}\n{main}")
+    format!("{fog}\n{display}\n{common}\n{bloom}\n{lens}\n{local}\n{main}")
 }
 
-/// How the reduced composite is exposed besides the camera's own: by 1, or by what auto exposure left in the
-/// buffer of group 3 ([`ExposureBinding`]). Two sources and not a constant: a shader that names the buffer needs
-/// it bound whether it reads it or not, and WebGL has none to bind.
-const REDUCED_EXPOSURE: [&str; 2] = [
-    "fn adapted_exposure() -> f32 { return 1.0; }",
-    "@group(3) @binding(0) var<storage, read> auto_exposure: array<f32>;\n\
-     fn adapted_exposure() -> f32 { return auto_exposure[0]; }",
-];
+/// How the reduced composite is exposed besides the camera's own. A source each and not a constant: a shader that
+/// names the buffer and the grid needs them bound whether it reads them or not, and WebGL has none to bind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ReducedExposure {
+    /// By nothing more.
+    Camera,
+    /// By what auto exposure left in the buffer of group 3 ([`ExposureBinding`]).
+    Auto,
+    /// By that, and for each pixel's neighbourhood by the grid beside it (`crate::local_exposure`).
+    Local,
+}
 
-/// The reduced composite's source, which reads auto exposure's result where it `adapts`.
+impl ReducedExposure {
+    /// What `post` has the inputs of.
+    pub(crate) fn of(post: &PostProcessState) -> Self {
+        if post.local.is_some() {
+            Self::Local
+        } else if post.exposure.is_some() {
+            Self::Auto
+        } else {
+            Self::Camera
+        }
+    }
+
+    /// What the composite reads it through.
+    fn source(self) -> String {
+        let exposure = match self {
+            Self::Camera => "fn adapted_exposure() -> f32 { return 1.0; }",
+            Self::Auto | Self::Local => {
+                "@group(3) @binding(0) var<storage, read> auto_exposure: array<f32>;\n\
+                 fn adapted_exposure() -> f32 { return auto_exposure[0]; }"
+            }
+        };
+        let local = match self {
+            Self::Camera | Self::Auto => {
+                "fn local_exposure(colour: vec3<f32>, uv: vec2<f32>, exposure: f32) -> vec3<f32> { return colour; }"
+                    .to_string()
+            }
+            Self::Local => format!(
+                "@group(3) @binding(1) var t_local: texture_3d<f32>;\n\
+                 @group(3) @binding(2) var s_local: sampler;\n\
+                 @group(3) @binding(3) var<uniform> local: LocalParams;\n{LOCAL_EXPOSURE_WGSL}"
+            ),
+        };
+        format!("{exposure}\n{local}")
+    }
+}
+
+/// The reduced composite's source, exposed by `exposure`.
 #[cfg_attr(not(gizmo_forward_only), allow(dead_code))]
-pub(crate) fn reduced_shader_source(adapts: bool) -> String {
-    let main = include_str!("shaders/post_process_wasm.wgsl");
-    post_shader_source(
+pub(crate) fn reduced_shader_source(exposure: ReducedExposure) -> String {
+    composite_source(
         include_str!("shaders/post_common.wgsl"),
-        &format!("{}\n{main}", REDUCED_EXPOSURE[usize::from(adapts)]),
+        &exposure.source(),
+        include_str!("shaders/post_process_wasm.wgsl"),
     )
 }
 
 /// Gives the forward-only path's composite the exposure input the desktop's is built with ([`ExposureBinding`]),
-/// and builds it again to read it. Nothing where it is there already.
-pub(crate) fn ensure_exposure(renderer: &mut crate::Renderer) {
-    if renderer.post.exposure.is_some() {
+/// and `local` exposure's, and builds it again to read them. Nothing where they are there already.
+pub(crate) fn ensure_exposure(renderer: &mut crate::Renderer, local: bool) {
+    let post = &mut renderer.post;
+    if post.exposure.is_some() && (post.local.is_some() || !local) {
         return;
     }
-    renderer.post.exposure = Some(build_exposure_binding(&renderer.device));
-    let shader = post_shader_module(&renderer.device, true);
+    let exposure = post
+        .exposure
+        .get_or_insert_with(|| build_exposure_binding(&renderer.device));
+    if local {
+        post.local = Some(crate::local_exposure::build_binding(
+            &renderer.device,
+            cfg!(gizmo_forward_only).then_some(&exposure.neutral_buffer),
+        ));
+    }
+    let shader = post_shader_module(&renderer.device, ReducedExposure::of(&renderer.post));
     rebuild_post_pipelines(renderer, &shader);
 }
 
 /// The post shader this path draws with: the desktop's composite, read from disk first so it hot-reloads,
-/// or the reduced one in the browser and on a phone, each behind `post_common.wgsl`. `adapts`: whether the
-/// reduced one reads auto exposure's result, once a game asked for it
-/// ([`Renderer::set_auto_exposure`](crate::Renderer::set_auto_exposure)); the desktop's always does.
+/// or the reduced one in the browser and on a phone, each behind `post_common.wgsl`. `exposure`: what the
+/// reduced one is exposed by, once a game asked for more than the camera's
+/// ([`Renderer::set_auto_exposure`](crate::Renderer::set_auto_exposure)); the desktop's always reads all of it.
 #[cfg_attr(not(gizmo_forward_only), allow(unused_variables))]
-pub(crate) fn post_shader_module(device: &wgpu::Device, adapts: bool) -> wgpu::ShaderModule {
+pub(crate) fn post_shader_module(
+    device: &wgpu::Device,
+    exposure: ReducedExposure,
+) -> wgpu::ShaderModule {
     #[cfg(not(gizmo_forward_only))]
     let source = {
         let read = |path: &str, fallback: &str| {
@@ -1480,7 +1547,7 @@ pub(crate) fn post_shader_module(device: &wgpu::Device, adapts: bool) -> wgpu::S
         )
     };
     #[cfg(gizmo_forward_only)]
-    let source = reduced_shader_source(adapts);
+    let source = reduced_shader_source(exposure);
     device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("Post-Processing Shader"),
         source: wgpu::ShaderSource::Wgsl(source.into()),
@@ -1773,6 +1840,18 @@ pub fn run_composite(
                     ],
                 })
         });
+    // On the forward-only path local exposure's group is the exposure's: the frame's, with its grid.
+    #[cfg(gizmo_forward_only)]
+    let exposed_locally = (renderer.post.local.as_ref()).zip(renderer.post.exposure.as_ref());
+    #[cfg(gizmo_forward_only)]
+    let exposed_locally = exposed_locally.map(|(local, exposure)| {
+        let auto = renderer.auto_exposure.as_ref().filter(|a| a.enabled);
+        local.group_with(
+            &renderer.device,
+            auto.map_or(&exposure.neutral_buffer, |a| a.exposure_buffer()),
+            renderer.local_exposure.as_ref().filter(|l| l.enabled),
+        )
+    });
     {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("Composite + Tone Mapping Pass"),
@@ -1813,6 +1892,11 @@ pub fn run_composite(
         if let Some(group) = velocity_group.as_ref() {
             pass.set_bind_group(4, group, &[]);
         }
+        #[cfg(gizmo_forward_only)]
+        if let Some(group) = exposed_locally.as_ref() {
+            pass.set_bind_group(3, group, &[]);
+        }
+        #[cfg(not(gizmo_forward_only))]
         if let Some(local) = &renderer.post.local {
             let group = renderer
                 .local_exposure
@@ -1976,7 +2060,7 @@ mod srgb_tests {
     /// compiled by a browser or a phone, never by a desktop test.
     #[test]
     fn the_reduced_composite_declares_its_srgb_constant() {
-        let src = super::reduced_shader_source(false);
+        let src = super::reduced_shader_source(super::ReducedExposure::Camera);
         let module = naga::front::wgsl::parse_str(&src).expect("post_process_wasm.wgsl parses");
         naga::valid::Validator::new(
             naga::valid::ValidationFlags::all(),
@@ -2215,7 +2299,9 @@ mod reduced_composite_tests {
             });
             let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: None,
-                source: wgpu::ShaderSource::Wgsl(super::reduced_shader_source(false).into()),
+                source: wgpu::ShaderSource::Wgsl(
+                    super::reduced_shader_source(super::ReducedExposure::Camera).into(),
+                ),
             });
             let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: None,

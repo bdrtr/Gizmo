@@ -5623,7 +5623,6 @@ fn a_bloom_of_zero_is_drawn_as_none_and_leaves_nothing_of_the_last_frame() {
     });
 }
 
-#[cfg(not(gizmo_forward_only))] // The forward-only composite has no local exposure.
 /// **Local exposure keeps a burning patch from burning and leaves the dark around it alone.** A dark
 /// wall, and in front of it a small panel thirty times over the frame's white, checkered, as a car's
 /// bumper is under headlights five metres off. One exposure burns the panel white, its checker and
@@ -5644,7 +5643,8 @@ fn local_exposure_keeps_a_burning_patch_from_burning_and_leaves_the_dark_around_
     }
     const W: usize = 128;
     // `None`: off; `Some(contrast)`: on, highlights' contrast at it.
-    async fn frame(local: Option<f32>) -> Vec<u8> {
+    // `auto`: with auto exposure on beside it, held to 1.
+    async fn frame(local: Option<f32>, auto: bool) -> Vec<u8> {
         let mut renderer = crate::test_gpu::headless_renderer(W as u32, W as u32).await;
         renderer.taa = None;
         renderer.fxaa = None;
@@ -5654,10 +5654,16 @@ fn local_exposure_keeps_a_burning_patch_from_burning_and_leaves_the_dark_around_
         renderer.ssao = None;
         renderer.volumetric = None;
         renderer.bloom_intensity = 0.0;
-        if let (Some(contrast), Some(state)) = (local, renderer.local_exposure.as_mut()) {
-            state.enabled = true;
-            state.settings.highlight_contrast = contrast;
-            state.settings.pivot = 0.5;
+        if let Some(contrast) = local {
+            let mut settings = crate::renderer::local_exposure::LocalExposureSettings::default();
+            settings.highlight_contrast = contrast;
+            settings.pivot = 0.5;
+            assert!(renderer.set_local_exposure(Some(settings)));
+        }
+        if auto {
+            let mut settings = crate::renderer::auto_exposure::AutoExposureSettings::default();
+            (settings.min_exposure, settings.max_exposure) = (1.0, 1.0);
+            assert!(renderer.set_auto_exposure(Some(settings)));
         }
         let mut assets = AssetManager::new();
         let layout = renderer.scene.texture_bind_group_layout.clone();
@@ -5712,9 +5718,14 @@ fn local_exposure_keeps_a_burning_patch_from_burning_and_leaves_the_dark_around_
     }
     pollster::block_on(async {
         let (off, neutral, on) = (
-            frame(None).await,
-            frame(Some(1.0)).await,
-            frame(Some(0.5)).await,
+            frame(None, false).await,
+            frame(Some(1.0), false).await,
+            frame(Some(0.5), false).await,
+        );
+        // (The forward-only path reads the two from one group.)
+        assert!(
+            frame(Some(0.5), true).await == on,
+            "auto exposure at 1 beside it changes nothing"
         );
         let px = |f: &[u8], x: usize, y: usize| f[(y * W + x) * 4];
         // The panel is the middle of the frame; the wall a ring around it.

@@ -25,8 +25,10 @@
 //!
 //! At 1, 1 and 1 that is `l`; the composite skips the stage then, and while it is off the pass binds a
 //! neutral group ([`LocalExposureBinding::neutral_bind_group`]), so a frame is bit-identical to one
-//! without this module. Off by default, as auto exposure is. Native only: the browser's reduced
-//! composite has no group to read it from.
+//! without this module. Off by default, as auto exposure is. On the forward-only path (a browser's, a phone's)
+//! nothing of it is built until [`Renderer::set_local_exposure`](crate::Renderer::set_local_exposure) asks. That
+//! path's composite has no group to spare, so it reads the grid from auto exposure's, together with that;
+//! under WebGL, which has no compute shaders, it cannot have it.
 
 use wgpu::util::DeviceExt;
 
@@ -38,6 +40,10 @@ pub const BINS: u32 = 24;
 pub const LOG2_RANGE: (f32, f32) = (-14.0, 6.0);
 /// The grid's texels: `(w · m, w)`, premultiplied (see the shader).
 const GRID_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+/// The grid's binding in the composite's group, its sampler's and parameters' after it: 0 on the desktop, and 1
+/// on the forward-only path, where the group's 0 is the exposure
+/// ([`ExposureBinding`](crate::post_process::ExposureBinding)).
+const FIRST: u32 = cfg!(gizmo_forward_only) as u32;
 
 /// How the contrast is compressed. The defaults change nothing.
 #[non_exhaustive]
@@ -104,8 +110,8 @@ impl LocalParams {
     }
 }
 
-/// The composite pass's **group 5** — the grid, its sampler and the parameters. Lives on
-/// `PostProcessState::local`.
+/// The composite pass's **group 5** — the grid, its sampler and the parameters — or the forward-only path's
+/// group 3, with the exposure ahead of them. Lives on `PostProcessState::local`.
 #[non_exhaustive]
 pub struct LocalExposureBinding {
     /// The group-5 layout, shared by the neutral group and every [`LocalExposureState`]'s.
@@ -113,40 +119,62 @@ pub struct LocalExposureBinding {
     /// Group 5 around a one-texel grid and parameters that say "off": what the composite binds while
     /// local exposure is not running.
     pub neutral_bind_group: wgpu::BindGroup,
+    /// What the neutral group is around, for the forward-only path, whose group holds the frame's exposure too.
+    #[cfg_attr(not(gizmo_forward_only), allow(dead_code))]
+    neutral: GridInputs,
+}
+
+/// What the composite reads of a grid.
+struct GridInputs {
+    grid: wgpu::TextureView,
+    sampler: wgpu::Sampler,
+    params: wgpu::Buffer,
 }
 
 /// The layout of the composite's group 5 (see [`LocalExposureBinding`]).
 pub fn composite_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    let entries = [
+        wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Storage { read_only: true },
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        },
+        wgpu::BindGroupLayoutEntry {
+            binding: FIRST,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                multisampled: false,
+                view_dimension: wgpu::TextureViewDimension::D3,
+                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+            },
+            count: None,
+        },
+        wgpu::BindGroupLayoutEntry {
+            binding: FIRST + 1,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+            count: None,
+        },
+        wgpu::BindGroupLayoutEntry {
+            binding: FIRST + 2,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        },
+    ];
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("local_exposure_composite_layout"),
-        entries: &[
-            wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    multisampled: false,
-                    view_dimension: wgpu::TextureViewDimension::D3,
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 1,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 2,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            },
-        ],
+        // (the exposure only where it shares the group)
+        entries: &entries[1 - FIRST as usize..],
     })
 }
 
@@ -179,48 +207,76 @@ fn grid_texture(device: &wgpu::Device, label: &str, size: [u32; 3]) -> wgpu::Tex
     })
 }
 
+/// The composite's group around `inputs`; `exposure` is the buffer the forward-only path's has ahead of them.
 fn composite_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
-    grid: &wgpu::TextureView,
-    sampler: &wgpu::Sampler,
-    params: &wgpu::Buffer,
+    inputs: &GridInputs,
+    exposure: Option<&wgpu::Buffer>,
 ) -> wgpu::BindGroup {
+    let grid = [
+        wgpu::BindingResource::TextureView(&inputs.grid),
+        wgpu::BindingResource::Sampler(&inputs.sampler),
+        inputs.params.as_entire_binding(),
+    ];
+    let entries: Vec<_> = exposure
+        .map(|b| b.as_entire_binding())
+        .into_iter()
+        .chain(grid)
+        .zip(0..)
+        .map(|(resource, binding)| wgpu::BindGroupEntry { binding, resource })
+        .collect();
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("local_exposure_composite"),
         layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(grid),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: wgpu::BindingResource::Sampler(sampler),
-            },
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: params.as_entire_binding(),
-            },
-        ],
+        entries: &entries,
     })
 }
 
-/// The neutral group 5: a one-texel grid and parameters that say "off".
-pub fn build_binding(device: &wgpu::Device) -> LocalExposureBinding {
+/// The neutral group: a one-texel grid and parameters that say "off". `exposure` is the neutral exposure, on the
+/// forward-only path, whose group has it too.
+pub fn build_binding(
+    device: &wgpu::Device,
+    exposure: Option<&wgpu::Buffer>,
+) -> LocalExposureBinding {
     let layout = composite_layout(device);
-    let grid = grid_texture(device, "local_exposure_neutral_grid", [1, 1, 1])
-        .create_view(&Default::default());
-    let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("local_exposure_neutral_params"),
-        contents: bytemuck::bytes_of(&LocalParams::new(&LocalExposureSettings::default(), false)),
-        usage: wgpu::BufferUsages::UNIFORM,
-    });
-    let neutral_bind_group =
-        composite_group(device, &layout, &grid, &grid_sampler(device), &params);
+    let neutral = GridInputs {
+        grid: grid_texture(device, "local_exposure_neutral_grid", [1, 1, 1])
+            .create_view(&Default::default()),
+        sampler: grid_sampler(device),
+        params: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("local_exposure_neutral_params"),
+            contents: bytemuck::bytes_of(&LocalParams::new(
+                &LocalExposureSettings::default(),
+                false,
+            )),
+            usage: wgpu::BufferUsages::UNIFORM,
+        }),
+    };
+    let neutral_bind_group = composite_group(device, &layout, &neutral, exposure);
     LocalExposureBinding {
         layout,
         neutral_bind_group,
+        neutral,
+    }
+}
+
+#[cfg(gizmo_forward_only)]
+impl LocalExposureBinding {
+    /// The forward-only composite's group: the frame's `exposure`, and `local`'s grid where it runs.
+    pub(crate) fn group_with(
+        &self,
+        device: &wgpu::Device,
+        exposure: &wgpu::Buffer,
+        local: Option<&LocalExposureState>,
+    ) -> wgpu::BindGroup {
+        let inputs = local.and_then(|l| l.grid.as_ref()).map(|g| &g.inputs);
+        composite_group(
+            device,
+            &self.layout,
+            inputs.unwrap_or(&self.neutral),
+            Some(exposure),
+        )
     }
 }
 
@@ -231,7 +287,10 @@ struct Grid {
     dims: [u32; 3],
     a: wgpu::Texture,
     blur_groups: [wgpu::BindGroup; 3],
-    composite: wgpu::BindGroup,
+    /// What the composite reads, and on the desktop its group around that.
+    #[cfg_attr(not(gizmo_forward_only), allow(dead_code))]
+    inputs: GridInputs,
+    composite: Option<wgpu::BindGroup>,
 }
 
 /// The grid and its passes. Lives on [`Renderer::local_exposure`](crate::Renderer::local_exposure).
@@ -417,18 +476,19 @@ impl LocalExposureState {
                 blur(&vb, &va, &self.axis_buffers[1]),
                 blur(&va, &vb, &self.axis_buffers[2]),
             ];
-            let composite = composite_group(
-                device,
-                &self.composite_layout,
-                &vb,
-                &self.sampler,
-                &self.params_buffer,
-            );
+            let inputs = GridInputs {
+                grid: vb.clone(),
+                sampler: self.sampler.clone(),
+                params: self.params_buffer.clone(),
+            };
+            let composite = (!cfg!(gizmo_forward_only))
+                .then(|| composite_group(device, &self.composite_layout, &inputs, None));
             self.grid = Some(Grid {
                 size,
                 dims,
                 a,
                 blur_groups,
+                inputs,
                 composite,
             });
         }
@@ -486,8 +546,9 @@ impl LocalExposureState {
         }
     }
 
-    /// The composite pass's group 5 around the grid, once [`prepare`](Self::prepare) has made one.
+    /// The composite pass's group 5 around the grid, once [`prepare`](Self::prepare) has made one. `None` on the
+    /// forward-only path, whose group has the frame's exposure in it too.
     pub fn composite_bind_group(&self) -> Option<&wgpu::BindGroup> {
-        self.grid.as_ref().map(|g| &g.composite)
+        self.grid.as_ref().and_then(|g| g.composite.as_ref())
     }
 }
