@@ -9,6 +9,8 @@ enable dual_source_blending;
 #import gizmo::common::{project, SceneUniforms, apply_fog, scene_environment, D_GGX, V_SmithJointGGX}
 #ifdef CLOUD_CUBES
 #import gizmo::common::{clouds_over, cloud_shadow}
+#else
+#import gizmo::common::{flat_lightning}
 #endif
 #ifdef SUN_SHADOWS
 #ifdef SUN_SHADOW_PER_VERTEX
@@ -937,6 +939,8 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
             reflected, R, rough, t_clouds, s_behind, scene.cloud_moved, scene.cloud_state, scene.sky_zenith.a,
             vec2<f32>(scene.sky_horizon.w, scene.sky_ground.w),
         );
+#else
+        reflected += flat_lightning(R, scene.sky_horizon, scene.sky_ground.w);
 #endif
     }
     let f = fresnel;
@@ -1211,6 +1215,8 @@ fn surface_from_below(in: VertexOutput, up: vec3<f32>, view_dir: vec3<f32>, roug
             over, T, 0.0, t_clouds, s_behind, scene.cloud_moved, scene.cloud_state, scene.sky_zenith.a,
             vec2<f32>(scene.sky_horizon.w, scene.sky_ground.w),
         );
+#else
+        over += flat_lightning(T, scene.sky_horizon, scene.sky_ground.w);
 #endif
         // The sun, broken up by the ripples.
         let near_sun = max(dot(T, L), 0.0);
