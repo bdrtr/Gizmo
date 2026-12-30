@@ -9,7 +9,8 @@
 //! Round the lit, opaque surfaces, and round what blends but shows its nearest layer alone
 //! ([`Material::single_layer`](crate::components::Material::single_layer)), whose outline goes over what
 //! is seen through it. What is unlit — a label, a line, a marker — has none. The surfaces are told apart
-//! by the G-buffer, so the forward-only path draws no lines.
+//! by the G-buffer; on the forward-only path, which has none, by the depth as the lit ones left it, kept
+//! before the unlit ones are drawn ([`Renderer::keep_lit_depth_for_outline`](crate::Renderer::keep_lit_depth_for_outline)).
 
 use wgpu::util::DeviceExt;
 
@@ -76,14 +77,14 @@ struct OutlineParams {
 }
 
 impl OutlineParams {
-    fn new(outline: &Outline) -> Self {
+    fn new(outline: &Outline, lit_kept: bool) -> Self {
         let [r, g, b] = outline.color;
         Self {
             color: [r, g, b, outline.opacity.clamp(0.0, 1.0)],
             shape: [
                 outline.width.clamp(0.0, MAX_OUTLINE_WIDTH),
                 outline.step.max(0.0),
-                0.0,
+                f32::from(u8::from(lit_kept)),
                 0.0,
             ],
         }
@@ -109,6 +110,10 @@ pub struct OutlineState {
     params: wgpu::Buffer,
     /// The depth before what blends was drawn; a single texel until it is first kept.
     before: wgpu::TextureView,
+    /// The forward-only path's depth before what is unlit was drawn, as `before`, and whether this view kept
+    /// one: a view with nothing unlit in it has no need to.
+    lit: Option<wgpu::TextureView>,
+    lit_kept: bool,
 }
 
 impl OutlineState {
@@ -117,11 +122,15 @@ impl OutlineState {
         global_layout: &wgpu::BindGroupLayout,
         format: wgpu::TextureFormat,
     ) -> Self {
-        let shader = crate::pipeline::load_shader_composed(
+        let shader = crate::pipeline::path_shader(
             device,
-            "demo/assets/shaders/outline.wgsl",
+            "outline.wgsl",
             include_str!("shaders/outline.wgsl"),
             "Outline Shader",
+            &[(
+                "LIT_DEPTH",
+                naga_oil::compose::ShaderDefValue::Bool(cfg!(gizmo_forward_only)),
+            )],
         );
         let texture = |binding, sample_type| wgpu::BindGroupLayoutEntry {
             binding,
@@ -137,7 +146,14 @@ impl OutlineState {
             label: Some("outline_layout"),
             entries: &[
                 texture(0, wgpu::TextureSampleType::Depth),
-                texture(1, wgpu::TextureSampleType::Float { filterable: false }),
+                texture(
+                    1,
+                    if cfg!(gizmo_forward_only) {
+                        wgpu::TextureSampleType::Depth
+                    } else {
+                        wgpu::TextureSampleType::Float { filterable: false }
+                    },
+                ),
                 texture(2, wgpu::TextureSampleType::Depth),
                 wgpu::BindGroupLayoutEntry {
                     binding: 3,
@@ -189,10 +205,12 @@ impl OutlineState {
             layers: pipeline("fs_layers"),
             params: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("outline_params"),
-                contents: bytemuck::bytes_of(&OutlineParams::new(&Outline::default())),
+                contents: bytemuck::bytes_of(&OutlineParams::new(&Outline::default(), false)),
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             }),
             before: depth_like(device, 1, 1),
+            lit: cfg!(gizmo_forward_only).then(|| depth_like(device, 1, 1)),
+            lit_kept: false,
             layout,
         }
     }
@@ -217,11 +235,48 @@ fn depth_like(device: &wgpu::Device, width: u32, height: u32) -> wgpu::TextureVi
     texture.create_view(&Default::default())
 }
 
+/// Copies the frame's depth into `kept`, made again at its size when that is another.
+fn copy_depth(
+    device: &wgpu::Device,
+    encoder: &mut wgpu::CommandEncoder,
+    depth: &wgpu::TextureView,
+    kept: &mut wgpu::TextureView,
+) {
+    let size = depth.texture().size();
+    if kept.texture().size() != size {
+        *kept = depth_like(device, size.width, size.height);
+    }
+    encoder.copy_texture_to_texture(
+        depth.texture().as_image_copy(),
+        kept.texture().as_image_copy(),
+        size,
+    );
+}
+
 impl crate::Renderer {
     /// Whether this frame has lines round what is drawn ([`Self::outline`]): they are asked for, and there
-    /// is a G-buffer to tell the surfaces by.
+    /// is a G-buffer to tell the surfaces by, or the forward-only path's kept depth.
     pub fn draws_outlines(&self) -> bool {
-        self.deferred.is_some() && self.outline.is_some_and(|o| o.is_drawn())
+        (cfg!(gizmo_forward_only) || self.deferred.is_some())
+            && self.outline.is_some_and(|o| o.is_drawn())
+    }
+
+    /// On the forward-only path, once the view's lit surfaces are drawn: keeps the depth as they left it when
+    /// something unlit is to be drawn after them (`unlit`), so that no line is drawn round that. Without it
+    /// every depth is a lit surface's. Nothing while there are no lines.
+    pub fn keep_lit_depth_for_outline(&mut self, encoder: &mut wgpu::CommandEncoder, unlit: bool) {
+        if !self.draws_outlines() {
+            return;
+        }
+        self.ready_outlines();
+        let Some(state) = self.outlines.as_mut() else {
+            return;
+        };
+        state.lit_kept = unlit && state.lit.is_some();
+        let Some(lit) = state.lit.as_mut().filter(|_| unlit) else {
+            return;
+        };
+        copy_depth(&self.device, encoder, &self.depth_texture_view, lit);
     }
 
     /// Keeps the frame's depth as it is, for the lines round what is drawn after
@@ -234,15 +289,11 @@ impl crate::Renderer {
         let Some(state) = self.outlines.as_mut() else {
             return;
         };
-        let depth = self.depth_texture_view.texture();
-        let size = depth.size();
-        if state.before.texture().size() != size {
-            state.before = depth_like(&self.device, size.width, size.height);
-        }
-        encoder.copy_texture_to_texture(
-            depth.as_image_copy(),
-            state.before.texture().as_image_copy(),
-            size,
+        copy_depth(
+            &self.device,
+            encoder,
+            &self.depth_texture_view,
+            &mut state.before,
         );
     }
 
@@ -253,13 +304,17 @@ impl crate::Renderer {
             return;
         };
         self.ready_outlines();
-        let (Some(state), Some(deferred)) = (self.outlines.as_ref(), self.deferred.as_ref()) else {
+        let Some(state) = self.outlines.as_ref() else {
+            return;
+        };
+        let gbuffer = self.deferred.as_ref().map(|d| &d.world_position_view);
+        let Some(told_by) = state.lit.as_ref().or(gbuffer) else {
             return;
         };
         self.queue.write_buffer(
             &state.params,
             0,
-            bytemuck::bytes_of(&OutlineParams::new(&outline)),
+            bytemuck::bytes_of(&OutlineParams::new(&outline, state.lit_kept)),
         );
         let texture = |binding, view| wgpu::BindGroupEntry {
             binding,
@@ -270,7 +325,7 @@ impl crate::Renderer {
             layout: &state.layout,
             entries: &[
                 texture(0, &self.depth_texture_view),
-                texture(1, &deferred.world_position_view),
+                texture(1, told_by),
                 texture(2, &state.before),
                 wgpu::BindGroupEntry {
                     binding: 3,

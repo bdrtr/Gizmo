@@ -14,7 +14,6 @@ use crate::renderer::Renderer;
 
 /// What stands in front of the floor.
 #[derive(Clone, Copy, PartialEq)]
-#[cfg_attr(gizmo_forward_only, allow(dead_code))] // Drawn lit alone there: no lines to tell them by.
 enum Cube {
     Lit,
     Unlit,
@@ -109,10 +108,6 @@ fn lines_run_beside_an_edge_and_not_across_a_surface() {
         return;
     };
     let (_, lined, differ) = lines(&mut renderer, Cube::Lit, 2.0);
-    if cfg!(gizmo_forward_only) {
-        assert!(!differ.contains(&true), "no G-buffer, no lines");
-        return;
-    }
     // Across the cube: two pixels on either side of the cube, black, and the cube untouched between.
     let row = in_row(&differ, ROW);
     let [a, b, c, d] = row[..] else {
@@ -139,7 +134,6 @@ fn lines_run_beside_an_edge_and_not_across_a_surface() {
 }
 
 /// **What is unlit has no line, and a see-through surface has one**, over what is seen through it.
-#[cfg(not(gizmo_forward_only))] // The forward-only path has no G-buffer, so no lines.
 #[test]
 fn an_unlit_surface_has_no_line_and_a_see_through_one_has() {
     let _gpu = crate::test_gpu::gpu_lock();
@@ -157,7 +151,6 @@ fn an_unlit_surface_has_no_line_and_a_see_through_one_has() {
 
 /// **A line fades with the surface it is round**: in a fog as white as the background, the cube's line is
 /// lighter the deeper the cube stands in it.
-#[cfg(not(gizmo_forward_only))] // The forward-only path has no G-buffer, so no lines.
 #[test]
 fn a_line_stands_in_its_surfaces_fog() {
     let _gpu = crate::test_gpu::gpu_lock();
