@@ -240,7 +240,7 @@ the first write (Unity's material instance — a hidden un-sharing).
 >    Jacobian put in the inverse inertia every solver reads (`(I + dt·([ω]×I − [Iω]×))⁻¹`, not
 >    symmetric): it blew up, +175 J at 60 Hz. The fix is the gyroscopic term in the constraint solve
 >    itself, with the solvers made to take a non-symmetric response — a piece of work of its own.
-> 11. **The hold after the solve moves a body back and leaves its velocity.** `hold_set_going`
+> 11. ~~**The hold after the solve moves a body back and leaves its velocity.**~~ `hold_set_going`
 >    puts a body it stops where its way first sank past the limit (`held_turning`, `held_moving`),
 >    and the velocity the solve gave it stays. Where the solve gives the same velocity again from
 >    there, the substep repeats itself and the body stands frozen, awake, mid-motion. Seen
@@ -250,6 +250,13 @@ the first write (Unity's material instance — a hidden un-sharing).
 >    the games reaches it — but nothing rules it out. The fix is a hold that takes out the velocity
 >    it denied (the approach along the held contact's normal, as `kinematic_ccd_step` does for a
 >    kinematic body), measured against the hill and CCD tests the hold exists for.
+>    *Closed 2026-12-30.* It was reached, and often: of 1500 thin bodies thrown spinning at a floor 86
+>    froze at 60 Hz and 43 at 120 (none at 240), and the suite's own shots had it 200 times unseen.
+>    The velocity was not what was wrong, and taking it out changed nothing: a body resting a slop
+>    deep lost its whole slide and turn for half a millimetre of sinking. It is lifted out by that
+>    now, and goes on (`lifted_out`): 3 and 1 of the 1500. Those left were either
+>    centimetres into the floor already, or touching it and closing on it at metres a second after
+>    the solve; why the solve leaves the latter that speed was not found.
 >
 > 12. ~~**A stack of light, thin bodies sinks into itself under its own weight, and never sleeps.**~~
 >    Five 3 mm coins (5 g) stacked stand at 240 Hz since their faces touch along a patch

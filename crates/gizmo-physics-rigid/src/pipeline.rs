@@ -2689,12 +2689,66 @@ impl PhysicsWorld {
                     }
                 }
                 // A skin short of it, as the moving hold stops.
-                let (p, q, pj) = pose((out - HOLD_SKIN / sweep.max(1e-6)).max(0.0));
+                let held = (out - HOLD_SKIN / sweep.max(1e-6)).max(0.0);
+                if held == 0.0 {
+                    if let Some(lifted) = self.lifted_out(look, i, j, touching) {
+                        return Some(lifted);
+                    }
+                }
+                let (p, q, pj) = pose(held);
                 return Some((p + (to_j - pj), q));
             }
             out = s;
         }
         None
+    }
+
+    /// Where the substep left body `i`, lifted out of `j` to the depth it may have, `touching`: for
+    /// one that touched `j` where it began, and sank by no more than a slop past that on its way.
+    /// `None` for one that sank further, or that the lift does not take out.
+    ///
+    /// Held where it began, such a body lost the slide and the turn it had made along `j` with the
+    /// half millimetre it had made into it, and made them again in the next substep, and lost them:
+    /// a rod sliding and turning on a floor, its tip resting a slop deep, hung there. Of 1500 thin
+    /// bodies thrown spinning at a floor, 100 hung at 30 Hz, 86 at 60 and 43 at 120, one of them for
+    /// two seconds and more; 8, 3 and 1 now (2026-12-30).
+    fn lifted_out(
+        &self,
+        look: &Look,
+        i: usize,
+        j: usize,
+        touching: f32,
+    ) -> Option<(Vec3, gizmo_math::Quat)> {
+        let (at, there) = (&self.transforms[i], &self.transforms[j]);
+        let contacts = |from: Vec3| {
+            NarrowPhase::test_collision_manifold(
+                &self.colliders[i].shape,
+                from,
+                at.rotation,
+                &self.colliders[j].shape,
+                there.position,
+                there.rotation,
+            )
+        };
+        let deepest = |found: Vec<gizmo_physics_core::ContactPoint>| {
+            found
+                .into_iter()
+                .max_by(|x, y| x.penetration.total_cmp(&y.penetration))
+        };
+        let contact = deepest(contacts(at.position))?;
+        let past = contact.penetration - touching;
+        if past > self.solver.slop {
+            return None;
+        }
+        // Not through `j`: a body whose way took it to the far side is lifted out of there.
+        let way = (at.position - look.starts[i]) - (there.position - look.starts[j]);
+        let thickness = |k: usize| self.colliders[k].shape.half_thickness();
+        if way.dot(contact.normal) > thickness(i) + thickness(j) {
+            return None;
+        }
+        let lifted = at.position - contact.normal * past.max(0.0);
+        let left = deepest(contacts(lifted)).map_or(0.0, |c| c.penetration);
+        (left <= touching + 5e-4).then_some((lifted, at.rotation))
     }
 
     /// [`held_at`](Self::held_at) for a body that did not turn: where it is held, or `None`.
