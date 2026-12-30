@@ -50,6 +50,8 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Lightning in the clouds shows in a browser and on a phone** (`Clouds::flashing`), in the sky and on the water. Other
+  surfaces do not mirror it there. It costs nothing but in the frames that flash.
 - **A roof keeps the rain off in a browser and on a phone**, off the ground, the water and the falling drops alike, as
   on the desktop. **A wet game draws the scene once more a frame there**, seen from above: 1 to 2.7 ms with 400
   objects at 1080p on a laptop's RTX 3050 (not measured on a phone). One with no roofs turns it off,

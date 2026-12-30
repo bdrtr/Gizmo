@@ -4,6 +4,8 @@
 #import gizmo::common::{SceneUniforms, scene_environment, clouded_sky, cloud_field, air_mass}
 #ifdef CLOUD_CUBES
 #import gizmo::common::{clouds_over}
+#else
+#import gizmo::common::{flat_lightning}
 #endif
 
 @group(0) @binding(0) var<uniform> scene: SceneUniforms;
@@ -195,6 +197,8 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     // (Over the disc: a cloud before the sun hides it.)
     colour = clouds_over(colour, dir, 0.0, t_clouds, s_clouds, scene.cloud_moved, scene.cloud_state, scene.sky_zenith.a,
         vec2<f32>(scene.sky_horizon.w, scene.sky_ground.w));
+#else
+    colour += flat_lightning(dir, scene.sky_horizon, scene.sky_ground.w);
 #endif
     return vec4<f32>(colour, 1.0);
 }

@@ -586,8 +586,9 @@ impl Clouds {
     /// The same clouds lit from inside by lightning toward `heading`, `strength` bright (about 1 for a
     /// near stroke, in the scene's light units). For a frame at a time: a game hands the sky a flash
     /// that flickers and dies. The sky, the water and what else mirrors the clouds show it; what it
-    /// throws on the scene is a light of the game's own. The clouds are not drawn again for it. The
-    /// desktop's: the forward-only path's flat layer does not flash.
+    /// throws on the scene is a light of the game's own. The clouds are not drawn again for it. On
+    /// the forward-only path the sky and the water show it, and no other surface mirrors it: those read the
+    /// sky from a cube that is not drawn again for a flash.
     #[must_use]
     pub fn flashing(mut self, heading: f32, strength: f32) -> Self {
         self.flash = [heading, strength.max(0.0)];

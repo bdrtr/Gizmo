@@ -943,7 +943,6 @@ fn clouds_fill_their_share_of_the_sky_and_the_water_reflects_them() {
 
 /// **Lightning lights the clouds from inside**: the sky is brighter for it, most toward the stroke, and
 /// a sky without clouds is not.
-#[cfg(not(gizmo_forward_only))] // The forward-only path's flat clouds do not flash.
 #[test]
 #[ignore = "requires a GPU adapter"]
 fn lightning_lights_the_clouds_it_is_in() {
@@ -965,11 +964,48 @@ fn lightning_lights_the_clouds_it_is_in() {
         sky.iter().map(|p| f32::from(p[2])).sum::<f32>() / sky.len() as f32
     };
     let (dark, near, behind) = (mean(&dark), mean(&near), mean(&behind));
+    println!("the sky is {dark} of 255, {near} with a stroke ahead, {behind} with one behind");
     assert!(
         near > behind + 15.0 && behind > dark + 2.0,
         "the sky is {dark} of 255, {near} with a stroke ahead and {behind} with one behind"
     );
     assert_eq!(clear, clear_lit, "there is nothing in a clear sky to light");
+}
+
+/// **The sea shows the lightning over it**, on every path: still water under a flash ahead is brighter than
+/// under the same clouds dark, and under a sky with no clouds it is the same water.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn water_shows_the_lightning_over_it() {
+    let sea = |clouds: Clouds| {
+        draw(move |scene| {
+            scene.renderer.sky = Some(
+                Sky::atmosphere(3.0, [0.02, 0.06, 0.09])
+                    .with_intensity(0.1)
+                    .with_clouds(clouds),
+            );
+            scene
+                .renderer
+                .set_water(Water::new(Sea::still(0.0)).with_ripples(0.0));
+            water_surface(&mut *scene.world, 0.5, 64, 1.0);
+            // (Looking along +X and down, at water alone.)
+            camera(&mut *scene.world, Vec3::new(0.0, 1.0, 0.0), 0.0, -0.6);
+        })
+    };
+    let mean = |f: &[[u8; 3]]| f.iter().map(|p| f32::from(p[2])).sum::<f32>() / f.len() as f32;
+    let clouds = Clouds::new(0.85);
+    let (Some(dark), Some(lit), Some(clear), Some(clear_lit)) = (
+        sea(clouds),
+        sea(clouds.flashing(0.0, 3.0)),
+        sea(Clouds::new(0.0)),
+        sea(Clouds::new(0.0).flashing(0.0, 3.0)),
+    ) else {
+        return;
+    };
+    let (dark, lit) = (mean(&dark), mean(&lit));
+    println!("the sea is {dark} of 255, {lit} under a flash");
+    assert!(lit > dark + 3.0, "the sea is {dark}, {lit} under a flash");
+    assert_eq!(clear, clear_lit, "nothing in a clear sky flashes");
 }
 
 /// **Water with a mirror shows the clouds it is under**: they are in its capture, and come from

@@ -726,6 +726,29 @@ fn cloud_light(haze: f32, tint: vec3<f32>, sun: vec4<f32>) -> CloudLight {
     return light;
 }
 
+// Lightning's colour, and how much of a stroke low in the sky toward `heading` (radians) the clouds along
+// `dir` show: most about it, and a little everywhere.
+const LIGHTNING: vec3<f32> = vec3<f32>(0.62, 0.74, 1.0);
+
+fn lightning_spread(dir: vec3<f32>, heading: f32) -> f32 {
+    let stroke = normalize(vec3<f32>(cos(heading), 0.22, sin(heading)));
+    let near = max(dot(dir, stroke), 0.0);
+    return 0.08 + 0.3 * pow(near, 6.0) + 0.9 * pow(near, 40.0);
+}
+
+// What lightning (`Clouds::flashing`) adds along `dir` to the flat clouds of `clouded_sky`, which have no
+// cube: their thickness lit from inside. `horizon` is the scene's `sky_horizon`, the stroke's heading in its
+// `w`, and `strength` its `sky_ground.w`. Worked out only while a stroke lasts.
+fn flat_lightning(dir: vec3<f32>, horizon: vec4<f32>, strength: f32) -> vec3<f32> {
+    let cover = fract(horizon.g);
+    if (strength <= 0.0 || horizon.r >= 0.0 || horizon.b < 0.0 || cover <= 0.0 || dir.y <= 0.0) {
+        return vec3<f32>(0.0);
+    }
+    let thick = cloud_density(dir, cover, floor(horizon.g) * 0.024543693, horizon.b, true);
+    let lit = thick * (0.1 + 0.18 * thick) * smoothstep(0.0, 0.07, dir.y);
+    return LIGHTNING * (strength * lightning_spread(dir, horizon.w) * lit);
+}
+
 // The height a cloud is taken to be at when the eye has moved under it, metres.
 const CLOUD_MIDDLE: f32 = 1800.0;
 
@@ -752,10 +775,7 @@ fn clouds_over(
     if (flash.y > 0.0) {
         // From inside: brightest about the stroke, low in the sky, and over all of it a little. The
         // cloud's own light and shade tell its heaps apart by it too.
-        let stroke = normalize(vec3<f32>(cos(flash.x), 0.22, sin(flash.x)));
-        let near = max(dot(dir, stroke), 0.0);
-        let spread = 0.08 + 0.3 * pow(near, 6.0) + 0.9 * pow(near, 40.0);
-        lit += vec3<f32>(0.62, 0.74, 1.0) * (flash.y * spread * (0.25 * cloud.a + 1.5 * dot(cloud.rgb, vec3<f32>(0.33))));
+        lit += LIGHTNING * (flash.y * lightning_spread(dir, flash.x) * (0.25 * cloud.a + 1.5 * dot(cloud.rgb, vec3<f32>(0.33))));
     }
     return sky * (1.0 - cloud.a) + lit;
 }
