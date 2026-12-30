@@ -44,7 +44,6 @@ use crate::renderer::gpu_particles::GpuParticle;
 use gizmo_core::Entity;
 use gizmo_core::World;
 use gizmo_math::Vec3;
-use gizmo_physics_core::components::Transform;
 
 /// How many particles one emitter may spawn in a single frame.
 ///
@@ -100,19 +99,18 @@ impl ParticleSpawns {
 /// its particle compute pass, so they are stepped in the same frame.
 pub fn step_particle_emitters(world: &mut World, dt: f32) {
     // Where each emitter is, read before the emitters are borrowed for writing.
-    let placed: Vec<(Entity, Option<(Vec3, gizmo_math::Quat)>)> = {
-        let transforms = world.query::<&Transform>();
-        world
-            .query::<(Entity, &ParticleEmitter)>()
-            .iter()
-            .map(|(entity, _)| {
-                (
-                    entity,
-                    transforms.get(entity).map(|t| (t.position, t.rotation)),
-                )
-            })
-            .collect()
-    };
+    // Through its parents: a car's smoke comes from the car.
+    let placed: Vec<(Entity, Option<(Vec3, gizmo_math::Quat)>)> = world
+        .query::<(Entity, &ParticleEmitter)>()
+        .iter()
+        .map(|(entity, _)| {
+            let place = crate::systems::transform::world_matrix(world, entity).map(|m| {
+                let (_, rotation, at) = m.to_scale_rotation_translation();
+                (at, rotation)
+            });
+            (entity, place)
+        })
+        .collect();
     let mut spawned = Vec::new();
     if !placed.is_empty() {
         // Seeded from the frame so successive frames differ, and mixed with the entity below so
@@ -125,9 +123,6 @@ pub fn step_particle_emitters(world: &mut World, dt: f32) {
             let Some(mut emitter) = emitters.get_mut(id) else {
                 continue;
             };
-            if !emitter.is_active {
-                continue;
-            }
             // An emitter with no transform still emits, at its own local offset. It is a worse
             // answer than a position but a much better one than silence, and it is what a caller
             // who spawned a bare emitter almost certainly meant.
@@ -135,6 +130,11 @@ pub fn step_particle_emitters(world: &mut World, dt: f32) {
                 Some((position, rotation)) => position + rotation.mul_vec3(emitter.local_offset),
                 None => emitter.local_offset,
             };
+            if !emitter.is_active {
+                // Where it is turned on again is where its smoke begins.
+                emitter.path(origin, dt);
+                continue;
+            }
             // One stream per (frame, emitter): the same frame replays the same sparks, and
             // neighbouring emitters do not emit in lockstep.
             let mut rng = gizmo_math::Rng::with_stream(frame, u64::from(id.id()));
@@ -185,7 +185,8 @@ pub(crate) fn add_fracture_dust(world: &mut World) {
 }
 
 /// What one emitter puts out this frame, appended to `out`: its pending
-/// [`burst`](ParticleEmitter::burst) all at once, then what its `spawn_rate` owes for `dt`.
+/// [`burst`](ParticleEmitter::burst) all at once, then what its `spawn_rate` owes for `dt`, each
+/// where the emitter was when it was due ([`ParticleEmitter::path`]).
 ///
 /// The one place the emission rule lives, so the game's frame ([`step_particle_emitters`]) and the
 /// studio's agree. They used to be two copies of the loop — the studio's comment said "the two
@@ -200,6 +201,7 @@ pub fn emit(
     for _ in 0..emitter.take_burst().min(MAX_BURST) {
         out.push(particle(emitter, origin, rng));
     }
+    let path = emitter.path(origin, dt);
     if emitter.spawn_rate <= 0.0 {
         return;
     }
@@ -209,7 +211,9 @@ pub fn emit(
     while emitter.get_accumulator() >= interval && this_frame < MAX_SPAWNS_PER_FRAME {
         emitter.consume_time(interval);
         this_frame += 1;
-        out.push(particle(emitter, origin, rng));
+        // What is left owed is how long ago this one was due.
+        let ago = (emitter.get_accumulator() / dt.max(f32::MIN_POSITIVE)).clamp(0.0, 1.0);
+        out.push(particle(emitter, origin - path * ago, rng));
     }
 }
 
@@ -239,6 +243,88 @@ fn particle(emitter: &ParticleEmitter, origin: Vec3, rng: &mut gizmo_math::Rng) 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gizmo_physics_core::components::Transform;
+
+    /// Where the particles of `frames` frames were put out, the entity `place` moves to each.
+    fn trail(world: &mut World, frames: u32, mut place: impl FnMut(&mut World, u32)) -> Vec<Vec3> {
+        let mut out = Vec::new();
+        for frame in 0..frames {
+            place(world, frame);
+            step_particle_emitters(world, 1.0 / 60.0);
+            let spawns = world.get_resource::<ParticleSpawns>().expect("stepped");
+            out.extend(spawns.particles().iter().map(|p| Vec3::from(p.position)));
+        }
+        out
+    }
+
+    /// **A fast emitter's particles are laid along its way.** A tyre at 72 m/s smoking 300 a second goes
+    /// 1.2 m a frame: one every 0.24 m, however the frames fall. Discriminating: put out where the frame
+    /// finds it, five to a place and the places 1.2 m apart. A jump of 40 m has none along it, nor has
+    /// the way it went turned off.
+    #[test]
+    fn a_fast_emitter_lays_its_particles_along_its_way() {
+        let mut world = World::new();
+        let mut smoke = ParticleEmitter::with_rate(300.0);
+        smoke.velocity_randomness = 0.0;
+        let tyre = world.spawn_bundle((Transform::new(Vec3::ZERO), smoke));
+        let step = 72.0 / 60.0;
+        let put = |world: &mut World, x: f32| {
+            world
+                .query_mut::<&mut Transform>()
+                .get_mut(tyre)
+                .expect("the tyre")
+                .position = Vec3::new(x, 0.0, 0.0);
+        };
+        let turn = |world: &mut World, on: bool| {
+            world
+                .query_mut::<&mut ParticleEmitter>()
+                .get_mut(tyre)
+                .expect("the tyre")
+                .is_active = on;
+        };
+        let way = trail(&mut world, 30, |w, frame| put(w, frame as f32 * step));
+        assert!(way.len() > 140);
+        // Past the first frame, which has no way behind it.
+        for pair in way[6..].windows(2) {
+            let gap = pair[1].x - pair[0].x;
+            assert!((gap - 0.24).abs() < 0.01, "a gap of {gap} m");
+        }
+        let end = 29.0 * step;
+        let after = trail(&mut world, 1, |w, _| put(w, end + 40.0));
+        assert!(!after.is_empty() && after.iter().all(|p| (p.x - end - 40.0).abs() < 0.01));
+        // It drives on, at a speed that would itself be a jump from rest.
+        let on = trail(&mut world, 4, |w, k| {
+            put(w, end + 40.0 + (k + 1) as f32 * step)
+        });
+        let widest = on.windows(2).map(|p| p[1].x - p[0].x).fold(0.0, f32::max);
+        assert!(widest < 0.25, "after the jump, {widest} m between two");
+        // Off for ten frames of its way, then on again.
+        let from = end + 40.0 + 4.0 * step;
+        turn(&mut world, false);
+        let off = trail(&mut world, 10, |w, k| put(w, from + (k + 1) as f32 * step));
+        turn(&mut world, true);
+        let on = trail(&mut world, 1, |w, _| put(w, from + 11.0 * step));
+        assert!(off.is_empty() && !on.is_empty());
+        assert!(on.iter().all(|p| p.x > from + 9.9 * step), "{on:?}");
+    }
+
+    /// An emitter on a child entity puts out where that is in the world, its offset turned with the
+    /// parent. It was read off its own `Transform`, so a car's smoke rose at the world's origin.
+    #[test]
+    fn a_child_emitter_puts_out_where_it_is() {
+        use gizmo_core::hierarchy::HierarchyExt;
+        let mut world = World::new();
+        let car = world.spawn_bundle((Transform::new(Vec3::new(50.0, 1.0, 0.0)).with_rotation(
+            gizmo_math::Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),
+        ),));
+        let mut puff = ParticleEmitter::one_shot(1);
+        puff.local_offset = Vec3::new(0.0, 0.0, 1.0);
+        let pipe = world.spawn_bundle((Transform::new(Vec3::new(0.0, 0.0, 2.0)), puff));
+        world.add_child(car, pipe);
+        let at = trail(&mut world, 1, |_, _| {});
+        // +z is turned into +x.
+        assert!(at[0].distance(Vec3::new(53.0, 1.0, 0.0)) < 1.0e-4, "{at:?}");
+    }
 
     /// A particle is born with its emitter's two tints: the one it starts in and the one it ends
     /// in. The second reached nothing — a particle had one tint — so `color_end` did nothing.

@@ -525,6 +525,9 @@ pub struct ParticleEmitter {
     /// pending burst is a moment, not a setting.
     #[serde(skip)]
     pending_burst: u32,
+    /// Where it was the last frame and how fast it went there (m/s) — see [`path`](Self::path).
+    #[serde(skip)]
+    was_at: Option<(Vec3, f32)>,
     /// Where particles appear, relative to the emitter entity.
     pub local_offset: Vec3,
     /// The velocity a particle starts with, before randomisation.
@@ -584,6 +587,7 @@ impl ParticleEmitter {
             spawn_rate: 10.0,
             accumulator: 0.0,
             pending_burst: 0,
+            was_at: None,
             local_offset: Vec3::ZERO,
             initial_velocity: Vec3::new(0.0, 1.0, 0.0),
             velocity_randomness: 0.5,
@@ -641,6 +645,34 @@ impl ParticleEmitter {
             spawn_rate,
             ..Self::default()
         }
+    }
+
+    /// How far the emitter came to `origin` in the `dt` since the last call, which its particles are
+    /// laid along: a car's tyre at 250 km/h goes over a metre between two frames, and smoke put out
+    /// where the frame found it was a row of puffs.
+    ///
+    /// Zero on the first call, and for a jump — a car set back on the road, a pooled emitter put
+    /// somewhere else: faster than 60 m/s over twice what it did the frame before.
+    pub fn path(&mut self, origin: Vec3, dt: f32) -> Vec3 {
+        /// m/s: a metre in a 60 fps frame.
+        const SUDDEN: f32 = 60.0;
+        if dt <= 0.0 {
+            return Vec3::ZERO;
+        }
+        let Some((before, speed)) = self.was_at else {
+            // Taken for as fast as can be, so that what is shot off is not a jump.
+            self.was_at = Some((origin, f32::INFINITY));
+            return Vec3::ZERO;
+        };
+        let moved = origin - before;
+        let now = moved.length() / dt;
+        self.was_at = Some((origin, now));
+        if now > 2.0 * speed + SUDDEN {
+            // The next frame is measured afresh, not against the jump.
+            self.was_at = Some((origin, f32::INFINITY));
+            return Vec3::ZERO;
+        }
+        moved
     }
 
     /// The spawn accumulator: seconds of emission owed but not yet spawned.
