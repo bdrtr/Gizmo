@@ -1,6 +1,7 @@
 //! A body held after the solve (`PhysicsWorld::hold_set_going`) goes on: a thin body sliding and
 //! turning on a floor was put back to where it began the substep for sinking half a millimetre too
 //! far, and did the same again in the next, awake, with its velocity, going nowhere (2026-12-30).
+//! Nor does it end in the floor: a rod rolling fast went in by a little every substep.
 
 use gizmo_math::{Quat, Vec3};
 use gizmo_physics_core::{BodyHandle, Collider, Transform};
@@ -14,10 +15,10 @@ fn rnd(s: &mut u32) -> f32 {
 }
 
 /// Of `shots` thin bodies thrown spinning at a floor, how many stood in one pose for three substeps
-/// or more, awake and moving.
-fn hung(hz: u32, shots: usize) -> usize {
+/// or more, awake and moving, and how many ended with their middle under the floor.
+fn thrown(hz: u32, shots: usize) -> (usize, usize) {
     let mut s = 7u32;
-    let mut hung = 0;
+    let (mut hung, mut under) = (0, 0);
     for n in 0..shots {
         let mut w = PhysicsWorld::new().with_substep_rate(hz).unwrap();
         w.add_body(
@@ -62,15 +63,18 @@ fn hung(hz: u32, shots: usize) -> usize {
             last = (t.position, t.rotation);
         }
         hung += usize::from(longest >= 3);
+        under += usize::from(last.0.y < 0.0);
     }
-    hung
+    (hung, under)
 }
 
-/// 65 of 800 hung at 60 Hz before; none now.
+/// At 60 Hz 65 of 800 hung before and 39 ended in the floor, 6 at 240, every one a rod: its spin about
+/// its own axis, hundreds of rad/s, swung the axis round a cone (`integrator::Turn`). None now.
 #[test]
-fn a_thin_body_sliding_on_a_floor_does_not_hang_in_one_pose() {
+fn a_thin_body_thrown_spinning_at_a_floor_neither_hangs_nor_ends_in_it() {
     for (hz, most) in [(60, 6), (120, 4), (240, 0)] {
-        let hung = hung(hz, 800);
+        let (hung, under) = thrown(hz, 800);
         assert!(hung <= most, "{hz} Hz: {hung} of 800 hung in mid-motion");
+        assert_eq!(under, 0, "{hz} Hz: of 800, in the floor");
     }
 }

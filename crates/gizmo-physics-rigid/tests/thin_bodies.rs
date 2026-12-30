@@ -17,7 +17,7 @@ fn rnd(s: &mut u32) -> f32 {
 }
 
 /// Coins of radius 12.5 mm and `2·half_height` thick, thrown spinning onto a floor at `hz`: where
-/// each comes to rest — its height and whether its face is up — and whether it fell asleep.
+/// each is after ten seconds — its height and whether its face is up — and whether it fell asleep.
 fn throw_coins(hz: u32, half_height: f32, throws: usize) -> Vec<(f32, f32, bool)> {
     let mut seed = 99u32;
     (0..throws)
@@ -67,7 +67,19 @@ fn throw_coins(hz: u32, half_height: f32, throws: usize) -> Vec<(f32, f32, bool)
 #[test]
 fn a_coin_spun_onto_the_floor_rests_on_it_not_in_it() {
     for (hz, half_height) in [(240u32, 0.001f32), (240, 0.0006), (60, 0.001)] {
+        let mut rolling = 0;
         for (k, (y, up, asleep)) in throw_coins(hz, half_height, 12).into_iter().enumerate() {
+            // One in twenty or so lands rolling round on its rim, and nothing but its damping takes
+            // that from it: no material here resists rolling. It is on the floor all the same.
+            if !asleep && up < 0.5 {
+                rolling += 1;
+                let rim = 0.0125 * (1.0 - up * up).sqrt() + half_height * up;
+                assert!(
+                    (y - rim).abs() < 0.0005,
+                    "{hz} Hz, {half_height} m: coin {k} rolls at {y}, its rim down at {rim}"
+                );
+                continue;
+            }
             assert!(
                 asleep,
                 "{hz} Hz, {half_height} m: coin {k} never came to rest"
@@ -84,5 +96,9 @@ fn a_coin_spun_onto_the_floor_rests_on_it_not_in_it() {
                 (half_height - y) * 1e3
             );
         }
+        assert!(
+            rolling <= 2,
+            "{hz} Hz, {half_height} m: {rolling} of 12 coins still roll"
+        );
     }
 }

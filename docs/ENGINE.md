@@ -228,7 +228,14 @@ the first write (Unity's material instance — a hidden un-sharing).
 >    cannot push it out in time. Reproduce: that test with seed 37, shot `field240:57`. Found
 >    2026-11-26 with Euler's equations (`integrator::gyroscopic_change`), which made it tumble as it
 >    should; none of the 2000 does without them, and none of the test's own 400.
-> 10. **A fast top on a pivot loses energy, at a rate that grows with the step.** A 1 kg disk on a
+>    *Mostly closed 2026-12-30.* It was not rare for rods: of 200 thrown spinning at a floor 6 ended
+>    centimetres in it at 240 Hz and 39 at 60. A rod rolling fast spins hundreds of rad/s about its
+>    own axis, and turned about its angular velocity held still over the substep, that axis swung
+>    round a cone, a little into the floor every time. A body with an axis of symmetry is turned by
+>    Euler's equations' own solution now (`integrator::Turn`, `carry_spin`), and none of them ends in
+>    the floor. Of 8000 shots at the hill (twenty seeds) 3 end inside where 5 did, no capsule among
+>    them: small boxes at 135 to 326 m/s, 4–6 cm in.
+> 10. ~~**A fast top on a pivot loses energy, at a rate that grows with the step.**~~ A 1 kg disk on a
 >    ball-socket pivot, 0.5 m out, tilted 30° and spun 50 rad/s precesses at 0.81 rad/s — Euler's
 >    equations' slow precession for it, 0.813 (`integrator::gyroscopic_change`; before them it went
 >    at 1.82) — but its energy runs down: 4.6 J in 4 s at 60 Hz, 0.63 at 240, 0.15 at 960 (of 156),
@@ -240,6 +247,10 @@ the first write (Unity's material instance — a hidden un-sharing).
 >    Jacobian put in the inverse inertia every solver reads (`(I + dt·([ω]×I − [Iω]×))⁻¹`, not
 >    symmetric): it blew up, +175 J at 60 Hz. The fix is the gyroscopic term in the constraint solve
 >    itself, with the solvers made to take a non-symmetric response — a piece of work of its own.
+>    *Closed 2026-12-30, by item 9's change and not in the solver:* the velocity the joint reads is of
+>    the pose it is solved at, and the spin is carried on by the axis as it turns, after the solve. The
+>    same disk loses 0.01 J in 4 s at 60, 120 and 240 Hz, nods between 30° and 32.5° and precesses at
+>    0.82. A body with three different inertias still takes the gyroscopic step before the solve.
 > 11. ~~**The hold after the solve moves a body back and leaves its velocity.**~~ `hold_set_going`
 >    puts a body it stops where its way first sank past the limit (`held_turning`, `held_moving`),
 >    and the velocity the solve gave it stays. Where the solve gives the same velocity again from

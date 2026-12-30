@@ -359,7 +359,17 @@ impl PhysicsWorld {
         // 5-6. Pozisyon entegrasyonu ve uyku durumu
         let t4 = Instant::now();
         let kinematic_starts = self.kinematic_ccd_starts(dt);
+        // (and their spin is where their own steps carried it, which the integration would again)
+        let spins: Vec<_> = self
+            .joint_poses
+            .iter()
+            .map(|&(i, _)| (i, self.velocities[i]))
+            .collect();
         self.position_integration_step(dt)?;
+        for (i, vel) in spins {
+            self.velocities[i].angular = vel.angular;
+            self.velocities[i].pre_angular = vel.pre_angular;
+        }
         // Substepped joints' bodies are where their own steps took them.
         for (i, pose) in std::mem::take(&mut self.joint_poses) {
             self.transforms[i] = pose;
