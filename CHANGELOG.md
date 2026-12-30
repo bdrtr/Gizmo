@@ -50,6 +50,10 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Irradiance volumes in a browser and on a phone**: the forward-only path bakes and reads them as the desktop does,
+  its lit pipelines built for them only while a scene has one. There a volume lights the scene some frames after it
+  comes, when those pipelines are ready; in a browser, at once. `Renderer::irradiance` and `irradiance_mut` are the
+  volumes of whichever path draws.
 - **An irradiance volume a room**: up to 16 `IrradianceVolume`s light a scene, where the first found was the only one.
   The smaller stands over the larger, two that overlap pass into each other over `IrradianceVolume::blend_distance`,
   and one that comes, changes or goes leaves the others' bakes. `IrradianceState::begin_bake` takes the volumes, and
@@ -855,6 +859,8 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **An irradiance volume costs a pixel about half of what it did**: its probes are read four floats at a time. Three
+  over a 1080p floor, RTX 3050 Laptop: 2.45 → 1.5 ms on the desktop's path, 2.9 → 1.6 ms on the forward-only one.
 - **An irradiance probe inside a wall** no longer lights the rooms beside it with what it saw through the wall. It is
   found while the volume is baked and left out of the blend; `IrradianceState::read_buried` tells which.
 - **Arrows and shapes in the egui overlay**: `→ ← ▼ ● ▸` and their like drew as empty boxes in its proportional text.

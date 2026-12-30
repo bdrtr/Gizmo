@@ -445,17 +445,24 @@ pub(super) fn build_core_pipelines(
     lights: super::LightShape,
     decals: bool,
     rain: bool,
+    irradiance: bool,
 ) -> CorePipelines {
     let layouts = ForwardLayouts::new(device, layouts);
     // `DECALS` is the redraw's alone (`DecalRedraw`).
-    let scene = SceneDefs::new(probes, sun_shadows, local_light_maps, lights, false, rain);
-    let decal_redraw = (cfg!(gizmo_forward_only) && decals).then(|| {
-        decal_redraw(
-            device,
-            &layouts,
-            &SceneDefs::new(probes, sun_shadows, local_light_maps, lights, true, rain),
+    let defs = |decals| {
+        SceneDefs::new(
+            probes,
+            sun_shadows,
+            local_light_maps,
+            lights,
+            decals,
+            rain,
+            irradiance,
         )
-    });
+    };
+    let scene = defs(false);
+    let decal_redraw =
+        (cfg!(gizmo_forward_only) && decals).then(|| decal_redraw(device, &layouts, &defs(true)));
     let LitPipelines {
         render,
         render_double_sided,
@@ -639,7 +646,8 @@ impl ForwardLayouts {
 /// (`SceneState::set_forward_reflections`), whether they read the sun's shadow
 /// (`forward_sun_shadows`) and the local lights' shadows and cookies (`forward_local_light_maps`),
 /// the kinds of local light it has (`forward_lights`), whether they project decals — the
-/// [`DecalRedraw`]'s alone — and whether it rains or anything is wet (`forward_rain`). A branch a phone
+/// [`DecalRedraw`]'s alone — whether it rains or anything is wet (`forward_rain`), and whether an
+/// irradiance volume lights it (`forward_irradiance`). A branch a phone
 /// does not take still
 /// costs it. The desktop's shaders are built with all of it, deciding per pixel, and take none.
 #[derive(Default)]
@@ -656,6 +664,7 @@ impl SceneDefs {
         lights: super::LightShape,
         decals: bool,
         rain: bool,
+        irradiance: bool,
     ) -> Self {
         if !cfg!(gizmo_forward_only) {
             return Self::default();
@@ -672,6 +681,7 @@ impl SceneDefs {
                 rect,
                 ("DECALS", on(decals)),
                 ("RAIN", on(rain)),
+                ("IRRADIANCE", on(irradiance)),
             ],
         }
     }

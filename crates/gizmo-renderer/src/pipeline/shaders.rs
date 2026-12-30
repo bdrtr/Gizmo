@@ -115,6 +115,14 @@ pub(crate) fn native_render_defs() -> HashMap<String, ShaderDefValue> {
         ),
         // The baked irradiance grid, bindings 0–1 of that same group.
         ("IRRADIANCE".to_string(), ShaderDefValue::Bool(true)),
+        (
+            "IRRADIANCE_PROBES_BINDING".to_string(),
+            ShaderDefValue::UInt(0),
+        ),
+        (
+            "IRRADIANCE_META_BINDING".to_string(),
+            ShaderDefValue::UInt(1),
+        ),
         // Back faces, cut-outs, LOD crossfades and a material's own reflectance, then anisotropy, clear
         // coat and subsurface, in `shader.wgsl`. Always on here; the forward-only path builds its lit
         // pipelines in tiers, so a plain surface does not pay for them. See `SceneState::lit_pipeline`.
@@ -168,6 +176,16 @@ pub(crate) fn web_render_defs() -> HashMap<String, ShaderDefValue> {
         (
             "REFLECTION_UNIFORM_BINDING".to_string(),
             ShaderDefValue::UInt(8),
+        ),
+        // The irradiance volumes, for the lit pipelines built with `IRRADIANCE` while a scene has one:
+        // group 0's bindings 19–20.
+        (
+            "IRRADIANCE_PROBES_BINDING".to_string(),
+            ShaderDefValue::UInt(19),
+        ),
+        (
+            "IRRADIANCE_META_BINDING".to_string(),
+            ShaderDefValue::UInt(20),
         ),
         // The sun's cascades, for the lit pipelines built with `SUN_SHADOWS` while a scene has a sun that
         // casts: group 0's bindings 9–10, this path having no shadow group.

@@ -7704,7 +7704,6 @@ fn deband_dither_breaks_up_flat_runs() {
     });
 }
 
-#[cfg(not(gizmo_forward_only))] // The forward-only path has no irradiance volumes.
 /// **An irradiance probe inside a wall is left out.** A white floor cut in two by a wall 2 m thick, a red
 /// lamp's glow on one side: the volume's middle probes stand in the wall, whose near faces they do not see, and
 /// look through it at the glow. The floor behind the wall takes no red from them.
@@ -7767,14 +7766,14 @@ fn an_irradiance_probe_inside_a_wall_lights_nothing() {
             primary: true,
             ..Default::default()
         });
-        let plain = render_world(&mut renderer, &mut world).await;
+        let plain = render_world_settled(&mut renderer, &mut world).await;
         world.spawn_bundle((IrradianceVolume::new(
             Vec3::new(-3.0, 0.0, -3.0),
             Vec3::new(3.0, 3.0, 3.0),
             [3, 2, 3],
         ),));
-        let lit = render_world(&mut renderer, &mut world).await;
-        let irradiance = &renderer.deferred.as_ref().unwrap().irradiance;
+        let lit = render_world_settled(&mut renderer, &mut world).await;
+        let irradiance = renderer.irradiance().unwrap();
         let buried = irradiance.read_buried(&renderer.device, &renderer.queue);
         let probes = irradiance.read_probes(&renderer.device, &renderer.queue);
         let red = |x: f32, f: &[u8]| {
@@ -7798,7 +7797,6 @@ fn an_irradiance_probe_inside_a_wall_lights_nothing() {
     });
 }
 
-#[cfg(not(gizmo_forward_only))] // The forward-only path has no irradiance volumes.
 /// **Several `IrradianceVolume`s light a scene, each its own part of it.** On a floor seen from above, two that
 /// touch, red and green, and a small blue one inside the green: each part of the floor has its own volume's
 /// colour, up to the line where two touch, the small one stands over the large, and past them all it is the
@@ -7870,7 +7868,7 @@ fn several_irradiance_volumes_each_light_their_own_part() {
         let left = world.spawn_bundle((volume(-8.0, 0.0, 6.0, red),));
         let right = world.spawn_bundle((volume(0.0, 8.0, 6.0, green),));
         let small = world.spawn_bundle((volume(3.0, 5.0, 1.5, blue),));
-        let frame = render_world(&mut renderer, &mut world).await;
+        let frame = render_world_settled(&mut renderer, &mut world).await;
         let row: Vec<_> = [-11.0, -4.0, -0.2, 0.2, 2.0, 4.0, 6.0, 11.0]
             .into_iter()
             .map(|x| (x, at(&frame, x)))
@@ -7882,7 +7880,7 @@ fn several_irradiance_volumes_each_light_their_own_part() {
         }
 
         let probes = |renderer: &Renderer| {
-            let irradiance = &renderer.deferred.as_ref().unwrap().irradiance;
+            let irradiance = renderer.irradiance().unwrap();
             assert_eq!(irradiance.probe_count % 8, 0);
             let probes = irradiance.read_probes(&renderer.device, &renderer.queue);
             let floats: Vec<_> = probes.iter().map(|p| p.to_gpu_data()).collect();
@@ -7901,14 +7899,14 @@ fn several_irradiance_volumes_each_light_their_own_part() {
             .get_mut(small)
             .unwrap()
             .request_capture();
-        let _ = render_world(&mut renderer, &mut world).await;
+        let _ = render_world_settled(&mut renderer, &mut world).await;
         let after = probes(&renderer);
         assert!(after[0] != before[0], "the small one is baked again");
         assert!(after[1..] == before[1..], "and the others are kept");
 
         *world.query_mut::<&mut Material>().get_mut(ground).unwrap() = floor(0.8);
         world.despawn(small);
-        let frame = render_world(&mut renderer, &mut world).await;
+        let frame = render_world_settled(&mut renderer, &mut world).await;
         assert!(
             probes(&renderer) == before[1..],
             "one gone, the others kept"
@@ -7920,7 +7918,7 @@ fn several_irradiance_volumes_each_light_their_own_part() {
         world.despawn(right);
         world.spawn_bundle((volume(-8.0, 1.5, 6.0, red).with_blend_distance(2.0),));
         world.spawn_bundle((volume(-1.5, 8.0, 6.0, green).with_blend_distance(2.0),));
-        let frame = render_world(&mut renderer, &mut world).await;
+        let frame = render_world_settled(&mut renderer, &mut world).await;
         let row: Vec<_> = (0..=20)
             .map(|i| at(&frame, -2.0 + 0.2 * i as f32))
             .collect();
@@ -7933,7 +7931,6 @@ fn several_irradiance_volumes_each_light_their_own_part() {
     });
 }
 
-#[cfg(not(gizmo_forward_only))] // The forward-only path has no irradiance volumes.
 /// **An `IrradianceVolume` holds the light the scene bounces, and no copy of a light's own.** A white
 /// floor beside a red wall, the sun on both: with a volume the floor near the wall takes the wall's
 /// red, measured as the mean red − blue over the floor in front of it. A floor under a lamp, nothing
@@ -8030,9 +8027,9 @@ fn an_irradiance_volume_holds_the_light_the_scene_bounces() {
             ..Default::default()
         });
 
-        let plain = measure(&render_world(&mut renderer, &mut world).await);
+        let plain = measure(&render_world_settled(&mut renderer, &mut world).await);
         assert_eq!(
-            renderer.deferred.as_ref().unwrap().irradiance.probe_count,
+            renderer.irradiance().unwrap().probe_count,
             0,
             "no volume, no grid"
         );
@@ -8045,8 +8042,8 @@ fn an_irradiance_volume_holds_the_light_the_scene_bounces() {
                 [3, 2, 3],
             ),
         );
-        let bled = measure(&render_world(&mut renderer, &mut world).await);
-        let irr = &renderer.deferred.as_ref().unwrap().irradiance;
+        let bled = measure(&render_world_settled(&mut renderer, &mut world).await);
+        let irr = renderer.irradiance().unwrap();
         assert_eq!(irr.probe_count, 18, "a 3×2×3 grid uploaded");
         let first = irr.baked_from.expect("baked from the volume");
         eprintln!(
@@ -8075,9 +8072,9 @@ fn an_irradiance_volume_holds_the_light_the_scene_bounces() {
             "as bright as the wall it faces: {toward:.3}"
         );
 
-        let _ = render_world(&mut renderer, &mut world).await;
+        let _ = render_world_settled(&mut renderer, &mut world).await;
         assert_eq!(
-            renderer.deferred.as_ref().unwrap().irradiance.baked_from,
+            renderer.irradiance().unwrap().baked_from,
             Some(first),
             "a still frame keeps its bake"
         );
@@ -8086,9 +8083,9 @@ fn an_irradiance_volume_holds_the_light_the_scene_bounces() {
             .get_mut(sun)
             .unwrap()
             .rotation = crate::math::Quat::from_rotation_x(-1.2);
-        let _ = render_world(&mut renderer, &mut world).await;
+        let _ = render_world_settled(&mut renderer, &mut world).await;
         assert_eq!(
-            renderer.deferred.as_ref().unwrap().irradiance.baked_from,
+            renderer.irradiance().unwrap().baked_from,
             Some(first),
             "a moved light does not bake again"
         );
@@ -8097,15 +8094,15 @@ fn an_irradiance_volume_holds_the_light_the_scene_bounces() {
             .get_mut(volume)
             .unwrap()
             .request_capture();
-        let _ = render_world(&mut renderer, &mut world).await;
-        let again = renderer.deferred.as_ref().unwrap().irradiance.baked_from;
+        let _ = render_world_settled(&mut renderer, &mut world).await;
+        let again = renderer.irradiance().unwrap().baked_from;
         assert!(
             again.is_some() && again != Some(first),
             "a request bakes again"
         );
         world.despawn(volume);
-        let _ = render_world(&mut renderer, &mut world).await;
-        let irr = &renderer.deferred.as_ref().unwrap().irradiance;
+        let _ = render_world_settled(&mut renderer, &mut world).await;
+        let irr = renderer.irradiance().unwrap();
         assert!(
             irr.probe_count == 0 && irr.baked_from.is_none(),
             "a volume gone takes its bake with it"
@@ -8144,7 +8141,7 @@ fn an_irradiance_volume_holds_the_light_the_scene_bounces() {
             primary: true,
             ..Default::default()
         });
-        let plain = measure(&render_world(&mut renderer, &mut world).await);
+        let plain = measure(&render_world_settled(&mut renderer, &mut world).await);
         let volume = world.spawn();
         world.add_component(
             volume,
@@ -8154,7 +8151,7 @@ fn an_irradiance_volume_holds_the_light_the_scene_bounces() {
                 [3, 2, 3],
             ),
         );
-        let with = measure(&render_world(&mut renderer, &mut world).await);
+        let with = measure(&render_world_settled(&mut renderer, &mut world).await);
         eprintln!("a floor under a lamp, luma {:.2} → {:.2}", plain.1, with.1);
         assert!(
             (with.1 - plain.1).abs() < 3.0,
@@ -21787,7 +21784,6 @@ async fn read_target(renderer: &Renderer, tex: &wgpu::Texture, w: u32) -> Vec<u8
     out
 }
 
-#[cfg(not(gizmo_forward_only))] // The forward-only path has no irradiance volumes.
 /// A baked probe grid has to reach the frame, and reach it as the CPU path computes it.
 ///
 /// `gi::ProbeGrid` was written, tested and unplugged — `to_gpu_data` had exactly one caller,
@@ -21838,7 +21834,6 @@ fn a_baked_probe_grid_reaches_the_frame_with_the_right_colour() {
     });
 }
 
-#[cfg(not(gizmo_forward_only))] // Only the irradiance tests, which the forward-only path does not run, use it.
 /// Mean per-channel difference between two RGBA8 frames, as `[r, g, b]`.
 fn mean_channel_delta(a: &[u8], b: &[u8]) -> [f32; 3] {
     let (a_px, _) = a.as_chunks::<4>();
@@ -21857,7 +21852,6 @@ fn mean_channel_delta(a: &[u8], b: &[u8]) -> [f32; 3] {
     ]
 }
 
-#[cfg(not(gizmo_forward_only))] // Only the irradiance tests, which the forward-only path does not run, use it.
 /// A white floor under a dim sun, optionally with a probe grid baked from one coloured light.
 ///
 /// The floor is white and rough so the indirect term is the only thing distinguishing the
@@ -21912,14 +21906,14 @@ async fn render_with_probes(probe_colour: Option<Vec3>) -> Vec<u8> {
         for p in &mut grid.probes {
             p.coeffs.l0 = colour;
         }
-        if let Some(def) = renderer.deferred.as_mut() {
-            let (device, queue) = (&renderer.device, &renderer.queue);
-            def.irradiance.upload(device, queue, &grid);
-            assert_eq!(def.irradiance.probe_count, 27, "the grid did not upload");
+        let (device, queue) = (renderer.device.clone(), renderer.queue.clone());
+        if let Some(irradiance) = renderer.irradiance_mut() {
+            irradiance.upload(&device, &queue, &grid);
+            assert_eq!(irradiance.probe_count, 27, "the grid did not upload");
         }
     }
 
-    render_world(&mut renderer, &mut world).await
+    render_world_settled(&mut renderer, &mut world).await
 }
 
 /// The spatial index must not change what is drawn — only how fast the decision is reached.
