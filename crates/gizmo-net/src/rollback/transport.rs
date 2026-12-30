@@ -132,6 +132,9 @@ impl UdpTransport {
                         tracing::warn!(src = %src_addr, size, "Ayrıştırılamayan paket alındı (bincode deserialize hatası)");
                     }
                 }
+                // Windows says here that a packet sent earlier found nobody: a peer that has not
+                // started yet. What did arrive is behind it.
+                Err(e) if e.kind() == ErrorKind::ConnectionReset => {}
                 Err(e) => {
                     if e.kind() == ErrorKind::WouldBlock {
                         // Okunacak paket kalmadı

@@ -92,7 +92,13 @@ impl JoinCode {
     }
 
     pub(super) fn key(&self) -> [u8; NETCODE_KEY_BYTES] {
-        let mut key = *b"gizmo-net join code/............";
+        self.key_for(b"gizmo-net join code/")
+    }
+
+    /// The key for one use of the code: what is encrypted for one is nothing to another.
+    pub(crate) fn key_for(&self, what: &[u8; 20]) -> [u8; NETCODE_KEY_BYTES] {
+        let mut key = [0; NETCODE_KEY_BYTES];
+        key[..20].copy_from_slice(what);
         key[NETCODE_KEY_BYTES - CODE_LENGTH..].copy_from_slice(&self.0);
         key
     }

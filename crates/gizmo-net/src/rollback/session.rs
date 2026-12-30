@@ -40,6 +40,17 @@ pub trait Transport {
     fn poll(&mut self) -> Vec<NetworkPacket>;
 }
 
+/// A game that learns only from its menu what it plays over — an invite, the machine's own second
+/// player — has one session type for all of them: `RollbackSession<Box<dyn Transport + Send + Sync>>`.
+impl<T: Transport + ?Sized> Transport for Box<T> {
+    fn send(&mut self, packet: &NetworkPacket) {
+        (**self).send(packet);
+    }
+    fn poll(&mut self) -> Vec<NetworkPacket> {
+        (**self).poll()
+    }
+}
+
 // UdpTransport'u trait'e bağla (gerçek ağ yolu).
 impl Transport for super::transport::UdpTransport {
     fn send(&mut self, packet: &NetworkPacket) {

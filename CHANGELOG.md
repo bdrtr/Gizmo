@@ -74,6 +74,17 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **`RollbackSession::desync`**, `silence`, `peer_left` and `leave`: the peers compare states every half second and say when
   they simulate different matches (`hash_state_with` adds the game's own state); how long the peer has not been heard; and
   whether it left, or was started again.
+- **Rollback peers meet by an invite.** `rollback::InvitedTransport` (features `rollback` and `client-server`) is
+  a `Transport` opened with `host` and `join`: the same `Invite` text, router and relay as `client_server::invite`,
+  for a game with no server. It takes whichever way answers, tries the others when that one falls silent, encrypts
+  with the invite's code and lets no third between the two. A rollback game had `UdpTransport` and an address to
+  type, and so no way in from another home. Tests: `gizmo-net/tests/rollback_invite.rs`.
+- **`Box<dyn Transport>` is a `Transport`**, and `Hosting` and `InvitedTransport` are `Send + Sync`: a game that learns
+  from its menu what it plays over keeps one session type, in its `World`.
+- **Closing a session does not wait for the router.** Dropping a `Hosting` whose router had yet to answer held the
+  frame for up to seconds; the thread now closes by itself what it finds it has opened.
+- **A peer that is not there yet no longer ends a poll on Windows.** `UdpTransport` took the system's "nobody listens
+  there" about a packet it had sent for the end of what had arrived.
 - **`rollback::Cues` and `CueListener`**: what a rule says happened (a hit, a crate broken), kept in the state that is rolled
   back, and a listener outside it that says which are new and which were taken back. A hit re-simulated eight times is
   heard once, one a correction moved by a tick is the same hit, and one that never happened is `withdrawn`.
