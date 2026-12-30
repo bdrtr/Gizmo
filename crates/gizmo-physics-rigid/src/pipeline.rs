@@ -2724,6 +2724,24 @@ impl PhysicsWorld {
                     if let Some(lifted) = self.lifted_out(look, i, j, touching) {
                         return Some(lifted);
                     }
+                    // **Not where it began by a depth that was not there and then is**, more than the
+                    // way between the two could sink it, for one in the mesh already: it did not come
+                    // by it in this motion, and would be put back into the overlap it began in for
+                    // good, every substep the same. A mesh's contacts change so where a body in it
+                    // passes from one triangle's to the next one's, or over its open edge. One that
+                    // began outside is held all the same, and one too fast to be looked at all along its
+                    // way: a ball at 1000 m/s comes on a roof's ridge that suddenly.
+                    let jumped = depth(into) > touching + 2.0 * (into - out) * sweep + 5e-4;
+                    let (p, q, pj) = pose(0.0);
+                    if jumped
+                        && sweep <= step * samples as f32
+                        && NarrowPhase::overlap_with_mesh(
+                            &ci.shape, p, q, &cj.shape, pj, rotation_j,
+                        ) > self.solver.slop
+                    {
+                        out = s;
+                        continue;
+                    }
                 }
                 let (p, q, pj) = pose(held);
                 return Some((p + (to_j - pj), q));

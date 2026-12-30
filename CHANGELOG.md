@@ -886,6 +886,11 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A body on the open edge of a mesh** — the top of a wall one sheet thick — is pushed off past the edge, along both
+  ends of what of it is under the body, where it was given the wall's face and its own whole depth behind that. It hung
+  there, awake and going nowhere: 308 of 400 cars thrown at such a wall's top at 60 Hz and 170 at 120, for as long as
+  they were watched; 7 and 5 now, for a quarter of a second at most. `TriMeshShape::EDGE_OPEN` is what `edge_kind` says
+  of an edge with no triangle across it, which it called flat. `NarrowPhase::overlap_with_mesh` is new.
 - **A dynamic body turns about its centre of mass**, wherever that is from its `Transform`. The solver took its velocity
   as the centre of mass's and the step then turned it about its origin, so a point the solver had stopped went on
   moving. A tumbling car with its centre of mass 0.4 m down hung in the air in mid-motion, for up to two seconds:

@@ -971,3 +971,77 @@ fn a_coin_on_a_coin_touches_along_a_patch_whatever_their_turn() {
         }
     }
 }
+
+/// A sheet's open edge along x at y = 0, the sheet below it, of 3 m triangles.
+fn sheet() -> ColliderShape {
+    let mut vertices = Vec::new();
+    let mut indices = Vec::new();
+    for i in 0..5u32 {
+        let x = 3.0 * i as f32 - 6.0;
+        vertices.extend([Vec3::new(x, -4.0, 0.0), Vec3::new(x, 0.0, 0.0)]);
+        if i < 4 {
+            let a = 2 * i;
+            indices.extend([a, a + 1, a + 2, a + 1, a + 3, a + 2]);
+        }
+    }
+    crate::Collider::trimesh(vertices, indices).shape
+}
+
+/// A box astride the top of a sheet, a little into it, is pushed up off the edge by that little, at
+/// both ends of what of the edge is under it — not off the sheet's face by all of the box behind it.
+#[test]
+fn a_box_astride_a_sheets_open_edge_is_pushed_off_past_it() {
+    let shape = crate::Collider::box_collider(Vec3::new(2.0, 0.35, 0.9)).shape;
+    for z in [-0.5f32, -0.05, 0.0, 0.05, 0.5] {
+        for turn in [0.0f32, 0.4, 1.2] {
+            let at = Vec3::new(0.4, 0.35 - 0.01, z);
+            let rot = Quat::from_rotation_y(turn);
+            let found = NarrowPhase::test_collision_manifold(
+                &shape,
+                at,
+                rot,
+                &sheet(),
+                Vec3::ZERO,
+                Quat::IDENTITY,
+            );
+            assert!(found.len() >= 2, "z {z}, turned {turn}: {found:?}");
+            for c in &found {
+                assert!(
+                    c.normal.y < -0.999 && (c.penetration - 0.01).abs() < 1e-3,
+                    "z {z}, turned {turn}: {c:?}"
+                );
+            }
+            let along = found.iter().map(|c| c.point.x);
+            let (lo, hi) = along.fold((f32::MAX, f32::MIN), |(l, h), x| (l.min(x), h.max(x)));
+            assert!(
+                hi - lo > 1.0,
+                "z {z}, turned {turn}: supported from {lo} to {hi}"
+            );
+        }
+    }
+}
+
+/// A box pushed into the sheet's side is pushed back off its face, however near its top.
+#[test]
+fn a_box_against_a_sheets_side_is_pushed_off_its_face() {
+    let shape = crate::Collider::box_collider(Vec3::splat(0.5)).shape;
+    for side in [-1.0f32, 1.0] {
+        for y in [-2.0f32, -0.6, -0.2] {
+            let found = NarrowPhase::test_collision_manifold(
+                &shape,
+                Vec3::new(0.4, y, side * 0.49),
+                Quat::IDENTITY,
+                &sheet(),
+                Vec3::ZERO,
+                Quat::IDENTITY,
+            );
+            assert!(!found.is_empty(), "side {side}, y {y}");
+            for c in &found {
+                assert!(
+                    c.normal.z * side < -0.999 && c.penetration < 0.011,
+                    "side {side}, y {y}: {c:?}"
+                );
+            }
+        }
+    }
+}

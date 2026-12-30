@@ -680,6 +680,58 @@ impl NarrowPhase {
             .max_by(|a, b| a.penetration.total_cmp(&b.penetration))
     }
 
+    /// How deep a convex shape is in a mesh's triangles, whatever [`Self::test_collision_manifold`]
+    /// makes of it: the deepest it overlaps any one of them, by the shortest way out of that one.
+    /// Zero for another pair, and for a shape that overlaps none.
+    ///
+    /// The manifold leaves some of an overlap out — over an edge the surface goes on past, a point is
+    /// the next triangle's to have, and the next one may be another mesh's.
+    pub fn overlap_with_mesh(
+        shape: &ColliderShape,
+        pos: Vec3,
+        rot: Quat,
+        mesh: &ColliderShape,
+        mesh_pos: Vec3,
+        mesh_rot: Quat,
+    ) -> f32 {
+        let ColliderShape::TriMesh(mesh) = mesh else {
+            return 0.0;
+        };
+        if matches!(
+            shape,
+            ColliderShape::TriMesh(_)
+                | ColliderShape::Heightfield(_)
+                | ColliderShape::Compound(_)
+                | ColliderShape::Plane(_)
+        ) {
+            return 0.0;
+        }
+        let inv = mesh_rot.inverse();
+        let (mut lo, mut hi) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
+        for dir in [Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y, Vec3::Z, -Vec3::Z] {
+            let p = inv * (Gjk::support_point(shape, pos, rot, dir) - mesh_pos);
+            (lo, hi) = (lo.min(p), hi.max(p));
+        }
+        if !lo.is_finite() || !hi.is_finite() {
+            return 0.0;
+        }
+        let mut tris = Vec::new();
+        (mesh.bvh).query_aabb(gizmo_math::Aabb::new(lo, hi), &mut tris);
+        tris.into_iter()
+            .filter_map(|t| {
+                let corners = (mesh.indices.get(t as usize * 3..t as usize * 3 + 3)?.iter())
+                    .map(|&i| mesh.vertices.get(i as usize).copied())
+                    .collect::<Option<Vec<Vec3>>>()?;
+                let face = ColliderShape::ConvexHull(crate::components::ConvexHullShape {
+                    vertices: std::sync::Arc::new(corners),
+                    faces: std::sync::Arc::new(Vec::new()),
+                });
+                Gjk::get_contact(shape, pos, rot, &face, mesh_pos, mesh_rot)
+            })
+            .map(|c| c.penetration)
+            .fold(0.0, f32::max)
+    }
+
     /// Contacts between a convex shape and a **triangle mesh**, one triangle at a time.
     ///
     /// # Why this exists
@@ -737,6 +789,10 @@ impl NarrowPhase {
 
         let mut out: Vec<ContactPoint> = Vec::new();
         let mut patched = false;
+        // Each contact's triangle: its plane, and whether the contact is off its open edge; and those
+        // that are, where and how deep.
+        let mut owners: Vec<(Vec3, f32, bool)> = Vec::new();
+        let mut over: Vec<(ContactPoint, f32)> = Vec::new();
 
         // The triangle-as-a-hull wrapper is built ONCE and refilled per triangle. It used to be
         // constructed inside the loop, which cost three allocations per candidate triangle, per
@@ -805,10 +861,49 @@ impl NarrowPhase {
                 let ridge = |edge: usize| {
                     mesh.edge_kind(t, if front { edge } else { [0, 2, 1][edge] }) == ridge_kind
                 };
-                if let Some(c) = Self::terrain_contact(c, shape, pos, rot, tri_w, ridge) {
-                    patched |= Self::push_surface_contact(&mut out, c, shape, pos, rot, tri_w);
+                let open = |edge: usize| {
+                    mesh.edge_kind(t, if front { edge } else { [0, 2, 1][edge] })
+                        == crate::components::TriMeshShape::EDGE_OPEN
+                };
+                let past = Self::past_open_edge(shape, pos, rot, (hi - lo).length(), tri_w, open);
+                let off = past.is_some();
+                if let Some(c) =
+                    past.or_else(|| Self::terrain_contact(c, shape, pos, rot, tri_w, ridge))
+                {
+                    let from = out.len();
+                    patched |=
+                        Self::push_surface_contact(&mut out, c, shape, pos, rot, tri_w, open);
+                    let face = (tri_w[1] - tri_w[0])
+                        .cross(tri_w[2] - tri_w[0])
+                        .normalize_or_zero();
+                    owners.resize(out.len(), (face, face.dot(tri_w[0]), off));
+                    if off {
+                        let deepest = (out[from..].iter())
+                            .map(|c| c.penetration)
+                            .fold(f32::NEG_INFINITY, f32::max);
+                        over.push((c, deepest));
+                    }
                 }
             }
+        }
+
+        // **The shortest way out of a sheet is one, and not each triangle's.** A shape astride the
+        // sheet's open edge (`past_open_edge`) is pushed off past it; the triangles below that one
+        // share no open edge with it, and each gave its own face and the shape's whole depth behind it;
+        // those at the sheet's other edge gave the way out past that one.
+        if !over.is_empty() {
+            let mut k = 0;
+            out.retain(|c| {
+                let (face, offset, off) = owners[k];
+                k += 1;
+                !over.iter().any(|(o, depth)| {
+                    // (Two contacts off one edge are two points of one way out.)
+                    let another = !off || c.normal.dot(o.normal) < 0.5;
+                    another
+                        && c.penetration > depth.max(0.0)
+                        && (o.point.dot(face) - offset).abs() < depth + 0.02
+                })
+            });
         }
 
         Self::surface_contacts(out, patched)
@@ -822,6 +917,72 @@ impl NarrowPhase {
     /// shape still touch it, when GJK/EPA says they touch (`terrain_contact`): rounding, not a gap.
     const TOUCHING: f32 = 1e-4;
 
+    /// How far a shape is past a surface triangle's plane, as a share of what reaches from its centre
+    /// towards it, to stand astride the surface's open edge rather than on its face (`past_open_edge`).
+    const ASTRIDE: f32 = 0.1;
+
+    /// The contact of a shape over a triangle's `open` edge, past which the surface ends — the top of a
+    /// wall one sheet thick, `size` the shape's — with the shortest way out through the face or over
+    /// the edge. `None` where the way out is the face's, which is `terrain_contact`'s to say.
+    ///
+    /// There is no more surface past that edge for the shape to be deep in. A car's box come down
+    /// astride such a wall, a third of a millimetre into its top, was given the wall's face and
+    /// 1.6 m of depth behind it; and one leaning on the edge with its deepest point past it was
+    /// given nothing, by this triangle or any other (2026-12-30).
+    ///
+    /// Asked of the triangle grown along the edge and away from it, to where the shape does not
+    /// reach: over its other edges the surface goes on, and the triangle's own shortest way out may
+    /// be along the wall, over a seam. And only of a shape well past the triangle's plane (`ASTRIDE`):
+    /// one a little into it lies on the face, and the mesh next to this one may go on from the edge.
+    fn past_open_edge(
+        shape: &ColliderShape,
+        pos: Vec3,
+        rot: Quat,
+        size: f32,
+        tri: [Vec3; 3],
+        open: impl Fn(usize) -> bool,
+    ) -> Option<ContactPoint> {
+        let face = (tri[1] - tri[0]).cross(tri[2] - tri[0]).try_normalize()?;
+        let mut best: Option<ContactPoint> = None;
+        for i in (0..3).filter(|&i| open(i)) {
+            let (a, b) = (tri[(i + 1) % 3], tri[(i + 2) % 3]);
+            let Some(along) = (b - a).try_normalize() else {
+                continue;
+            };
+            let far = 4.0 * size;
+            // Not past a corner where the surface ends too: a wall's end.
+            let (before, after) = (open((i + 2) % 3), open((i + 1) % 3));
+            let from = if before { a } else { a - along * far };
+            let to = if after { b } else { b + along * far };
+            let sheet = ColliderShape::ConvexHull(crate::components::ConvexHullShape {
+                vertices: std::sync::Arc::new(vec![
+                    from,
+                    to,
+                    to - along.cross(face) * far,
+                    from - along.cross(face) * far,
+                ]),
+                faces: std::sync::Arc::new(Vec::new()),
+            });
+            let Some(c) = Gjk::get_contact(shape, pos, rot, &sheet, Vec3::ZERO, Quat::IDENTITY)
+            else {
+                continue;
+            };
+            let out_along = (-c.normal).dot(face);
+            if out_along > Self::ON_THE_FACE {
+                continue;
+            }
+            let deepest = Gjk::support_point(shape, pos, rot, -face);
+            let depth = (tri[0] - deepest).dot(face);
+            if depth <= Self::ASTRIDE * (pos - deepest).dot(face) {
+                continue;
+            }
+            if best.is_none_or(|k| c.penetration < k.penetration) {
+                best = Some(c);
+            }
+        }
+        best
+    }
+
     /// Adds one triangle's contact with a surface's shape to `out`: for a box or a convex hull on the
     /// triangle's face, the patch it rests on (`clip_on_triangle`), else the one point. Says whether
     /// it was a patch.
@@ -832,6 +993,7 @@ impl NarrowPhase {
         pos: Vec3,
         rot: Quat,
         triangle: [Vec3; 3],
+        open: impl Fn(usize) -> bool,
     ) -> bool {
         let n = (triangle[1] - triangle[0])
             .cross(triangle[2] - triangle[0])
@@ -850,6 +1012,21 @@ impl NarrowPhase {
             let patch = clip_on_triangle(shape, pos, rot, towards, -up);
             if !patch.is_empty() {
                 out.extend(patch);
+                return true;
+            }
+        }
+        // Over the surface's open edge, the shape's face lies along the edge.
+        for i in 0..3 {
+            let edge = [triangle[(i + 1) % 3], triangle[(i + 2) % 3]];
+            let along = (edge[1] - edge[0]).normalize_or_zero();
+            let off = c.point - edge[0];
+            let beside = off - along * off.dot(along);
+            if !open(i) || beside.length() > c.penetration * 0.5 + 0.01 {
+                continue;
+            }
+            let ends = clip_edge_on_face(shape, pos, rot, edge, c.normal);
+            if !ends.is_empty() {
+                out.extend(ends);
                 return true;
             }
         }
@@ -975,9 +1152,12 @@ impl NarrowPhase {
                         let ridge =
                             |edge: usize| Self::heightfield_edge_is_ridge(hf, row, col, k, edge);
                         let world = tri.map(|v| hf_pos + hf_rot * v);
+                        // (A border is taken to go on: a world is tiled out of fields.)
+                        let open = |_| false;
                         if let Some(c) = Self::terrain_contact(c, shape, pos, rot, world, ridge) {
-                            patched |=
-                                Self::push_surface_contact(&mut out, c, shape, pos, rot, world);
+                            patched |= Self::push_surface_contact(
+                                &mut out, c, shape, pos, rot, world, open,
+                            );
                         }
                     }
                 }
@@ -1685,8 +1865,8 @@ mod trimesh_tests {
 // call so their bodies stay verbatim. The 377-line test suite moved to `tests`.
 mod contacts;
 use contacts::{
-    box_corners, clip_box_box, clip_on_triangle, clip_polyhedra, feature_on_plane, mk_contact,
-    sat_penetration, select_4_contacts,
+    box_corners, clip_box_box, clip_edge_on_face, clip_on_triangle, clip_polyhedra,
+    feature_on_plane, mk_contact, sat_penetration, select_4_contacts,
 };
 
 #[cfg(test)]

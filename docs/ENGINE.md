@@ -310,6 +310,18 @@ the first write (Unity's material instance — a hidden un-sharing).
 >    after each solve and held where it began. Of 300 thrown 59 hung at 60 Hz, 35 at 120 and 21 at 240;
 >    3 of 1500, and none. `integrator::swing` carries the origin round the centre everywhere a dynamic
 >    body is turned. A kinematic body turns about its `Transform`, where a game puts a turntable's axis.
+>
+> 14. ~~**A body astride a mesh's open edge hung there.**~~ `terrain_contact` took every edge of a
+>    triangle for one the surface goes on past: over the top of a wall one sheet thick a box got the
+>    wall's face and up to 1.6 m of depth, or nothing where its deepest point was past the edge, and
+>    `hold_set_going` put it back to the overlap it began in, every substep the same. *Found and closed
+>    2026-12-30*, writing `dugum`. The edge is asked of the triangle grown along it and away from it
+>    (`past_open_edge`), so the way out is through the face or over the edge and never over a seam; one
+>    way out is taken for the whole sheet (`shape_trimesh`); and the hold does not put a body back into
+>    a mesh it was in already, for a depth that jumped (`held_turning`). A body less than a tenth of
+>    its half extent past the sheet is on the face still: tiles of ground meet at such edges, and a
+>    ball rolling over the seam was bumped up 17 mm without that. A heightfield's border is not open.
+>    Left: 7 of 400 thrown at 60 Hz and 5 at 120 stand up to 13 substeps, rocking on the edge.
 
 > **2026-11-22 — five open items, each a piece of work of its own** *(all closed by 2026-11-23, with the three added after them)*. Found while splitting the
 > god functions and building `misket` and `rampa`; written down here so they are not lost, not as
