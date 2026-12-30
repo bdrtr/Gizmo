@@ -1749,11 +1749,51 @@ fn linear_to_srgb(c: f32) -> u8 {
     (s * 255.0 + 0.5) as u8
 }
 
+/// The two conversions as tables: a mip chain is made whenever a game writes an image's pixels, every frame
+/// for a minimap that turns, and `powf` per channel was most of it.
+struct SrgbTables {
+    linear: [f32; 256],
+    /// The least linear value that is written as each byte.
+    from: [f32; 256],
+    /// The byte each of these many equal steps of linear light begins with.
+    guess: [u8; SrgbTables::STEPS + 1],
+}
+
+impl SrgbTables {
+    const STEPS: usize = 4096;
+
+    fn get() -> &'static Self {
+        static TABLES: std::sync::LazyLock<SrgbTables> = std::sync::LazyLock::new(|| SrgbTables {
+            linear: std::array::from_fn(|c| srgb_to_linear(c as u8)),
+            from: std::array::from_fn(|c| {
+                let s = (c as f32 - 0.5) / 255.0;
+                if s <= 0.04045 {
+                    s / 12.92
+                } else {
+                    ((s + 0.055) / 1.055).powf(2.4)
+                }
+            }),
+            guess: std::array::from_fn(|i| linear_to_srgb(i as f32 / SrgbTables::STEPS as f32)),
+        });
+        &TABLES
+    }
+
+    /// [`linear_to_srgb`].
+    fn encode(&self, c: f32) -> u8 {
+        let c = c.clamp(0.0, 1.0);
+        let mut byte = self.guess[(c * Self::STEPS as f32) as usize];
+        while byte < 255 && c >= self.from[usize::from(byte) + 1] {
+            byte += 1;
+        }
+        byte
+    }
+}
+
 /// Every level below the top, each a 2×2 average of the last. Colour is averaged weighted by alpha, or a
 /// transparent neighbour's colour, usually black, would darken a soft edge; and in linear light, or a shrunken
 /// checker would come out too dark.
 fn mip_chain(rgba: &[u8], width: u32, height: u32) -> Vec<MipLevel> {
-    let lut: Vec<f32> = (0..=255).map(srgb_to_linear).collect();
+    let tables = SrgbTables::get();
     let mut levels: Vec<MipLevel> = Vec::new();
     let (mut w, mut h) = (width, height);
     while w > 1 || h > 1 {
@@ -1762,14 +1802,27 @@ fn mip_chain(rgba: &[u8], width: u32, height: u32) -> Vec<MipLevel> {
         let mut out = Vec::with_capacity(nw as usize * nh as usize * 4);
         for y in 0..nh {
             for x in 0..nw {
+                let texel = |sx: u32, sy: u32| {
+                    let i = (sy.min(h - 1) as usize * w as usize + sx.min(w - 1) as usize) * 4;
+                    [source[i], source[i + 1], source[i + 2], source[i + 3]]
+                };
+                // Four alike are their own average, as most of a painted picture's are.
+                let first = texel(x * 2, y * 2);
+                if first == texel(x * 2 + 1, y * 2)
+                    && first == texel(x * 2, y * 2 + 1)
+                    && first == texel(x * 2 + 1, y * 2 + 1)
+                {
+                    out.extend(first);
+                    continue;
+                }
                 let (mut sum, mut alpha) = ([0.0f32; 3], 0.0f32);
                 let (mut sum_plain, mut samples) = ([0.0f32; 3], 0.0f32);
-                for sy in [y * 2, (y * 2 + 1).min(h - 1)] {
-                    for sx in [x * 2, (x * 2 + 1).min(w - 1)] {
-                        let i = (sy as usize * w as usize + sx as usize) * 4;
-                        let a = f32::from(source[i + 3]) / 255.0;
+                for sy in [y * 2, y * 2 + 1] {
+                    for sx in [x * 2, x * 2 + 1] {
+                        let t = texel(sx, sy);
+                        let a = f32::from(t[3]) / 255.0;
                         for c in 0..3 {
-                            let v = lut[source[i + c] as usize];
+                            let v = tables.linear[usize::from(t[c])];
                             sum[c] += v * a;
                             sum_plain[c] += v;
                         }
@@ -1784,7 +1837,7 @@ fn mip_chain(rgba: &[u8], width: u32, height: u32) -> Vec<MipLevel> {
                     } else {
                         sum_plain[c] / samples
                     };
-                    out.push(linear_to_srgb(v));
+                    out.push(tables.encode(v));
                 }
                 out.push((alpha / samples * 255.0 + 0.5) as u8);
             }
@@ -1815,6 +1868,45 @@ mod tests {
             assert_eq!(l.rgba.len(), (l.width * l.height * 4) as usize);
         }
         assert!(mip_chain(&[1, 2, 3, 4], 1, 1).is_empty());
+    }
+
+    /// The tables write what the formula does, but for a value on the line between two bytes; and every
+    /// byte comes back as itself, so four texels alike may be copied.
+    #[test]
+    fn the_srgb_tables_are_the_formula() {
+        let tables = SrgbTables::get();
+        let mut off = 0;
+        for i in 0..=1_000_000 {
+            let c = i as f32 / 1_000_000.0;
+            let (a, b) = (tables.encode(c), linear_to_srgb(c));
+            assert!(a.abs_diff(b) <= 1, "{c}: {a} {b}");
+            off += u32::from(a != b);
+        }
+        assert!(off < 20, "{off} of a million");
+        for c in 0..=255 {
+            assert_eq!(tables.encode(srgb_to_linear(c)), c);
+        }
+        assert_eq!((tables.encode(-1.0), tables.encode(2.0)), (0, 255));
+    }
+
+    /// What writing an image's pixels costs in mips: `cargo test --release -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "a measurement"]
+    fn what_a_mip_chain_costs() {
+        let noise = |i: u32| (i.wrapping_mul(2_654_435_761) >> 24) as u8;
+        for (what, flat) in [("flat", 16u32), ("noise", 1)] {
+            let rgba: Vec<u8> = (0..256 * 256u32)
+                .flat_map(|i| {
+                    let cell = i / 256 / flat * 256 + i % 256 / flat;
+                    [noise(cell), noise(cell + 7), noise(cell + 99), 255]
+                })
+                .collect();
+            let start = std::time::Instant::now();
+            for _ in 0..200 {
+                std::hint::black_box(mip_chain(std::hint::black_box(&rgba), 256, 256));
+            }
+            println!("{what}: {:?}", start.elapsed() / 200);
+        }
     }
 
     /// **A soft edge does not go dark.** Red beside transparent black is half-transparent red, not half-dark
