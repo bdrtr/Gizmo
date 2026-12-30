@@ -183,8 +183,8 @@ pub fn minimap_image(
 
 /// Puts a minimap of `area` on the screen through `image` (from [`minimap_image`]; a headless test
 /// passes `SpriteImageId::placeholder`): a UI node with its top-left at `at` and `size` across,
-/// window pixels, over the HUD's layer 0 (`ZIndex(10)`), and the [`Minimap`] resource. Returns the
-/// node. A second call replaces the first minimap, and removes its panes ([`minimap_add_pane`]).
+/// layout pixels (the window's, where [`UiScale`](gizmo_ui::UiScale) is 1), over the HUD's layer 0
+/// (`ZIndex(10)`), and the [`Minimap`] resource. Returns the node. A second call replaces the first minimap, and removes its panes ([`minimap_add_pane`]).
 pub fn minimap_spawn(
     world: &mut World,
     image: SpriteImageId,
@@ -257,7 +257,7 @@ fn picture_node(world: &mut World, image: SpriteImageId, at: Vec2, size: Vec2) -
     node
 }
 
-/// Moves the minimap's node to `at` (top-left), `size` across, window pixels — after a resize, say;
+/// Moves the minimap's node to `at` (top-left), `size` across, layout pixels — after a resize, say;
 /// calling it every frame with the same rectangle changes nothing. The picture is stretched to fill
 /// the node's box inside its border. Nothing without a minimap.
 pub fn minimap_place(world: &mut World, at: Vec2, size: Vec2) {

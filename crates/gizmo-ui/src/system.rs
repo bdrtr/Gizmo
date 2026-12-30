@@ -1,4 +1,4 @@
-use crate::components::{Node, Style};
+use crate::components::{Node, Style, Val};
 use crate::layout::UiContext;
 use gizmo_core::component::{Children, Parent};
 use gizmo_core::query::Query;
@@ -9,7 +9,9 @@ use gizmo_core::Entity;
 /// Where a root node goes in the window: the origin, unless it is
 /// [`PositionType::Absolute`](crate::components::PositionType::Absolute) — then its `left`/`top`
 /// (or, when those are `Auto`, its `right`/`bottom` measured from the far edge), in pixels or as a
-/// percentage of the window.
+/// percentage of the window, and its margins as CSS has them for an absolute box: added to the inset they
+/// are beside, and with both insets of an axis set, `Auto` ones share what is left, so `inset: 0` with
+/// `margin: Auto` and a size is the middle of the window.
 ///
 /// Before this an absolutely-positioned root ignored its `inset` and sat at the top-left like
 /// every other root, so a dialog or a HUD corner panel could not be placed (`ui_layout`'s window,
@@ -19,24 +21,52 @@ fn root_origin(
     size: gizmo_math::Vec2,
     window: gizmo_math::Vec2,
 ) -> gizmo_math::Vec2 {
-    use crate::components::{PositionType, Val};
-    if style.position_type != PositionType::Absolute {
+    if style.position_type != crate::components::PositionType::Absolute {
         return gizmo_math::Vec2::ZERO;
     }
-    let resolve = |v: Val, extent: f32| match v {
+    let (inset, margin) = (style.inset, style.margin);
+    let axis = |sides: [Val; 2], margins: [Val; 2], extent: f32, own: f32| {
+        let [near, far] = sides.map(|v| resolve(v, extent));
+        let auto = margins.map(|v| v == Val::Auto);
+        // (a margin in percent is of the width on every side, as in CSS)
+        let [before, after] = margins.map(|v| resolve(v, window.x).unwrap_or(0.0));
+        match (near, far) {
+            (Some(near), Some(far)) => {
+                let free = extent - near - far - own - before - after;
+                near + before
+                    + match auto {
+                        [true, true] => free.max(0.0) * 0.5,
+                        [true, false] => free,
+                        _ => 0.0,
+                    }
+            }
+            (None, Some(far)) => extent - far - own - after,
+            (near, None) => near.unwrap_or(0.0) + before,
+        }
+    };
+    gizmo_math::Vec2::new(
+        axis(
+            [inset.left, inset.right],
+            [margin.left, margin.right],
+            window.x,
+            size.x,
+        ),
+        axis(
+            [inset.top, inset.bottom],
+            [margin.top, margin.bottom],
+            window.y,
+            size.y,
+        ),
+    )
+}
+
+/// `v` in layout pixels, a percentage of `extent`; `None` for `Auto`.
+fn resolve(v: Val, extent: f32) -> Option<f32> {
+    match v {
         Val::Px(p) => Some(p),
         Val::Percent(p) => Some(p / 100.0 * extent),
         _ => None,
-    };
-    let axis = |near: Val, far: Val, extent: f32, own: f32| {
-        resolve(near, extent)
-            .or_else(|| resolve(far, extent).map(|f| extent - f - own))
-            .unwrap_or(0.0)
-    };
-    gizmo_math::Vec2::new(
-        axis(style.inset.left, style.inset.right, window.x, size.x),
-        axis(style.inset.top, style.inset.bottom, window.y, size.y),
-    )
+    }
 }
 
 /// An absolutely positioned root with both insets of an axis set and that axis's size `Auto`
@@ -46,23 +76,30 @@ fn root_origin(
 /// cover half the screen covered none of it (`pinbol`, 2026-11-05). `root_origin` already placed
 /// such a root by its insets; this gives it the size the same insets imply.
 fn stretched_root(style: &Style, window: gizmo_math::Vec2) -> Style {
-    use crate::components::Val;
-    let resolve = |v: Val, extent: f32| match v {
-        Val::Px(p) => Some(p),
-        Val::Percent(p) => Some(p / 100.0 * extent),
-        _ => None,
-    };
-    let span = |size: Val, near: Val, far: Val, extent: f32| match (
-        size,
-        resolve(near, extent),
-        resolve(far, extent),
-    ) {
-        (Val::Auto, Some(a), Some(b)) => Val::Px((extent - a - b).max(0.0)),
-        _ => size,
+    let (inset, margin) = (style.inset, style.margin);
+    let span = |size: Val, sides: [Val; 2], margins: [Val; 2], extent: f32| {
+        let [Some(near), Some(far)] = sides.map(|v| resolve(v, extent)) else {
+            return size;
+        };
+        if size != Val::Auto {
+            return size;
+        }
+        let [before, after] = margins.map(|v| resolve(v, window.x).unwrap_or(0.0));
+        Val::Px((extent - near - far - before - after).max(0.0))
     };
     Style {
-        width: span(style.width, style.inset.left, style.inset.right, window.x),
-        height: span(style.height, style.inset.top, style.inset.bottom, window.y),
+        width: span(
+            style.width,
+            [inset.left, inset.right],
+            [margin.left, margin.right],
+            window.x,
+        ),
+        height: span(
+            style.height,
+            [inset.top, inset.bottom],
+            [margin.top, margin.bottom],
+            window.y,
+        ),
         ..*style
     }
 }
@@ -878,6 +915,48 @@ mod tests {
             600.0 - 30.0 - 50.0,
         );
         assert_vec2(node_of(&world, flow).position, 0.0, 0.0);
+    }
+
+    /// An absolute root's margins: beside the inset it is placed by, shared between two `Auto` ones, and
+    /// taken from a root that spans the window. They were ignored: a corner panel could not stand off a
+    /// percentage (`dugum`'s minimap, half way down a split screen).
+    #[test]
+    fn an_absolute_root_keeps_its_margins() {
+        use crate::components::{PositionType, UiRect};
+        let (mut world, mut schedule) = make_world();
+        set_window(&mut world, 800.0, 600.0);
+        let (px, no) = (Val::Px, Val::Auto);
+        let mut spawn = |inset: UiRect, margin: UiRect, width: Val| {
+            let e = world.spawn();
+            let style = Style {
+                position_type: PositionType::Absolute,
+                inset,
+                margin,
+                width,
+                height: px(50.0),
+                ..Default::default()
+            };
+            world.add_component(e, style);
+            world.add_component(e, Node::default());
+            e
+        };
+        let zero = Val::ZERO;
+        let low = UiRect::new(px(10.0), no, no, Val::Percent(50.0));
+        let low = spawn(low, UiRect::new(px(5.0), zero, zero, px(18.0)), px(100.0));
+        let middle = spawn(UiRect::ZERO, UiRect::AUTO, px(100.0));
+        let right = UiRect::new(no, px(20.0), zero, zero);
+        let right = spawn(UiRect::ZERO, right, px(100.0));
+        let wide = UiRect::new(px(30.0), px(20.0), px(7.0), zero);
+        let wide = spawn(UiRect::ZERO, wide, Val::Auto);
+        let floating = UiRect::new(px(4.0), zero, px(6.0), zero);
+        let floating = spawn(UiRect::AUTO, floating, px(100.0));
+        schedule.run(&mut world, 0.016);
+        assert_vec2(node_of(&world, low).position, 15.0, 300.0 - 18.0 - 50.0);
+        assert_vec2(node_of(&world, middle).position, 350.0, 275.0);
+        assert_vec2(node_of(&world, right).position, 680.0, 0.0);
+        assert_vec2(node_of(&world, wide).position, 30.0, 7.0);
+        assert_vec2(node_of(&world, wide).size, 750.0, 50.0);
+        assert_vec2(node_of(&world, floating).position, 4.0, 6.0);
     }
 
     #[test]

@@ -900,6 +900,9 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **An absolutely positioned root node keeps its margins**: added to the inset beside them, taken from a root that spans
+  the window, and `Auto` ones share what is left — `inset: 0`, `margin: Auto` and a size is the middle of the window. They
+  were ignored on a root, where a child had them.
 - **A `DrawDistance` in a split screen is each camera's own.** Every view went by the first camera's distances: the second
   player was shown the far stand-in, or nothing, of what stood beside them. A texture camera's view was the same.
 - **A hidden decal is not drawn**, nor one on something hidden: decals did not ask, and a hidden car's number stayed on the
