@@ -1153,6 +1153,9 @@ pub fn capture_reflection_probes(world: &World, renderer: &mut Renderer) {
 /// ([`IrradianceState`](crate::renderer::irradiance::IrradianceState)'s `begin_bake` and the rest).
 /// TAA, SSGI and the motion history are set aside for it and put back, as for a probe.
 ///
+/// On the forward-only path a volume lights the scene once its lit pipelines are built for one
+/// (`SceneState::set_forward_irradiance`), some frames after it comes; in the browser, at once.
+///
 /// Which volumes and which requests the uploaded probes were baked from is the renderer's record
 /// (`IrradianceState::holds`); the component is never written back. A volume that goes takes
 /// its bake with it, and leaves the others theirs; a grid uploaded by hand, with no volume, is left alone.
@@ -1162,21 +1165,39 @@ pub fn capture_reflection_probes(world: &World, renderer: &mut Renderer) {
 pub fn capture_irradiance_volume(world: &World, renderer: &mut Renderer) {
     use crate::renderer::irradiance::{IrradianceState, IrradianceVolume, MAX_VOLUMES};
     let found: Vec<IrradianceVolume> = world.query::<&IrradianceVolume>().iter().copied().collect();
-    let Some(def) = renderer.deferred.as_mut() else {
+    // On the forward-only path the probes are on group 0, and the lit pipelines read them while there are any.
+    #[cfg(gizmo_forward_only)]
+    {
+        renderer.scene.bind_forward_irradiance(&renderer.device);
+        let uploaded = renderer
+            .irradiance()
+            .is_some_and(|i| i.baked_from.is_none() && !i.is_empty());
+        if renderer
+            .scene
+            .set_forward_irradiance(uploaded || !found.is_empty())
+        {
+            crate::renderer::pipeline::rebuild_forward_pipelines(renderer);
+        }
+    }
+    let (device, queue) = (renderer.device.clone(), renderer.queue.clone());
+    let Some(irradiance) = renderer.irradiance_mut() else {
         return;
     };
     if found.is_empty() {
         // Its volume gone, a bake goes with it.
-        if def.irradiance.baked_from.take().is_some() {
+        if irradiance.baked_from.take().is_some() {
             let empty = crate::renderer::gi::ProbeGrid::new(Vec3::ZERO, Vec3::ZERO, [0, 0, 0]);
-            def.irradiance
-                .upload(&renderer.device, &renderer.queue, &empty);
+            irradiance.upload(&device, &queue, &empty);
         }
         return;
     }
     let count = found.len();
     let volumes = IrradianceState::in_order(found);
-    if def.irradiance.holds(&volumes) {
+    if irradiance.holds(&volumes) {
+        return;
+    }
+    #[cfg(gizmo_forward_only)]
+    if !forward_ready_to_bake(world, renderer, &volumes[0]) {
         return;
     }
     if count > MAX_VOLUMES {
@@ -1185,17 +1206,25 @@ pub fn capture_irradiance_volume(world: &World, renderer: &mut Renderer) {
         );
     }
 
-    let to_bake = def
-        .irradiance
-        .begin_bake(&renderer.device, &renderer.queue, &volumes);
+    let Some(irradiance) = renderer.irradiance_mut() else {
+        return;
+    };
+    let to_bake = irradiance.begin_bake(&device, &queue, &volumes);
+    #[cfg(gizmo_forward_only)]
+    renderer.scene.bind_forward_irradiance(&device);
     let taa = renderer.taa.take();
     let ssgi = renderer.ssgi.take();
     let history = renderer.previous_view_proj.take();
     for &index in &to_bake {
         bake_irradiance_volume(world, renderer, &volumes[index], index);
     }
-    if let Some(def) = renderer.deferred.as_mut() {
-        def.irradiance.end_bake(&renderer.queue);
+    if let Some(irradiance) = renderer.irradiance_mut() {
+        irradiance.end_bake(&queue);
+    }
+    // A reflection probe captured while the bake waited for its pipelines shows the scene without it.
+    #[cfg(gizmo_forward_only)]
+    if let Some(probes) = renderer.reflection_probe.as_mut() {
+        probes.captured.fill(None);
     }
     renderer.taa = taa;
     renderer.ssgi = ssgi;
@@ -1216,46 +1245,17 @@ fn bake_irradiance_volume(
     index: usize,
 ) {
     use crate::renderer::reflection::FACES;
-    if let Some(def) = renderer.deferred.as_mut() {
-        let size = renderer.depth_texture_view.texture().size();
-        def.irradiance.begin_volume(&renderer.device, index, size);
+    let device = renderer.device.clone();
+    let size = renderer.depth_texture_view.texture().size();
+    if let Some(irradiance) = renderer.irradiance_mut() {
+        irradiance.begin_volume(&device, index, size);
     }
     let grid = volume.grid();
     for (index, probe) in grid.probes.iter().enumerate() {
         for face in 0..FACES {
-            let (forward, up) = crate::renderer::reflection::face_basis(face);
-            let mut encoder =
-                renderer
-                    .device
-                    .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                        label: Some("irradiance_volume_face"),
-                    });
-            let fixed = FixedView {
-                position: probe.position,
-                forward,
-                up,
-                near: 0.05,
-                far: 1000.0,
-                projection: None,
-                aspect: 1.0,
-                bounce: true,
-                floor: None,
-            };
-            // The HDR target stands in for the output view: a capture stops before the post chain.
-            let hdr = renderer.post.hdr_texture_view.clone();
-            draw_camera_view(
-                world,
-                &mut encoder,
-                &hdr,
-                renderer,
-                None,
-                false,
-                None,
-                false,
-                Some(fixed),
-            );
-            if let Some(def) = renderer.deferred.as_ref() {
-                def.irradiance.record_bake_face(
+            let mut encoder = draw_bounce_face(world, renderer, probe.position, face);
+            if let Some(irradiance) = renderer.irradiance() {
+                irradiance.record_bake_face(
                     &renderer.device,
                     &mut encoder,
                     (
@@ -1265,7 +1265,7 @@ fn bake_irradiance_volume(
                     face,
                 );
                 if face + 1 == FACES {
-                    def.irradiance.record_bake_probe(&mut encoder, index);
+                    irradiance.record_bake_probe(&mut encoder, index);
                 }
             }
             renderer.queue.submit(std::iter::once(encoder.finish()));
@@ -1276,10 +1276,74 @@ fn bake_irradiance_volume(
         .create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("irradiance_volume_finish"),
         });
-    if let Some(def) = renderer.deferred.as_mut() {
-        def.irradiance.record_bake_finish(&mut encoder);
+    if let Some(irradiance) = renderer.irradiance_mut() {
+        irradiance.record_bake_finish(&mut encoder);
     }
     renderer.queue.submit(std::iter::once(encoder.finish()));
+}
+
+/// Draws what an irradiance probe at `position` sees through `face`, the sky left out, into the HDR target,
+/// and gives back the encoder it is recorded in.
+fn draw_bounce_face(
+    world: &World,
+    renderer: &mut Renderer,
+    position: Vec3,
+    face: usize,
+) -> wgpu::CommandEncoder {
+    let (forward, up) = crate::renderer::reflection::face_basis(face);
+    let mut encoder = renderer
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("irradiance_volume_face"),
+        });
+    let fixed = FixedView {
+        position,
+        forward,
+        up,
+        near: 0.05,
+        far: 1000.0,
+        projection: None,
+        aspect: 1.0,
+        bounce: true,
+        floor: None,
+    };
+    // The HDR target stands in for the output view: a capture stops before the post chain.
+    let hdr = renderer.post.hdr_texture_view.clone();
+    draw_camera_view(
+        world,
+        &mut encoder,
+        &hdr,
+        renderer,
+        None,
+        false,
+        None,
+        false,
+        Some(fixed),
+    );
+    encoder
+}
+
+/// Whether the forward-only path's lit pipelines are what a bake is to be drawn with. A bake is drawn once
+/// and kept, and those pipelines are built off the frame for what a view turns out to have, so one view is
+/// drawn first from where `volume` begins, and the bake waits while anything is being built.
+#[cfg(gizmo_forward_only)]
+fn forward_ready_to_bake(
+    world: &World,
+    renderer: &mut Renderer,
+    volume: &crate::renderer::irradiance::IrradianceVolume,
+) -> bool {
+    if renderer.scene.forward_pipelines_building() {
+        return false;
+    }
+    if renderer.irradiance_mut().is_some_and(|i| i.look_first()) {
+        let history = renderer.previous_view_proj.take();
+        let from = (volume.min + volume.max) * 0.5;
+        let encoder = draw_bounce_face(world, renderer, from, 0);
+        renderer.queue.submit(std::iter::once(encoder.finish()));
+        renderer.previous_view_proj = history;
+        renderer.skip_sky = false;
+    }
+    !renderer.scene.forward_pipelines_building()
 }
 
 /// Draws the scene again for each [`PlanarReflection`] `camera` can see from the front, into that

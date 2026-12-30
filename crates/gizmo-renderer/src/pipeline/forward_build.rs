@@ -1,7 +1,7 @@
 //! The forward-only path's lit pipelines, built again off the frame.
 //!
 //! Those pipelines are built for what a scene has — reflection probes, a sun's shadow, the local
-//! lights' maps and kinds, decals, rain ([`ForwardKey`]) — and built again when that changes, so a
+//! lights' maps and kinds, decals, rain, irradiance volumes ([`ForwardKey`]) — and built again when that changes, so a
 //! scene pays per fragment only for what it has. On a phone that build is seconds: an Adreno 618 took
 //! 11 s over everything a hot reload builds when Sovereignty started a match and the sun came in
 //! (2026-12-07), the frame held the whole time, and Android ends an app whose window does not take a
@@ -29,6 +29,7 @@ pub(crate) struct ForwardKey {
     lights: LightShape,
     decals: bool,
     rain: bool,
+    irradiance: bool,
 }
 
 /// A build on its way: the key it is for, and where its pipelines arrive. (Never made in the
@@ -72,6 +73,7 @@ impl SceneState {
             lights: self.forward_lights,
             decals: self.forward_decals_drawn,
             rain: self.forward_rain,
+            irradiance: self.forward_irradiance,
         }
     }
 
@@ -134,6 +136,7 @@ impl Layouts {
             key.lights,
             key.decals,
             key.rain,
+            key.irradiance,
         )
     }
 }

@@ -104,6 +104,9 @@ pub struct SceneState {
     /// Whether the forward-only path's lit shaders carry the rain: the wetness, the puddles' ripples, the
     /// rain-map lookup ([`set_forward_rain`](Self::set_forward_rain)).
     pub(crate) forward_rain: bool,
+    /// Whether the forward-only path's lit shaders read the irradiance volumes (`IRRADIANCE`): while a scene
+    /// has one ([`set_forward_irradiance`](Self::set_forward_irradiance)).
+    pub(crate) forward_irradiance: bool,
     /// Whether the forward-only path builds its decal redraw (`DECALS`, [`DecalRedraw`]): while a frame
     /// draws a decal ([`set_forward_decals`](Self::set_forward_decals)). The lit pipelines never have it.
     pub(crate) forward_decals_drawn: bool,
@@ -650,6 +653,28 @@ impl SceneState {
         changed
     }
 
+    /// Whether the forward-only path's lit pipelines read the irradiance volumes — `lit`: the scene has one,
+    /// or a grid was uploaded. True when that changed, and the caller builds the pipelines again
+    /// ([`rebuild_pipelines`]): a scene without them pays nothing for them per fragment.
+    pub fn set_forward_irradiance(&mut self, lit: bool) -> bool {
+        let changed = lit != self.forward_irradiance;
+        self.forward_irradiance = lit;
+        changed
+    }
+
+    /// Has every view's group 0 bind the probes the forward-only path's irradiance volumes are in now: a bake
+    /// or an upload may have put them in another buffer. Nothing when it is the one bound.
+    #[cfg(gizmo_forward_only)]
+    pub fn bind_forward_irradiance(&mut self, device: &wgpu::Device) {
+        let probes = self.forward_probes.irradiance.buffers()[0];
+        if self.forward_probes.irradiance_bound.as_ref() == Some(probes) {
+            return;
+        }
+        self.forward_probes.irradiance_bound = Some(probes.clone());
+        let behind = (self.behind_view.clone(), self.behind_depth_view.clone());
+        self.set_behind_view(device, Some((&behind.0, &behind.1)));
+    }
+
     /// The kinds of local light the forward-only path's lit pipelines read — `shape`: this frame's
     /// ([`LightShape::of`]). True when that changed, and the caller builds the pipelines again
     /// ([`rebuild_pipelines`]): a scene pays per fragment only for the kinds of light it has.
@@ -808,6 +833,12 @@ pub(crate) struct ForwardProbes {
     uniform: wgpu::Buffer,
     /// What the lit pipelines are built to read.
     pub(crate) shape: ProbeShape,
+    /// The irradiance volumes, which the desktop's deferred path has ([`crate::Renderer::irradiance`]).
+    #[cfg(gizmo_forward_only)]
+    pub(crate) irradiance: crate::irradiance::IrradianceState,
+    /// The buffer of their probes that group 0 binds, once it is not the first.
+    #[cfg(gizmo_forward_only)]
+    irradiance_bound: Option<wgpu::Buffer>,
 }
 
 /// Which kinds of reflection probe a scene has, which is what the forward-only path's lit shader is
@@ -942,6 +973,10 @@ impl ForwardProbes {
             sampler,
             uniform,
             shape: ProbeShape::default(),
+            #[cfg(gizmo_forward_only)]
+            irradiance: crate::irradiance::IrradianceState::new(device),
+            #[cfg(gizmo_forward_only)]
+            irradiance_bound: None,
         }
     }
 
@@ -1106,6 +1141,15 @@ fn global_group(
             resource: wgpu::BindingResource::Sampler(&decals.sampler),
         },
     ]);
+    #[cfg(gizmo_forward_only)]
+    entries.extend(
+        (19..)
+            .zip(probes.irradiance.buffers())
+            .map(|(binding, buffer)| wgpu::BindGroupEntry {
+                binding,
+                resource: buffer.as_entire_binding(),
+            }),
+    );
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some(label),
         layout,
@@ -1617,6 +1661,7 @@ pub fn build_scene_pipelines(device: &wgpu::Device, queue: &wgpu::Queue) -> Scen
         LightShape::default(),
         false,
         false,
+        false,
     );
     let pipelines::ShadowPipelines {
         plain: [shadow_pipeline, shadow_open_pipeline],
@@ -1645,6 +1690,7 @@ pub fn build_scene_pipelines(device: &wgpu::Device, queue: &wgpu::Queue) -> Scen
         forward_local_light_maps: false,
         forward_lights: LightShape::default(),
         forward_rain: false,
+        forward_irradiance: false,
         forward_decals_drawn: false,
         forward_built: forward_build::ForwardKey::default(),
         forward_build: None,
@@ -1931,6 +1977,7 @@ pub fn rebuild_pipelines(renderer: &mut crate::Renderer) {
         renderer.scene.forward_lights,
         renderer.scene.forward_decals_drawn,
         renderer.scene.forward_rain,
+        renderer.scene.forward_irradiance,
     );
     let pipelines::ShadowPipelines {
         plain: [shadow_pipeline, shadow_open_pipeline],
@@ -2448,6 +2495,24 @@ mod tests {
                                 );
                             }
                             variants.push((label, shaders::compose_wgsl(src, name, probes)));
+                        }
+                        // And with the irradiance volumes, alone and with every tier.
+                        let mut volumes = shaders::web_render_defs();
+                        for (label, tiers) in [
+                            ("web with irradiance volumes", [].as_slice()),
+                            (
+                                "web with irradiance volumes and every tier",
+                                ["DETAILS", "LOBES", "TRANSMISSION", "DECALS"].as_slice(),
+                            ),
+                        ] {
+                            for def in ["IRRADIANCE"].iter().chain(tiers) {
+                                volumes.insert(
+                                    def.to_string(),
+                                    naga_oil::compose::ShaderDefValue::Bool(true),
+                                );
+                            }
+                            variants
+                                .push((label, shaders::compose_wgsl(src, name, volumes.clone())));
                         }
                         let mut sun = shaders::web_render_defs();
                         sun.insert(

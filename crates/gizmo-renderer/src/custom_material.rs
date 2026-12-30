@@ -633,11 +633,15 @@ impl SurfacePipelines {
                     "RAIN",
                     naga_oil::compose::ShaderDefValue::Bool(scene.forward_rain),
                 );
+                let irradiance = (
+                    "IRRADIANCE",
+                    naga_oil::compose::ShaderDefValue::Bool(scene.forward_irradiance),
+                );
                 let lights = scene.forward_lights.defs();
                 let defs: Vec<_> = probes
                     .iter()
                     .copied()
-                    .chain([sun, local, rain])
+                    .chain([sun, local, rain, irradiance])
                     .chain(lights)
                     .chain(extra.iter().copied())
                     .collect();

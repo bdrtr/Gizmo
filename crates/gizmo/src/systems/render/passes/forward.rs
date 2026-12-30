@@ -8,13 +8,13 @@ use crate::renderer::outline::Outlined;
 //   Native: 0=global 1=texture 2=shadow 3=skeleton 4=instance
 //   WASM:   0=global 1=texture 2=skeleton 3=instance
 #[cfg(not(gizmo_forward_only))]
-const BG_SKELETON: u32 = 3;
+pub(super) const BG_SKELETON: u32 = 3;
 #[cfg(not(gizmo_forward_only))]
-const BG_INSTANCE: u32 = 4;
+pub(super) const BG_INSTANCE: u32 = 4;
 #[cfg(gizmo_forward_only)]
-const BG_SKELETON: u32 = 2;
+pub(super) const BG_SKELETON: u32 = 2;
 #[cfg(gizmo_forward_only)]
-const BG_INSTANCE: u32 = 3;
+pub(super) const BG_INSTANCE: u32 = 3;
 
 pub fn record_forward_and_fluid(
     encoder: &mut wgpu::CommandEncoder,

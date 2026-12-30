@@ -32,61 +32,60 @@ struct GridMeta {
 };
 
 // 28 floats per probe: 27 coefficients (L0, 3×L1, 5×L2, three channels each) + whether it was
-// baked inside something solid (1). Flat
-// rather than a struct of vec3s because WGSL would pad every vec3 to 16 bytes and the Rust side
-// packs them at 12.
-@group(#{REFLECTION_GROUP}) @binding(0) var<storage, read> gi_probes: array<f32>;
-@group(#{REFLECTION_GROUP}) @binding(1) var<uniform> gi_meta: GridMeta;
+// baked inside something solid (1). The Rust side packs the vec3s at 12 bytes, end to end; read here four
+// floats at a time, seven to a probe — a float at a time, a pixel's eight probes were 224 reads, and
+// half of what a volume cost.
+@group(#{REFLECTION_GROUP}) @binding(#{IRRADIANCE_PROBES_BINDING}) var<storage, read> gi_probes: array<vec4<f32>>;
+@group(#{REFLECTION_GROUP}) @binding(#{IRRADIANCE_META_BINDING}) var<uniform> gi_meta: GridMeta;
 
-fn gi_l0(i: u32) -> vec3<f32> {
-    let b = i * 28u;
-    return vec3<f32>(gi_probes[b], gi_probes[b + 1u], gi_probes[b + 2u]);
-}
-fn gi_l1(i: u32, k: u32) -> vec3<f32> {
-    let b = i * 28u + 3u + k * 3u;
-    return vec3<f32>(gi_probes[b], gi_probes[b + 1u], gi_probes[b + 2u]);
-}
-fn gi_l2(i: u32, k: u32) -> vec3<f32> {
-    let b = i * 28u + 12u + k * 3u;
-    return vec3<f32>(gi_probes[b], gi_probes[b + 1u], gi_probes[b + 2u]);
-}
+// The nine basis functions in a direction, L0's first.
+struct GiBasis {
+    low: vec4<f32>,
+    mid: vec4<f32>,
+    last: f32,
+};
 
-// One probe's nine coefficient vectors, evaluated in `direction`.
-fn gi_evaluate(i: u32, direction: vec3<f32>) -> vec3<f32> {
+fn gi_basis(direction: vec3<f32>) -> GiBasis {
     let d = normalize(direction);
+    var y: GiBasis;
+    y.low = vec4<f32>(0.282095, 0.488603 * d.y, 0.488603 * d.z, 0.488603 * d.x);
+    y.mid = vec4<f32>(
+        1.092548 * d.x * d.y,
+        1.092548 * d.y * d.z,
+        0.315392 * (3.0 * d.z * d.z - 1.0),
+        1.092548 * d.x * d.z,
+    );
+    y.last = 0.546274 * (d.x * d.x - d.y * d.y);
+    return y;
+}
 
-    let y0 = 0.282095;
-    let y1_neg1 = 0.488603 * d.y;
-    let y1_0 = 0.488603 * d.z;
-    let y1_pos1 = 0.488603 * d.x;
-    let y2_neg2 = 1.092548 * d.x * d.y;
-    let y2_neg1 = 1.092548 * d.y * d.z;
-    let y2_0 = 0.315392 * (3.0 * d.z * d.z - 1.0);
-    let y2_pos1 = 1.092548 * d.x * d.z;
-    let y2_pos2 = 0.546274 * (d.x * d.x - d.y * d.y);
-
-    var r = gi_l0(i) * y0;
-    r += gi_l1(i, 0u) * y1_neg1;
-    r += gi_l1(i, 1u) * y1_0;
-    r += gi_l1(i, 2u) * y1_pos1;
-    r += gi_l2(i, 0u) * y2_neg2;
-    r += gi_l2(i, 1u) * y2_neg1;
-    r += gi_l2(i, 2u) * y2_0;
-    r += gi_l2(i, 3u) * y2_pos1;
-    r += gi_l2(i, 4u) * y2_pos2;
-
+// One probe's nine coefficient vectors, summed over the basis; w = the share of it that counts, none of
+// one baked inside something solid.
+fn gi_evaluate(i: u32, y: GiBasis) -> vec4<f32> {
+    let b = i * 7u;
+    let p0 = gi_probes[b];
+    let p1 = gi_probes[b + 1u];
+    let p2 = gi_probes[b + 2u];
+    let p3 = gi_probes[b + 3u];
+    let p4 = gi_probes[b + 4u];
+    let p5 = gi_probes[b + 5u];
+    let p6 = gi_probes[b + 6u];
+    var r = p0.xyz * y.low.x;
+    r += vec3<f32>(p0.w, p1.xy) * y.low.y;
+    r += vec3<f32>(p1.zw, p2.x) * y.low.z;
+    r += p2.yzw * y.low.w;
+    r += p3.xyz * y.mid.x;
+    r += vec3<f32>(p3.w, p4.xy) * y.mid.y;
+    r += vec3<f32>(p4.zw, p5.x) * y.mid.z;
+    r += p5.yzw * y.mid.w;
+    r += p6.xyz * y.last;
     // No negative light — the same clamp the CPU path ends with.
-    return max(r, vec3<f32>(0.0));
+    return vec4<f32>(max(r, vec3<f32>(0.0)), 1.0 - p6.w);
 }
 
 fn gi_index(size: vec4<u32>, x: u32, y: u32, z: u32) -> u32 {
     let i = z * size.y * size.x + y * size.x + x;
     return size.w + min(i, size.x * size.y * size.z - 1u);
-}
-
-// The share of a cell's corner probe that counts: none of one baked inside something solid.
-fn gi_open(size: vec4<u32>, corner: vec3<u32>) -> f32 {
-    return 1.0 - gi_probes[gi_index(size, corner.x, corner.y, corner.z) * 28u + 27u];
 }
 
 // Trilinear blend of the eight surrounding probes, evaluated in `normal`.
@@ -105,32 +104,28 @@ fn gi_volume(v: u32, world_pos: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
     let i0 = min(vec3<u32>(u32(f.x), u32(f.y), u32(f.z)), hi);
     let t = clamp(f - vec3<f32>(f32(i0.x), f32(i0.y), f32(i0.z)), vec3<f32>(0.0), vec3<f32>(1.0));
 
-    let c000 = gi_evaluate(gi_index(size, i0.x, i0.y, i0.z), normal);
-    let c100 = gi_evaluate(gi_index(size, i0.x + 1u, i0.y, i0.z), normal);
-    let c010 = gi_evaluate(gi_index(size, i0.x, i0.y + 1u, i0.z), normal);
-    let c110 = gi_evaluate(gi_index(size, i0.x + 1u, i0.y + 1u, i0.z), normal);
-    let c001 = gi_evaluate(gi_index(size, i0.x, i0.y, i0.z + 1u), normal);
-    let c101 = gi_evaluate(gi_index(size, i0.x + 1u, i0.y, i0.z + 1u), normal);
-    let c011 = gi_evaluate(gi_index(size, i0.x, i0.y + 1u, i0.z + 1u), normal);
-    let c111 = gi_evaluate(gi_index(size, i0.x + 1u, i0.y + 1u, i0.z + 1u), normal);
+    let y = gi_basis(normal);
+    let c000 = gi_evaluate(gi_index(size, i0.x, i0.y, i0.z), y);
+    let c100 = gi_evaluate(gi_index(size, i0.x + 1u, i0.y, i0.z), y);
+    let c010 = gi_evaluate(gi_index(size, i0.x, i0.y + 1u, i0.z), y);
+    let c110 = gi_evaluate(gi_index(size, i0.x + 1u, i0.y + 1u, i0.z), y);
+    let c001 = gi_evaluate(gi_index(size, i0.x, i0.y, i0.z + 1u), y);
+    let c101 = gi_evaluate(gi_index(size, i0.x + 1u, i0.y, i0.z + 1u), y);
+    let c011 = gi_evaluate(gi_index(size, i0.x, i0.y + 1u, i0.z + 1u), y);
+    let c111 = gi_evaluate(gi_index(size, i0.x + 1u, i0.y + 1u, i0.z + 1u), y);
 
     // With a corner in a wall, the blend of the others by what each had; of a cell all in one, as it is.
-    var open: array<f32, 8>;
-    var all_open = 0.0;
-    for (var k = 0u; k < 8u; k++) {
-        open[k] = gi_open(size, i0 + vec3<u32>(k & 1u, (k >> 1u) & 1u, k >> 2u));
-        all_open += open[k];
-    }
+    let all_open = c000.w + c100.w + c010.w + c110.w + c001.w + c101.w + c011.w + c111.w;
     if (all_open < 7.5) {
-        let light = array<vec3<f32>, 8>(c000, c100, c010, c110, c001, c101, c011, c111);
+        let light = array<vec4<f32>, 8>(c000, c100, c010, c110, c001, c101, c011, c111);
         var sum = vec3<f32>(0.0);
         var total = 0.0;
         for (var k = 0u; k < 8u; k++) {
             let far = vec3<f32>(vec3<u32>(k & 1u, (k >> 1u) & 1u, k >> 2u));
             // (never quite none: a place right at a buried probe takes the open ones all the same)
             let share = max(mix(1.0 - t, t, far), vec3<f32>(1e-3));
-            let weight = share.x * share.y * share.z * open[k];
-            sum += light[k] * weight;
+            let weight = share.x * share.y * share.z * light[k].w;
+            sum += light[k].xyz * weight;
             total += weight;
         }
         if (total > 0.0) {
@@ -138,10 +133,10 @@ fn gi_volume(v: u32, world_pos: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
         }
     }
 
-    let c00 = mix(c000, c100, t.x);
-    let c01 = mix(c001, c101, t.x);
-    let c10 = mix(c010, c110, t.x);
-    let c11 = mix(c011, c111, t.x);
+    let c00 = mix(c000.xyz, c100.xyz, t.x);
+    let c01 = mix(c001.xyz, c101.xyz, t.x);
+    let c10 = mix(c010.xyz, c110.xyz, t.x);
+    let c11 = mix(c011.xyz, c111.xyz, t.x);
     let c0 = mix(c00, c10, t.y);
     let c1 = mix(c01, c11, t.y);
     return mix(c0, c1, t.z);

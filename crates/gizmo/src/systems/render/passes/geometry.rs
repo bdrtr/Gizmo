@@ -235,10 +235,11 @@ pub(in crate::systems::render) fn record_backs(
     uploaded_instances: u32,
     baked: BakedRoute,
 ) {
-    let Some(def) = renderer.deferred.as_ref() else {
+    let Some(target) = renderer.irradiance().and_then(|i| i.bake_backs()) else {
         return;
     };
-    let Some(target) = def.irradiance.bake_backs() else {
+    let Some(def) = renderer.deferred.as_ref() else {
+        forward_backs(encoder, renderer, draw_items, uploaded_instances, target);
         return;
     };
     z_prepass(
@@ -251,6 +252,57 @@ pub(in crate::systems::render) fn record_backs(
         target,
         true,
     );
+}
+
+/// [`record_backs`] on the path with no prepass: the solid lit surfaces through the baked-lit one's
+/// depth-only pipeline, which places a vertex as they do — a game's surface that moves its own where it
+/// was before. A cut-out is left out, and so hides no probe.
+fn forward_backs(
+    encoder: &mut wgpu::CommandEncoder,
+    renderer: &Renderer,
+    draw_items: &[DrawItem],
+    uploaded_instances: u32,
+    target: &wgpu::TextureView,
+) {
+    use super::forward::{BG_INSTANCE, BG_SKELETON};
+    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("Irradiance Backs"),
+        color_attachments: &[],
+        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+            view: target,
+            depth_ops: Some(wgpu::Operations {
+                load: wgpu::LoadOp::Clear(1.0),
+                store: wgpu::StoreOp::Store,
+            }),
+            stencil_ops: None,
+        }),
+        timestamp_writes: None,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    });
+    pass.set_bind_group(0, renderer.scene.view_bind_group(), &[]);
+    pass.set_bind_group(BG_INSTANCE, renderer.scene.view_instance_bind_group(), &[]);
+    let mut plan = super::plan::PassPlan::default()
+        .with_instances(BG_INSTANCE, renderer.scene.view_instance_bind_group());
+    plan.set_pipeline(&renderer.scene.core.baked_lit_depth[1]);
+    for item in draw_items {
+        if !item.visible_in_camera
+            || (item.unlit && !item.baked_lit)
+            || item.is_transparent
+            || item.is_skybox
+            || item.discards
+        {
+            continue;
+        }
+        let skeleton = item
+            .skeleton_bind_group
+            .as_ref()
+            .unwrap_or(&renderer.scene.dummy_skeleton_bind_group);
+        plan.set_bind_group(BG_SKELETON, skeleton.as_ref());
+        plan.set_bind_group(1, &item.bind_group);
+        item.plan_draw(&mut plan, item.camera_instance_range(uploaded_instances));
+    }
+    plan.replay(&mut pass, renderer);
 }
 
 /// The prepass pipeline of a surface with no fragment stage of its own: by whether it cuts and

@@ -237,9 +237,10 @@ impl<'a> ReflectionSet<'a> {
 /// or more stands in something solid, and the places between it and the others take theirs alone.
 ///
 /// A grid uploaded by hand (`IrradianceState::upload`) is
-/// left alone while no volume exists; a volume's bake goes when the volume does. The deferred path's
-/// alone, as the volume always was: the forward-only path (a browser's, a phone's) has no group for
-/// it.
+/// left alone while no volume exists; a volume's bake goes when the volume does.
+///
+/// On the forward-only path (a browser's, a phone's) the lit pipelines are built for volumes when the first
+/// one comes, and it is baked and lights the scene once they are ready: some frames later, in a browser at once.
 #[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
 pub struct IrradianceVolume {
@@ -365,6 +366,8 @@ pub struct IrradianceState {
     baking: usize,
     /// Capacity in probes, so an upload of the same size does not reallocate.
     capacity: usize,
+    /// Whether the scene was looked at for the bake to come ([`look_first`](Self::look_first)).
+    looked: bool,
     /// The bake's pipelines, built the first time a volume is baked.
     bake: Option<crate::irradiance_bake::ProbeBake>,
 }
@@ -506,6 +509,7 @@ impl IrradianceState {
             next: Vec::new(),
             baking: 0,
             capacity: 1,
+            looked: false,
             bake: None,
         }
     }
@@ -746,6 +750,21 @@ impl IrradianceState {
         let meta = GridMeta::new(&metas);
         queue.write_buffer(&self.meta_buffer, 0, bytemuck::bytes_of(&meta));
         self.baked_from = Some(Self::key(&volumes));
+        self.looked = false;
+    }
+
+    /// Whether the scene is to be looked at before the next bake, which it is once a bake: the forward-only
+    /// path learns from a view what its lit pipelines are to be built for, and a face drawn with the ones
+    /// it had before would lack the scene's lights.
+    #[must_use]
+    pub fn look_first(&mut self) -> bool {
+        !std::mem::replace(&mut self.looked, true)
+    }
+
+    /// The probes and the metadata, as `irradiance.wgsl` reads them: for the forward-only path's group 0.
+    #[cfg(gizmo_forward_only)]
+    pub(crate) fn buffers(&self) -> [&wgpu::Buffer; 2] {
+        [&self.probes_buffer, &self.meta_buffer]
     }
 
     /// Where the depth of a face goes with every surface's back faces drawn too, while a volume is baked.

@@ -2360,6 +2360,25 @@ impl Renderer {
         }
     }
 
+    /// The irradiance volumes that light the scene: the deferred path's, or on the forward-only path the
+    /// ones its lit shaders read. `None` on the desktop without the deferred path.
+    #[must_use]
+    pub fn irradiance(&self) -> Option<&crate::irradiance::IrradianceState> {
+        #[cfg(gizmo_forward_only)]
+        return Some(&self.scene.forward_probes.irradiance);
+        #[cfg(not(gizmo_forward_only))]
+        self.deferred.as_ref().map(|def| &def.irradiance)
+    }
+
+    /// [`irradiance`](Self::irradiance), to bake or upload into.
+    #[must_use]
+    pub fn irradiance_mut(&mut self) -> Option<&mut crate::irradiance::IrradianceState> {
+        #[cfg(gizmo_forward_only)]
+        return Some(&mut self.scene.forward_probes.irradiance);
+        #[cfg(not(gizmo_forward_only))]
+        self.deferred.as_mut().map(|def| &mut def.irradiance)
+    }
+
     /// The lit forward pipelines' group 5: the deferred path's irradiance volume and reflection
     /// probes, or, without one, an empty volume (until 2026-11-19 nothing was bound, and a lit
     /// surface drawn without the deferred path failed validation).

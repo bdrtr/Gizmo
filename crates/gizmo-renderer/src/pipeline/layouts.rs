@@ -162,6 +162,18 @@ fn global_entries() -> Vec<Entry> {
         ),
         fragment_sampler(17, Sampler::Filtering),
     ]);
+    // The irradiance volumes' probes and what places them (`IRRADIANCE`, `irradiance.wgsl`), which the
+    // desktop has in its irradiance group: buffers both, the fourth storage buffer of the fragment stage —
+    // as many as Vulkan promises — and no texture.
+    #[cfg(gizmo_forward_only)]
+    entries.extend([
+        buffer_entry(
+            19,
+            Stages::FRAGMENT,
+            BufferType::Storage { read_only: true },
+        ),
+        buffer_entry(20, Stages::FRAGMENT, BufferType::Uniform),
+    ]);
     entries
 }
 
