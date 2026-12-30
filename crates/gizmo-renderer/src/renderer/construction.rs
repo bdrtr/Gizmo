@@ -696,6 +696,7 @@ impl Renderer {
             planar: Default::default(),
             skip_mirrors: false,
             capture_detail: None,
+            view_camera: None,
             skip_sky: false,
             draws_editor_furniture: false,
             wire_only: false,

@@ -112,6 +112,7 @@ fn draw_camera_view_with(
     // The view's first GPU mark: what it times is the gap since the last view, not a part of this one.
     renderer.gpu_mark(encoder, crate::renderer::gpu_timer::GAP);
     renderer.skip_mirrors = capture.is_some() || simple;
+    renderer.view_camera = camera;
     renderer.skip_sky = capture.as_ref().is_some_and(|fixed| fixed.bounce);
     // Post-process params are written AFTER the active camera is resolved (below), so the
     // single exposure knob can be the camera's exposure — see the update_post_process call
@@ -771,7 +772,7 @@ fn scene_setup(
             res,
         )
     });
-    let setup = collect_scene_setup(
+    let setup = shared::collect_view_setup(
         world,
         &SceneSetupInputs {
             camera,
@@ -808,6 +809,8 @@ fn scene_setup(
             scene_extent: renderer.scene_extent.last(),
             decals: renderer.scene.forward_decal_spheres.clone(),
         },
+        // (a mirror keeping less detail is lit by all its camera's view is)
+        super::hidden::of_view(world, renderer.view_camera, None, cam_pos),
     );
     (setup, rain_map)
 }

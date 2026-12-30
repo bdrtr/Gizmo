@@ -470,8 +470,8 @@ mod lod_tests {
 /// door: out of its range the entity and its subtree are not drawn, cast no shadow, and their
 /// lights light nothing — so each of the two models can carry its own lamps. The frame's
 /// preparation keeps it ([`OutOfDrawDistance`]), by the distance from the frame's camera to the
-/// entity's origin; every view of the frame — a mirror's, a probe's — draws what the camera's does,
-/// but a mirror asked for less ([`PlanarReflection::detail`](crate::components::PlanarReflection::detail)).
+/// entity's origin. Another camera's view — a split screen's second, a texture camera's — goes by its own
+/// distance; a mirror draws what its camera does and a probe what the frame's does, but a mirror asked for less ([`PlanarReflection::detail`](crate::components::PlanarReflection::detail)).
 ///
 /// The switch is a hard one, with a band about each edge (three hundredths of it either way) in
 /// which the entity stays as it was: a camera idling on the edge does not flick it, and a pair
@@ -581,6 +581,62 @@ impl DrawDistance {
             1.0 + Self::BAND
         };
         distance >= self.nearest * tight && distance <= self.farthest * slack
+    }
+}
+
+/// Which cameras see this entity and everything below it: 32 layers, a bit each. On a **camera's** entity
+/// it is the layers the camera sees.
+///
+/// An entity is seen by a camera they share a layer with. An entity without one is seen by every camera,
+/// so nothing has to be marked but the exception; a camera without one sees [`Self::DEFAULT`], layer 0.
+/// In a split screen each player's own ghost, marker or first-person arms go on a layer of their own,
+/// which their camera sees beside layer 0:
+///
+/// ```
+/// # use gizmo_renderer::components::RenderLayers;
+/// let ghost = RenderLayers::layer(1);
+/// let first_players_camera = RenderLayers::DEFAULT.with(1);
+/// assert!(first_players_camera.sees(ghost));
+/// assert!(!RenderLayers::DEFAULT.with(2).sees(ghost));
+/// ```
+///
+/// To a camera that does not see it an entity is hidden as [`IsHidden`](gizmo_core::component::IsHidden)
+/// hides: with all below it, whatever their own layers, it is not drawn, casts no shadow and lights
+/// nothing. A mirror's picture is its camera's; a reflection probe sees what a camera without layers does.
+/// Particles and what is painted over the finished picture (UI, text) are every camera's, and
+/// so are decals on the forward-only path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RenderLayers(pub u32);
+
+impl RenderLayers {
+    /// Layer 0 alone: what a camera without the component sees.
+    pub const DEFAULT: Self = Self(1);
+
+    /// Layer `n` alone; none for an `n` past 31.
+    #[must_use]
+    pub const fn layer(n: u32) -> Self {
+        Self(match n {
+            0..=31 => 1 << n,
+            _ => 0,
+        })
+    }
+
+    /// These and layer `n`.
+    #[must_use]
+    pub const fn with(self, n: u32) -> Self {
+        Self(self.0 | Self::layer(n).0)
+    }
+
+    /// Whether the two share a layer.
+    #[must_use]
+    pub const fn sees(self, other: Self) -> bool {
+        self.0 & other.0 != 0
+    }
+}
+
+impl Default for RenderLayers {
+    fn default() -> Self {
+        Self::DEFAULT
     }
 }
 

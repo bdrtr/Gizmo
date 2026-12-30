@@ -31,6 +31,7 @@ const NOT_SAVED: &[(&str, &str)] = &[
     ("Material", "a GPU bind group; saved as its `MaterialDesc` (`material_sync`)"),
     ("Skeleton", "a GPU buffer; rebuilt from the model's file (`gltf_model`)"),
     ("Crowd", "a crowd model's bake, a GPU buffer; rebuilt from its saved `CrowdAnimation` when the model is (`crowd`)"),
+    ("MinimapPane", "a GPU image of the `Minimap` resource's canvas; the game puts it up again with the minimap (`minimap_add_pane`)"),
     ("OutOfDrawDistance", "whether this frame's camera is out of the saved `DrawDistance`: decided again each frame"),
     ("DrawDistanceFade", "how much of it this frame's camera sees in the saved `DrawDistance`'s crossfade: decided again each frame"),
     ("Decal", "a GPU bind group; saved as its `DecalDesc` (`sync_decals`)"),

@@ -25,6 +25,9 @@
 //! player with [`camera_heading`] up. The painting stays north up; the picture, the view outline and
 //! the clicks all go through the view.
 //!
+//! **One for each player of a split screen:** [`minimap_add_pane`] shows the same painting through
+//! another image, with a view of its own ([`MinimapPane::view`]).
+//!
 //! The order in a frame:
 //!
 //! ```no_run
@@ -130,6 +133,29 @@ impl Minimap {
     }
 }
 
+/// Another picture of the minimap's canvas (a component on its UI node, put there by
+/// [`minimap_add_pane`]): each player's of a split screen, or a whole map beside a near one. The game
+/// paints once ([`minimap_paint`]); each pane shows that through its own view and image. It is looked at
+/// only: no camera's view is outlined on it, and [`minimap_input`] does not read it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MinimapPane {
+    image: SpriteImageId,
+    /// The part of the map it shows and which way is up, as [`Minimap::view`].
+    pub view: Option<MinimapView>,
+    /// The view last sent; `None` before the first.
+    sent: Option<Option<MinimapView>>,
+}
+
+gizmo_core::impl_component!(MinimapPane);
+
+impl MinimapPane {
+    /// The sprite image it is shown through.
+    #[must_use]
+    pub fn image(&self) -> SpriteImageId {
+        self.image
+    }
+}
+
 /// What the pointer did on the minimap this frame ([`minimap_input`]): world points, on the ground.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[non_exhaustive]
@@ -158,7 +184,7 @@ pub fn minimap_image(
 /// Puts a minimap of `area` on the screen through `image` (from [`minimap_image`]; a headless test
 /// passes `SpriteImageId::placeholder`): a UI node with its top-left at `at` and `size` across,
 /// window pixels, over the HUD's layer 0 (`ZIndex(10)`), and the [`Minimap`] resource. Returns the
-/// node. A second call replaces the first minimap.
+/// node. A second call replaces the first minimap, and removes its panes ([`minimap_add_pane`]).
 pub fn minimap_spawn(
     world: &mut World,
     image: SpriteImageId,
@@ -170,17 +196,14 @@ pub fn minimap_spawn(
         if let Some(e) = world.live(old.node) {
             world.despawn(e);
         }
+        let panes: Vec<Entity> = (world.query::<(Entity, &MinimapPane)>().iter())
+            .map(|(pane, _)| pane)
+            .collect();
+        for pane in panes {
+            world.despawn(pane);
+        }
     }
-    let node = world.spawn_bundle(NodeBundle {
-        style: Style {
-            position_type: PositionType::Absolute,
-            ..Default::default()
-        },
-        background_color: gizmo_ui::BackgroundColor(Vec4::ZERO),
-        ..Default::default()
-    });
-    world.add_component(node, Sprite::screen(image, size, at));
-    world.add_component(node, ZIndex(10));
+    let node = picture_node(world, image, at, size);
     world.insert_resource(Minimap {
         canvas: MinimapCanvas::new(area),
         image,
@@ -193,7 +216,44 @@ pub fn minimap_spawn(
         dragging: false,
         out: Vec::new(),
     });
-    minimap_place(world, at, size);
+    node
+}
+
+/// Adds a [`MinimapPane`] to the minimap: a UI node as [`minimap_spawn`]'s, at `at` and `size` across,
+/// showing the same canvas as `view` has it. `image` is one of its own, from [`minimap_image`] with the
+/// minimap's area. Returns the node; [`minimap_place_pane`] moves it, despawning it takes it away.
+pub fn minimap_add_pane(
+    world: &mut World,
+    image: SpriteImageId,
+    view: Option<MinimapView>,
+    at: Vec2,
+    size: Vec2,
+) -> Entity {
+    let node = picture_node(world, image, at, size);
+    world.add_component(
+        node,
+        MinimapPane {
+            image,
+            view,
+            sent: None,
+        },
+    );
+    node
+}
+
+/// A node at `at`, `size` across, with `image` filling it.
+fn picture_node(world: &mut World, image: SpriteImageId, at: Vec2, size: Vec2) -> Entity {
+    let node = world.spawn_bundle(NodeBundle {
+        style: Style {
+            position_type: PositionType::Absolute,
+            ..Default::default()
+        },
+        background_color: gizmo_ui::BackgroundColor(Vec4::ZERO),
+        ..Default::default()
+    });
+    world.add_component(node, Sprite::screen(image, size, at));
+    world.add_component(node, ZIndex(10));
+    minimap_place_pane(world, node, at, size);
     node
 }
 
@@ -201,9 +261,13 @@ pub fn minimap_spawn(
 /// calling it every frame with the same rectangle changes nothing. The picture is stretched to fill
 /// the node's box inside its border. Nothing without a minimap.
 pub fn minimap_place(world: &mut World, at: Vec2, size: Vec2) {
-    let Some(node) = world.get_resource::<Minimap>().map(|m| m.node) else {
-        return;
-    };
+    if let Some(node) = world.get_resource::<Minimap>().map(|m| m.node) {
+        minimap_place_pane(world, node, at, size);
+    }
+}
+
+/// [`minimap_place`] for a pane ([`minimap_add_pane`]).
+pub fn minimap_place_pane(world: &mut World, node: Entity, at: Vec2, size: Vec2) {
     let inset = UiRect::new(Val::Px(at.x), Val::Auto, Val::Px(at.y), Val::Auto);
     let same = world.query::<&Style>().get(node).is_some_and(|s| {
         s.inset == inset && s.width == Val::Px(size.x) && s.height == Val::Px(size.y)
@@ -315,7 +379,8 @@ pub fn minimap_input(world: &mut World) -> MinimapPointer {
 /// whether it sent. Nothing without a minimap.
 ///
 /// The pixels go through the [`SpriteImageWrites`] resource and reach the image before the next
-/// frame is drawn; a write for the minimap still waiting there is replaced, not added to.
+/// frame is drawn; a write for the minimap still waiting there is replaced, not added to. Its panes
+/// ([`MinimapPane`]) are sent the same way, each when it was painted or that pane's view changed.
 pub fn minimap_show(world: &mut World) -> bool {
     let Some(mut map) = world.remove_resource::<Minimap>() else {
         return false;
@@ -333,6 +398,23 @@ pub fn minimap_show(world: &mut World) -> bool {
         .map(|p| (p.x.round() as i32, p.y.round() as i32))
     });
     let send = map.painted || whole != map.shown_view || map.view != map.sent_view;
+    let mut writes = world
+        .remove_resource::<SpriteImageWrites>()
+        .unwrap_or_default();
+    let mut sent = send;
+    for (_, mut pane) in world.query_mut::<(Entity, &mut MinimapPane)>().iter_mut() {
+        if !map.painted && pane.sent == Some(pane.view) {
+            continue;
+        }
+        let mut out = Vec::new();
+        match &pane.view {
+            Some(view) => map.canvas.write_view(view, None, &mut out),
+            None => out.extend_from_slice(map.canvas.pixels()),
+        }
+        queue(&mut writes, pane.image, out);
+        pane.sent = Some(pane.view);
+        sent = true;
+    }
     if send {
         let mut out = std::mem::take(&mut map.out);
         match (&map.view, view) {
@@ -345,21 +427,23 @@ pub fn minimap_show(world: &mut World) -> bool {
                 out.extend_from_slice(map.canvas.pixels());
             }
         }
-        let mut writes = world
-            .remove_resource::<SpriteImageWrites>()
-            .unwrap_or_default();
-        match writes.0.iter_mut().find(|(image, _)| *image == map.image) {
-            Some((_, pending)) => pending.clone_from(&out),
-            None => writes.0.push((map.image, out.clone())),
-        }
-        world.insert_resource(writes);
+        queue(&mut writes, map.image, out.clone());
         map.out = out;
         map.painted = false;
         map.shown_view = whole;
         map.sent_view = map.view;
     }
+    world.insert_resource(writes);
     world.insert_resource(map);
-    send
+    sent
+}
+
+/// Leaves `pixels` for `image`, in place of what still waits for it.
+fn queue(writes: &mut SpriteImageWrites, image: SpriteImageId, pixels: Vec<u8>) {
+    match writes.0.iter_mut().find(|(of, _)| *of == image) {
+        Some((_, pending)) => *pending = pixels,
+        None => writes.0.push((image, pixels)),
+    }
 }
 
 /// The way the camera looks along the ground, world `(x, z)`, one long: what is up the window. The
@@ -637,6 +721,47 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A pane shows the same painting through a view of its own, is sent when either changes and only
+    /// then, and goes with the minimap it is of.
+    #[test]
+    fn a_pane_shows_the_same_painting_through_its_own_view() {
+        let (mut world, _) = scene();
+        let north = MinimapView::new(Vec2::ZERO, 200.0, Vec2::new(0.0, -1.0)).unwrap();
+        let south = MinimapView::new(Vec2::ZERO, 200.0, Vec2::new(0.0, 1.0)).unwrap();
+        let panes = [(1, north), (2, south)].map(|(n, view)| {
+            let image = SpriteImageId::placeholder(n);
+            let (at, size) = (Vec2::new(500.0, 20.0), Vec2::new(200.0, 100.0));
+            minimap_add_pane(&mut world, image, Some(view), at, size)
+        });
+        let red = [255, 0, 0, 255];
+        minimap_paint(&mut world, |canvas, _| {
+            canvas.icon(Vec2::new(50.0, 0.0), 9, red)
+        });
+        assert!(minimap_show(&mut world));
+        let red_at = |w: &World, n: u32, x: usize| {
+            let writes = w.get_resource::<SpriteImageWrites>().unwrap();
+            let image = SpriteImageId::placeholder(n);
+            let (_, pixels) = writes.0.iter().find(|(i, _)| *i == image).unwrap();
+            pixels[(50 * 200 + x) * 4..][..4] == red
+        };
+        // East is right with north up and left with south up.
+        assert!(red_at(&world, 1, 150) && !red_at(&world, 1, 50));
+        assert!(red_at(&world, 2, 50) && !red_at(&world, 2, 150));
+        assert!(!minimap_show(&mut world), "nothing changed");
+        world
+            .query_mut::<&mut MinimapPane>()
+            .get_mut(panes[0])
+            .unwrap()
+            .view = Some(south);
+        assert!(minimap_show(&mut world), "a pane turned");
+        assert!(red_at(&world, 1, 50));
+
+        let area = *world.get_resource::<Minimap>().unwrap().canvas().area();
+        let image = SpriteImageId::placeholder(0);
+        minimap_spawn(&mut world, image, area, Vec2::ZERO, Vec2::ONE);
+        assert!(panes.iter().all(|&pane| !world.is_alive(pane)));
     }
 
     fn area_pixel(z: f32) -> u32 {

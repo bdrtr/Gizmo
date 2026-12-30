@@ -59,8 +59,8 @@ pub fn record_sprites(
         }
         return;
     }
-    let hidden =
-        super::hidden::collect_hidden(world, &world.query::<&gizmo_core::component::Children>());
+    let (hidden, _) =
+        super::hidden::of_view(world, renderer.view_camera, None, gizmo_math::Vec3::ZERO);
     let transforms = world.query::<&crate::prelude::GlobalTransform>();
     let screen = Vec2::new(renderer.config.width as f32, renderer.config.height as f32);
 

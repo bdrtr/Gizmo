@@ -304,6 +304,7 @@ pub fn render_extractor() -> Extractor {
         .component::<crate::renderer::components::OutOfDrawDistance>()
         .component::<crate::renderer::components::DrawDistanceFade>()
         .component::<crate::renderer::components::DrawDistance>()
+        .component::<crate::renderer::components::RenderLayers>()
         .component::<EditorOnly>()
         .component::<crate::core::pool::Pooled>()
         // Cameras and what they see through.

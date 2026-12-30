@@ -97,6 +97,7 @@ pub fn full_scene_registry() -> SceneRegistry {
         reg_or_warn!(gizmo_renderer::crowd::PosedLive, "PosedLive");
         // From how far a whole model is drawn; reopened without it, both of a pair were drawn at once.
         reg_or_warn!(gizmo_renderer::components::DrawDistance, "DrawDistance");
+        reg_or_warn!(gizmo_renderer::components::RenderLayers, "RenderLayers");
         // A model's clips as the editor's timeline left them, played instead of the file's.
         reg_or_warn!(gizmo_renderer::gltf_model::GltfClipEdits, "GltfClipEdits");
         // Geometry made from points in code, vertices and all (decided 2026-11-14): saved, and

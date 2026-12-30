@@ -428,6 +428,9 @@ pub struct Renderer {
     /// draws is then decided by its own distances rather than by the frame's marks. `None` for every
     /// other view.
     pub capture_detail: Option<f32>,
+    /// The camera whose view, or whose mirror's, is being drawn; `None` for a probe's face. What is
+    /// hidden from it ([`RenderLayers`](crate::components::RenderLayers)) is left out of the view.
+    pub view_camera: Option<gizmo_core::Entity>,
     /// This view captures the light bounced into an irradiance volume: what stands for the sky —
     /// the background, an environment map, a skybox or backdrop — is left out of it, as the lighting
     /// pass adds the sky to every surface itself.
