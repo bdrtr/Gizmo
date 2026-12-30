@@ -50,6 +50,9 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Auto exposure in a browser and on a phone**: `Renderer::set_auto_exposure` turns it on or off on every path, and
+  builds it there the first time it is asked for; a game that does not ask pays nothing. It says `false` under WebGL,
+  which has no compute shaders. On the desktop `Renderer::auto_exposure` is there from the start, as before.
 - **Bloom and the lens flare in a browser and on a phone**, where a game asks for them: `Renderer::forward_only_bloom`,
   off by default. By the desktop's settings and shaders (`post_bloom.wgsl`). Off, the path holds no targets for them
   and draws no pass; on, a 1080p frame takes 0.4 to 1.1 ms more on a laptop's RTX 3050 (not measured on a phone).

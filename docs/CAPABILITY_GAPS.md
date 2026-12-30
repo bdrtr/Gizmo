@@ -1286,7 +1286,8 @@ and the still cube's strip byte-identical. Transparent (forward) objects are not
 take the velocity of what is behind them; opaque ones drawn forward write their own since 2026-11-11
 (`fs_motion`; see the paragraph on unlit and baked-lit surfaces in A3).
 
-**Auto exposure is built in** (`renderer.auto_exposure`, off by default, native). The loop this entry
+**Auto exposure is built in** (`Renderer::set_auto_exposure`, off by default; on the forward-only path since 2026-12-30, built
+there when it is asked for, and not under WebGL, which has no compute shaders). The loop this entry
 asked for, closed without the CPU: `LuminanceReduce` measures, one compute invocation moves the
 exposure toward `key / mean` in stops at `1 − e^(−dt·speed)` (separate `adapt_to_bright` /
 `adapt_to_dark`, clamped to `min_exposure..=max_exposure`, snapping on the first enabled frame),

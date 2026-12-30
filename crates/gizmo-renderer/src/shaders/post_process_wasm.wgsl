@@ -24,7 +24,8 @@ fn vs_fullscreen(@builtin(vertex_index) vertex_index: u32) -> FullscreenVertexOu
 // `post_common.wgsl`, which `post_process::post_shader_source` puts in front of this file, so this
 // composite gives a pixel the colour the desktop's does. What it leaves out needs a pass or a texture
 // this path does not have: depth of field, motion blur, chromatic aberration, the underwater fog,
-// auto exposure. The fog of war it applies, from the scene's depth; the bloom and the lens flare
+// local exposure. `adapted_exposure` is auto exposure's, put in front with the rest (`REDUCED_EXPOSURE`):
+// 1 until the game asks for one (`Renderer::set_auto_exposure`). The fog of war it applies, from the scene's depth; the bloom and the lens flare
 // (`post_bloom.wgsl`) where the game asked for them (`Renderer::forward_only_bloom`).
 
 /// `Renderer::tonemap_curve`, `Renderer::deband_dither`, and whether there is any vignette or film grain
@@ -58,7 +59,7 @@ fn fs_composite(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         hdr_color = bloomed(hdr_color, in.uv);
     }
     var color = display_mapping(
-        hdr_color * params.exposure, COLOR_LUT, params.bloom_and_lut.z, params.bloom_and_lut.w, TONEMAP_CURVE,
+        hdr_color * params.exposure * adapted_exposure(), COLOR_LUT, params.bloom_and_lut.z, params.bloom_and_lut.w, TONEMAP_CURVE,
         params.tonemap.y,
     );
     // A fog in the display encoding, then the fog of war, as the desktop's composite applies them: where the

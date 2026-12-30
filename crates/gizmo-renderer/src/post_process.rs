@@ -809,7 +809,7 @@ pub fn build_post_process_resources(
     height: u32,
     depth_view: &wgpu::TextureView,
 ) -> PostProcessState {
-    let post_shader = post_shader_module(device);
+    let post_shader = post_shader_module(device, false);
 
     let PostLayouts {
         post: post_bind_group_layout,
@@ -1052,7 +1052,6 @@ pub fn exposure_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     })
 }
 
-#[cfg(not(gizmo_forward_only))]
 fn build_exposure_binding(device: &wgpu::Device) -> ExposureBinding {
     let layout = exposure_layout(device);
     let neutral_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -1358,9 +1357,42 @@ pub(crate) fn post_shader_source(common: &str, main: &str) -> String {
     format!("{fog}\n{display}\n{common}\n{bloom}\n{main}")
 }
 
+/// How the reduced composite is exposed besides the camera's own: by 1, or by what auto exposure left in the
+/// buffer of group 3 ([`ExposureBinding`]). Two sources and not a constant: a shader that names the buffer needs
+/// it bound whether it reads it or not, and WebGL has none to bind.
+const REDUCED_EXPOSURE: [&str; 2] = [
+    "fn adapted_exposure() -> f32 { return 1.0; }",
+    "@group(3) @binding(0) var<storage, read> auto_exposure: array<f32>;\n\
+     fn adapted_exposure() -> f32 { return auto_exposure[0]; }",
+];
+
+/// The reduced composite's source, which reads auto exposure's result where it `adapts`.
+#[cfg_attr(not(gizmo_forward_only), allow(dead_code))]
+pub(crate) fn reduced_shader_source(adapts: bool) -> String {
+    let main = include_str!("shaders/post_process_wasm.wgsl");
+    post_shader_source(
+        include_str!("shaders/post_common.wgsl"),
+        &format!("{}\n{main}", REDUCED_EXPOSURE[usize::from(adapts)]),
+    )
+}
+
+/// Gives the forward-only path's composite the exposure input the desktop's is built with ([`ExposureBinding`]),
+/// and builds it again to read it. Nothing where it is there already.
+pub(crate) fn ensure_exposure(renderer: &mut crate::Renderer) {
+    if renderer.post.exposure.is_some() {
+        return;
+    }
+    renderer.post.exposure = Some(build_exposure_binding(&renderer.device));
+    let shader = post_shader_module(&renderer.device, true);
+    rebuild_post_pipelines(renderer, &shader);
+}
+
 /// The post shader this path draws with: the desktop's composite, read from disk first so it hot-reloads,
-/// or the reduced one in the browser and on a phone, each behind `post_common.wgsl`.
-pub(crate) fn post_shader_module(device: &wgpu::Device) -> wgpu::ShaderModule {
+/// or the reduced one in the browser and on a phone, each behind `post_common.wgsl`. `adapts`: whether the
+/// reduced one reads auto exposure's result, once a game asked for it
+/// ([`Renderer::set_auto_exposure`](crate::Renderer::set_auto_exposure)); the desktop's always does.
+#[cfg_attr(not(gizmo_forward_only), allow(unused_variables))]
+pub(crate) fn post_shader_module(device: &wgpu::Device, adapts: bool) -> wgpu::ShaderModule {
     #[cfg(not(gizmo_forward_only))]
     let source = {
         let read = |path: &str, fallback: &str| {
@@ -1378,10 +1410,7 @@ pub(crate) fn post_shader_module(device: &wgpu::Device) -> wgpu::ShaderModule {
         )
     };
     #[cfg(gizmo_forward_only)]
-    let source = post_shader_source(
-        include_str!("shaders/post_common.wgsl"),
-        include_str!("shaders/post_process_wasm.wgsl"),
-    );
+    let source = reduced_shader_source(adapts);
     device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("Post-Processing Shader"),
         source: wgpu::ShaderSource::Wgsl(source.into()),
@@ -1826,10 +1855,7 @@ mod srgb_tests {
     /// compiled by a browser or a phone, never by a desktop test.
     #[test]
     fn the_reduced_composite_declares_its_srgb_constant() {
-        let src = super::post_shader_source(
-            include_str!("shaders/post_common.wgsl"),
-            include_str!("shaders/post_process_wasm.wgsl"),
-        );
+        let src = super::reduced_shader_source(false);
         let module = naga::front::wgsl::parse_str(&src).expect("post_process_wasm.wgsl parses");
         naga::valid::Validator::new(
             naga::valid::ValidationFlags::all(),
@@ -2065,13 +2091,7 @@ mod reduced_composite_tests {
             });
             let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: None,
-                source: wgpu::ShaderSource::Wgsl(
-                    super::post_shader_source(
-                        include_str!("shaders/post_common.wgsl"),
-                        include_str!("shaders/post_process_wasm.wgsl"),
-                    )
-                    .into(),
-                ),
+                source: wgpu::ShaderSource::Wgsl(super::reduced_shader_source(false).into()),
             });
             let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: None,
