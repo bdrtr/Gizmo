@@ -10,6 +10,8 @@
 
 use super::input_buffer::{InputBuffer, PlayerInput};
 use super::packet::{NetworkPacket, ROLLBACK_PROTOCOL};
+use gizmo_math::{Quat, Vec3};
+use gizmo_physics_core::BodyHandle;
 use gizmo_physics_rigid::{PhysicsWorld, WorldSnapshot};
 use std::collections::HashMap;
 
@@ -198,6 +200,19 @@ pub enum Mismatch {
     },
 }
 
+/// How far a rollback moved a body: from where the wrong guess had it to where it is, both at the
+/// tick the session had reached. What [`RollbackSession::corrections`] reports.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct Correction {
+    /// The body.
+    pub body: BodyHandle,
+    /// Its place now less its place as guessed.
+    pub position: Vec3,
+    /// The turn from its rotation as guessed to its rotation now.
+    pub rotation: Quat,
+}
+
 /// A two-player deterministic rollback session (PhysicsWorld is the authoritative state).
 ///
 /// `S` is the game's own state — a score, a round, a timer — kept and rolled back with the
@@ -253,6 +268,9 @@ pub struct RollbackSession<T: Transport, S = ()> {
     /// The earliest past tick whose remote input contradicted the prediction, gathered by
     /// [`poll_remote`](Self::poll_remote) and consumed by the next [`advance`](Self::advance).
     pending_rollback: Option<u64>,
+    /// Ticks the last [`advance`](Self::advance) simulated again, and what that moved.
+    rolled_back: u64,
+    corrections: Vec<Correction>,
     /// This peer's world as it starts, hashed ([`NetworkPacket::Hello::world`]) — on first use, as
     /// the world may be seeded after the session is made, before its first tick.
     start: Option<u64>,
@@ -350,6 +368,8 @@ impl<T: Transport, S: Clone> RollbackSession<T, S> {
             resend_window: 8,
             remote_tick: None,
             pending_rollback: None,
+            rolled_back: 0,
+            corrections: Vec::new(),
             start: None,
             handshake: Handshake::Waiting,
             answered: false,
@@ -452,6 +472,22 @@ impl<T: Transport, S: Clone> RollbackSession<T, S> {
     pub fn frames_ahead(&self) -> u64 {
         self.tick
             .saturating_sub(self.remote_tick.map_or(0, |t| t + 1))
+    }
+
+    /// The bodies the last [`advance`](Self::advance) found elsewhere than guessed, before it
+    /// simulated its own tick; empty when it did not roll back.
+    ///
+    /// A picture drawn at the corrected place jumps. Drawn at the place it was and let go of the
+    /// difference over a few frames it does not, and only the session knows the difference: outside
+    /// it, a correction and a tick's own movement are one step. A body added or removed by the
+    /// rollback is not here.
+    pub fn corrections(&self) -> &[Correction] {
+        &self.corrections
+    }
+
+    /// How many ticks the last [`advance`](Self::advance) simulated again.
+    pub fn rolled_back(&self) -> u64 {
+        self.rolled_back
     }
 
     /// Drains the transport without simulating: stores the remote inputs that arrived and notes
@@ -611,11 +647,17 @@ impl<T: Transport, S: Clone> RollbackSession<T, S> {
         // Uzak girdileri al; geçmiş bir tick için tahmin bozulursa rollback hedefi belirle.
         self.poll_remote();
         let rollback_to = self.pending_rollback.take();
+        self.rolled_back = 0;
+        self.corrections.clear();
 
         // Rollback: hedefin başına dön, hedef..t arası iki oyuncunun (düzeltilmiş) girdisiyle resim.
         if let Some(target) = rollback_to {
             if let Some((snap, state)) = self.snaps.get(&target).cloned() {
                 let resim_frames = t.saturating_sub(target);
+                let guessed: HashMap<u32, (Vec3, Quat)> = (self.world.entities.iter())
+                    .zip(&self.world.transforms)
+                    .map(|(body, at)| (body.id(), (at.position, at.rotation)))
+                    .collect();
                 self.world.restore_snapshot(&snap);
                 self.state = state;
                 for rt in target..t {
@@ -624,6 +666,19 @@ impl<T: Transport, S: Clone> RollbackSession<T, S> {
                     let li = self.local_buf.get_or_predict(rt);
                     let rr = self.remote_buf.get_or_predict(rt);
                     self.simulate_tick(rt, &li, &rr, apply, rule);
+                }
+                self.rolled_back = resim_frames;
+                for (&body, at) in self.world.entities.iter().zip(&self.world.transforms) {
+                    let Some(&(position, rotation)) = guessed.get(&body.id()) else {
+                        continue;
+                    };
+                    if (position, rotation) != (at.position, at.rotation) {
+                        self.corrections.push(Correction {
+                            body,
+                            position: at.position - position,
+                            rotation: at.rotation * rotation.inverse(),
+                        });
+                    }
                 }
                 tracing::debug!(
                     target,

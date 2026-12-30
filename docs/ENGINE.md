@@ -369,6 +369,10 @@ the first write (Unity's material instance — a hidden un-sharing).
 >    broadphase boxes a restore left were the rolled-back run's, so `overlap_shape` from an input callback missed:
 >    `PhysicsWorld::refresh_queries`, called by the restore and by `RollbackSession` round each tick. *Found and closed
 >    2026-12-30*, writing `cati`.
+> 26. ~~**A rollback said nothing to what is seen and heard.**~~ The rule runs again over ticks already shown: a sound
+>     played from it played eight times, a hit predicted and corrected away could not be taken back, the opponent jumped
+>     to where the late input put them, and an animation trigger had no way to be late. `Cues` / `CueListener`,
+>     `RollbackSession::corrections`, `AnimationStateMachine::follow`. Found writing Çatı's second phase.
 
 > **2026-11-22 — five open items, each a piece of work of its own** *(all closed by 2026-11-23, with the three added after them)*. Found while splitting the
 > god functions and building `misket` and `rampa`; written down here so they are not lost, not as

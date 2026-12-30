@@ -799,6 +799,59 @@ impl AnimationStateMachine {
         })
     }
 
+    /// Puts the machine in `state`, `time` seconds into it (a blended state's phase), by the game's
+    /// clock rather than its own: for a game whose rules already say what a character is doing and
+    /// since when. Call it every frame; nothing is queued and nothing accumulates.
+    ///
+    /// A new state is faded into over `fade` seconds, from whichever state was most of the pose — even
+    /// when a fade is in flight, which a [trigger](Self::trigger) waits out. With a `time` of `None` a
+    /// state runs on its own (a walk); one that is given its time should have a
+    /// [`speed`](AnimationState::speed) of 0, or the frame adds its own `dt` to it. An unknown state
+    /// changes nothing.
+    ///
+    /// **Why it exists.** A trigger is a moment, and a moment cannot be taken back or arrive late: in
+    /// a game that rolls back, a punch corrected away went on being thrown, and one that a correction
+    /// brought eight ticks late began at its beginning.
+    pub fn follow(&mut self, state: &str, time: Option<f32>, fade: f32) {
+        let Some(to) = self.find_state(state) else {
+            return;
+        };
+        let (looped, speed, duration) = (to.looped, to.speed, self.state_duration(to));
+        let heading = match &self.active_blend {
+            Some(blend) => &blend.to_state,
+            None => &self.current_state,
+        };
+        if heading != state {
+            if let Some(blend) = self.active_blend.take_if(|b| b.alpha() >= 0.5) {
+                self.current_state = blend.to_state;
+                self.current_time = blend.to_time;
+            }
+            self.active_blend = None;
+            if fade <= 0.0 {
+                self.current_state = state.to_string();
+                self.current_time = 0.0;
+            } else if self.current_state != state {
+                self.active_blend = Some(ActiveBlend {
+                    from_state: self.current_state.clone(),
+                    from_time: self.current_time,
+                    to_time: 0.0,
+                    elapsed: 0.0,
+                    duration: fade,
+                    to_state: state.to_string(),
+                    to_looped: looped,
+                    to_speed: speed,
+                });
+            }
+        }
+        if let Some(time) = time {
+            let time = normalize_time(time, duration, looped);
+            match self.active_blend.as_mut() {
+                Some(blend) => blend.to_time = time,
+                None => self.current_time = time,
+            }
+        }
+    }
+
     /// First transition that matches, scanning [`transitions`](Self::transitions) in order —
     /// declaration order *is* priority order.
     ///
@@ -915,6 +968,58 @@ mod tests {
             hit.to, "jump",
             "specific trigger must win over an unrelated exit-time transition"
         );
+    }
+
+    /// Driven by the game's clock: the pose is where it says, whichever way that goes; a fade starts
+    /// from the state that was most of the pose, and one in flight does not hold the next up.
+    #[test]
+    fn a_followed_machine_is_where_the_game_says() {
+        let clip = |name: &str| AnimationClip {
+            name: name.into(),
+            duration: 2.0,
+            translations: Vec::new(),
+            rotations: Vec::new(),
+            scales: Vec::new(),
+            markers: Default::default(),
+        };
+        let held = |name: &str, i| AnimationState::clip(name, i).once().at_speed(0.0);
+        let mut m = AnimationStateMachine::new(
+            "idle",
+            Arc::from(vec![clip("idle"), clip("punch"), clip("hurt")]),
+            vec![
+                AnimationState::clip("idle", 0),
+                held("punch", 1),
+                held("hurt", 2),
+            ],
+            vec![],
+        );
+        m.advance(0.5);
+        m.follow("punch", Some(0.3), 0.1);
+        m.advance(0.02);
+        let b = m.active_blend.clone().expect("fading into the punch");
+        assert_eq!((b.from_state.as_str(), b.from_time), ("idle", 0.5));
+        assert_eq!((b.to_state.as_str(), b.to_time), ("punch", 0.3));
+        // Corrected away while the fade had hardly begun: back to what it was, and it runs on.
+        m.follow("idle", None, 0.1);
+        assert!(m.active_blend.is_none());
+        assert_eq!(
+            (m.current_state.as_str(), m.current_time),
+            ("idle", 0.5 + 0.02)
+        );
+        // Struck in the middle of a punch: from the punch, at once.
+        m.follow("punch", Some(0.4), 0.1);
+        m.advance(0.06);
+        m.follow("hurt", Some(0.0), 0.1);
+        let b = m.active_blend.clone().expect("fading into the blow");
+        assert_eq!((b.from_state.as_str(), b.from_time), ("punch", 0.4));
+        // The fade done, time goes where it is told, backwards too, and stops at the clip's end.
+        for t in [0.5, 1.5, 0.2, 9.0] {
+            m.follow("hurt", Some(t), 0.1);
+            m.advance(0.06);
+        }
+        assert_eq!((m.current_state.as_str(), m.current_time), ("hurt", 2.0));
+        m.follow("no such state", Some(0.0), 0.1);
+        assert_eq!(m.current_state, "hurt");
     }
 
     #[test]
