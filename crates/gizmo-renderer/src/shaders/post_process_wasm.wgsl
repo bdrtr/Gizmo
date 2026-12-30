@@ -23,8 +23,9 @@ fn vs_fullscreen(@builtin(vertex_index) vertex_index: u32) -> FullscreenVertexOu
 // `PostProcessParams`, `params` (group 2), the tone curves, the vignette and the dither are in
 // `post_common.wgsl`, which `post_process::post_shader_source` puts in front of this file, so this
 // composite gives a pixel the colour the desktop's does. What it leaves out needs a pass or a texture
-// this path does not have: bloom, depth of field, motion blur, chromatic aberration, the underwater fog,
-// auto exposure. The fog of war it applies, from the scene's depth.
+// this path does not have: depth of field, motion blur, chromatic aberration, the underwater fog,
+// auto exposure. The fog of war it applies, from the scene's depth; the bloom and the lens flare
+// (`post_bloom.wgsl`) where the game asked for them (`Renderer::forward_only_bloom`).
 
 /// `Renderer::tonemap_curve`, `Renderer::deband_dither`, and whether there is any vignette or film grain
 /// at all, set when the pipeline is built and built again when they change
@@ -34,6 +35,8 @@ override TONEMAP_CURVE: f32 = 3.0;
 override DEBAND_DITHER: bool = false;
 override VIGNETTE: bool = false;
 override FILM_GRAIN: bool = false;
+/// Whether the bloom and the lens flare are drawn.
+override BLOOM: bool = false;
 /// The colour look-up table's mode (`LutDomain::params`), 0 for none: what it is, its range stays a
 /// parameter.
 override COLOR_LUT: f32 = 0.0;
@@ -50,7 +53,10 @@ override ENCODE_SRGB: bool = false;
 @fragment
 fn fs_composite(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let hdr = textureSample(t_source, s_source, in.uv);
-    let hdr_color = hdr.rgb;
+    var hdr_color = hdr.rgb;
+    if (BLOOM) {
+        hdr_color = bloomed(hdr_color, in.uv);
+    }
     var color = display_mapping(
         hdr_color * params.exposure, COLOR_LUT, params.bloom_and_lut.z, params.bloom_and_lut.w, TONEMAP_CURVE,
         params.tonemap.y,

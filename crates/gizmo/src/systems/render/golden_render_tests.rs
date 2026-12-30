@@ -5421,7 +5421,6 @@ fn rain_ripples_the_water_it_falls_on_and_still_water_is_a_mirror() {
     });
 }
 
-#[cfg(not(gizmo_forward_only))] // The forward-only path has no bloom.
 /// **A bloom of 0 is drawn as none, and leaves nothing of the last frame's.** The chain is skipped when
 /// the composite would multiply it by 0 and there is no lens flare (`post_process::run_bloom`, 0.35 ms a
 /// frame at 1080p on an integrated GPU; the decision is `bloom_skip_tests`'). A panel thirty times over
@@ -5448,6 +5447,7 @@ fn a_bloom_of_zero_is_drawn_as_none_and_leaves_nothing_of_the_last_frame() {
         renderer.ssgi = None;
         renderer.ssao = None;
         renderer.volumetric = None;
+        renderer.forward_only_bloom = true;
         let mut assets = AssetManager::new();
         let layout = renderer.scene.texture_bind_group_layout.clone();
         let white = assets.create_white_texture(&renderer.device, &renderer.queue, &layout);
@@ -9997,7 +9997,7 @@ fn a_rough_floor_lit_by_the_environment_reads_alike_on_every_path() {
 }
 
 /// **A renderer holds memory for what it draws.** The forward-only path — a browser's, a phone's —
-/// draws no shadow maps, no cookie and no bloom, and held all of them at full size: the sun's
+/// drew no shadow maps, no cookie and no bloom, and held all of them at full size: the sun's
 /// cascades 3072² × 4 (144 MiB), a local shadow layer 1024² (4 MiB), the cookie array 256² × 8
 /// (2 MiB) and two bloom targets the frame's size (14 MiB at a phone's 1431 × 643) — 167.6 MiB of
 /// an Android game's memory that nothing wrote or read, until 2026-11-12. There each is a texel; on
@@ -21206,7 +21206,6 @@ fn a_shadow_map_forgets_last_frames_casters() {
     });
 }
 
-#[cfg(not(gizmo_forward_only))] // The forward-only path has no bloom.
 /// **Bloom's edge and its budget.** A patch just under the threshold glows with a soft edge and not
 /// with a hard one; and added, a bloom brightens the whole frame, where conserving energy it does not.
 #[test]
@@ -21236,6 +21235,7 @@ fn bloom_softness_and_energy_conservation_do_what_they_say() {
             0.0,
         ));
         renderer.bloom_softness = softness;
+        renderer.forward_only_bloom = true;
         renderer.bloom_energy_conserving = conserving;
         let mut assets = AssetManager::new();
         let tex = assets.create_white_texture(
@@ -21290,7 +21290,6 @@ fn bloom_softness_and_energy_conservation_do_what_they_say() {
     });
 }
 
-#[cfg(not(gizmo_forward_only))] // The forward-only path has no bloom, and no flare.
 /// **The lens flare reaches the frame, across its middle from the light.** A small, very bright cube in
 /// the upper left of a dark frame; with `Renderer::lens_flare` on, the frame round the cube's mirror
 /// through the middle, lower right, brightens — the flare's first ghost, added by the composite
@@ -21314,6 +21313,7 @@ fn the_lens_flare_reaches_the_frame_across_its_middle_from_the_light() {
         renderer.ssr = None;
         renderer.volumetric = None;
         renderer.bloom_intensity = 0.0;
+        renderer.forward_only_bloom = true;
         renderer.lens_flare =
             crate::renderer::post_process::LensFlare::default().with_intensity(flare);
         let mut world = World::new();
@@ -21371,7 +21371,6 @@ fn the_lens_flare_reaches_the_frame_across_its_middle_from_the_light() {
     });
 }
 
-#[cfg(not(gizmo_forward_only))] // The forward-only path has no bloom.
 /// **The bloom reaches across the frame, as far as `bloom_scatter` sends it.** A small, very bright
 /// cube (about 12 px across) in a dark scene; the halo is the mean brightness of a ring 8–24 px from
 /// its centre and of one 32–56 px out. The bloom was a 9-tap blur of the full frame, its taps a
@@ -21389,13 +21388,14 @@ fn bloom_reaches_across_the_frame_as_far_as_the_scatter_sends_it() {
         return;
     }
     // Mean luma of the near ring, of the far ring, and of the cube's centre.
-    async fn halo(scatter: f32, intensity: f32) -> ([f32; 2], f32) {
+    async fn halo(scatter: f32, intensity: f32, asked: bool) -> ([f32; 2], f32) {
         let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
         renderer.taa = None;
         renderer.ssgi = None;
         renderer.ssr = None;
         renderer.volumetric = None;
         renderer.bloom_scatter = scatter;
+        renderer.forward_only_bloom = asked;
         renderer.bloom_intensity = intensity;
         let mut world = World::new();
         let mut assets = AssetManager::new();
@@ -21447,10 +21447,13 @@ fn bloom_reaches_across_the_frame_as_far_as_the_scatter_sends_it() {
         ([rings[0] / n[0], rings[1] / n[1]], luma(64, 64))
     }
     pollster::block_on(async {
-        let (none, _) = halo(0.7, 0.0).await;
-        let (tight, _) = halo(0.0, 0.8).await;
-        let (base, centre) = halo(0.7, 0.8).await;
-        let (wide, _) = halo(0.95, 0.8).await;
+        let (none, _) = halo(0.7, 0.0, true).await;
+        // A game in a browser or on a phone that has not asked for a bloom has none.
+        let (unasked, _) = halo(0.7, 0.8, false).await;
+        assert_eq!(unasked == none, cfg!(gizmo_forward_only));
+        let (tight, _) = halo(0.0, 0.8, true).await;
+        let (base, centre) = halo(0.7, 0.8, true).await;
+        let (wide, _) = halo(0.95, 0.8, true).await;
         // Measured (near / far ring), 2026-11-21: no bloom 59.16 / 57.26, scatter 0 68.28 / 57.26, the
         // default 0.7 197.14 / 82.57, 0.95 217.02 / 108.51. The 9-tap blur read 65.95 near.
         assert!(centre > 250.0, "the cube is saturated: {centre:.1}");

@@ -50,6 +50,9 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Bloom and the lens flare in a browser and on a phone**, where a game asks for them: `Renderer::forward_only_bloom`,
+  off by default. By the desktop's settings and shaders (`post_bloom.wgsl`). Off, the path holds no targets for them
+  and draws no pass; on, a 1080p frame takes 0.4 to 1.1 ms more on a laptop's RTX 3050 (not measured on a phone).
 - **Irradiance volumes in a browser and on a phone**: the forward-only path bakes and reads them as the desktop does,
   its lit pipelines built for them only while a scene has one. There a volume lights the scene some frames after it
   comes, when those pipelines are ready; in a browser, at once. `Renderer::irradiance` and `irradiance_mut` are the
