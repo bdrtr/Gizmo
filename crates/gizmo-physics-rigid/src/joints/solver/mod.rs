@@ -1,5 +1,6 @@
 use super::data::*;
 use crate::components::{RigidBody, Velocity};
+use crate::integrator::{carry_spin, Turn};
 use gizmo_math::{Mat3, Quat, Vec3};
 use gizmo_physics_core::components::Transform;
 
@@ -578,8 +579,10 @@ impl JointSolver {
                 rigid_bodies[*i].enforce_locks(&mut v);
                 pose.position += v.linear * h;
                 if v.angular.length_squared() > 1e-8 {
-                    pose.rotation =
-                        (Quat::from_scaled_axis(v.angular * h) * pose.rotation).normalize();
+                    let rb = &rigid_bodies[*i];
+                    let from = pose.rotation;
+                    pose.rotation = Turn::of(rb, from, v.angular, h).at(from, 1.0);
+                    carry_spin(rb, from, pose.rotation, &mut velocities[*i]);
                 }
             }
         }

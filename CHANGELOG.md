@@ -883,6 +883,11 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A rod rolling fast no longer sinks into the floor**: of 200 thrown spinning at a floor 6 ended centimetres in it at
+  the default 240 physics substeps a second and 39 at 60; none do. **And a top keeps its spin**: a tilted disk spun on a
+  pivot lost 4.8 J of 160 in four seconds at 60 and its axis sagged to 67°; it loses 0.01 and nods between 30° and
+  32.5°, alike at 60 and 240. Both are how a body with an axis of symmetry (a rod, a coin, a wheel, a square plate)
+  turns, so such bodies' paths differ a little from before where they spin.
 - **A thin body sliding and turning on a floor no longer hangs in the air mid-motion** at 60 or 120 physics substeps a
   second: 65 of 800 rods, plates and coins thrown spinning at a floor did at 60, none now. It did not happen at the
   default 240.

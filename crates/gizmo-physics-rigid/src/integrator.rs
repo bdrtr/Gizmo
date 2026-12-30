@@ -221,8 +221,8 @@ impl Integrator {
         let avg_angular = average_angular(&masked);
         let ang_speed_sq = avg_angular.length_squared();
         if ang_speed_sq > 1e-8 {
-            let delta_rot = Quat::from_scaled_axis(avg_angular * dt);
-            transform.rotation = (delta_rot * transform.rotation).normalize();
+            transform.rotation =
+                Turn::of(rb, transform.rotation, avg_angular, dt).at(transform.rotation, 1.0);
 
             if !transform.rotation.is_finite() {
                 return Err(gizmo_physics_core::GizmoError::NaNPosition(entity));
@@ -254,7 +254,9 @@ impl Integrator {
         dt: f32,
     ) -> Result<(), gizmo_physics_core::GizmoError> {
         self.integrate_velocities(entity, rb, transform.rotation, vel, dt)?;
+        let from = transform.rotation;
         self.integrate_positions(entity, rb, transform, vel, dt)?;
+        carry_spin(rb, from, transform.rotation, vel);
         Ok(())
     }
 
@@ -343,8 +345,10 @@ impl Integrator {
 /// implicit form lost 19 % of the energy, carrying `L` across the turn (`ω ← I'⁻¹·I·ω`) gained 250 %.
 ///
 /// `None` where it does nothing or must not act: a body with the same inertia about every axis (a
-/// cube, a ball), whose `I·ω × ω` is zero, so it stays bit for bit as it was; one with a locked
-/// rotation axis, whose turn the locks decide; a degenerate inertia; a solve that does not settle.
+/// cube, a ball), whose `I·ω × ω` is zero, so it stays bit for bit as it was; one with the same
+/// inertia about two (a rod, a coin), whose spin is carried by its axis as it turns (`Turn`); one
+/// with a locked rotation axis, whose turn the locks decide; a degenerate inertia; a solve that does
+/// not settle.
 fn gyroscopic_change(rb: &RigidBody, rotation: Quat, omega: Vec3, dt: f32) -> Option<Vec3> {
     const NEWTON_STEPS: usize = 6;
     let i = rb.local_inertia;
@@ -352,6 +356,9 @@ fn gyroscopic_change(rb: &RigidBody, rotation: Quat, omega: Vec3, dt: f32) -> Op
         return None;
     }
     if rb.lock_rotation_x || rb.lock_rotation_y || rb.lock_rotation_z || omega == Vec3::ZERO {
+        return None;
+    }
+    if symmetry(rb).is_some() {
         return None;
     }
     let skew = |v: Vec3| {
@@ -410,16 +417,112 @@ fn average_angular(masked: &Velocity) -> Vec3 {
     (masked.pre_angular + masked.angular) * 0.5
 }
 
-/// The turn position integration gives a body over `dt`, as a scaled axis: its rotation goes from
-/// `q` to `Quat::from_scaled_axis(turn) * q`. More than half a turn is kept whole, which the two
-/// rotations alone cannot say.
-pub(crate) fn turn(rb: &RigidBody, vel: &Velocity, dt: f32) -> Vec3 {
+/// The axis in its own frame a body has a different inertia about than about the two across it,
+/// which are the same, and `1 - I_axis / I_across`: a rod, a coin, a square plate. `None` for any
+/// other, one that is not moved by impulses, and one with a locked rotation axis.
+fn symmetry(rb: &RigidBody) -> Option<(Vec3, f32)> {
+    let i = rb.local_inertia;
+    if !rb.is_dynamic()
+        || rb.lock_rotation_x
+        || rb.lock_rotation_y
+        || rb.lock_rotation_z
+        || !i.is_finite()
+        || i.min_element() <= 0.0
+    {
+        return None;
+    }
+    let same = |a: f32, b: f32| (a - b).abs() <= 1e-4 * a.max(b);
+    match (same(i.x, i.y), same(i.y, i.z), same(i.z, i.x)) {
+        (true, false, false) => Some((Vec3::Z, 1.0 - i.z / i.x)),
+        (false, true, false) => Some((Vec3::X, 1.0 - i.x / i.y)),
+        (false, false, true) => Some((Vec3::Y, 1.0 - i.y / i.z)),
+        _ => None,
+    }
+}
+
+/// How position integration turns a body over a substep: about an axis fixed in the world, and, for
+/// a body with an axis of symmetry (`symmetry`), about that axis as well, which the first carries
+/// along.
+///
+/// That is Euler's equations solved for such a body with no torque on it: its axis turns about its
+/// momentum, at `L / I_across`, and it spins about its axis on top of that. Turned about its
+/// angular velocity instead, held still over the substep, a rod rolling at 5 m/s swung its axis
+/// round a cone — it spins 500 rad/s about it, 2 radians a substep at 240 Hz — and its end went into
+/// the floor by what a contact, which reads velocities, had no account of: six of 200 rods thrown
+/// spinning at a floor ended centimetres deep in it, and 39 at 60 Hz (2026-12-30).
+#[derive(Clone, Copy)]
+pub(crate) struct Turn {
+    /// About a world axis, as a scaled axis.
+    world: Vec3,
+    /// About one of the body's own, as a scaled axis in its frame.
+    own: Vec3,
+}
+
+impl Turn {
+    /// The turn of a body at `rotation` turning at `omega`, over `dt`.
+    pub(crate) fn of(rb: &RigidBody, rotation: Quat, omega: Vec3, dt: f32) -> Self {
+        let Some((axis, share)) = symmetry(rb) else {
+            return Self {
+                world: omega * dt,
+                own: Vec3::ZERO,
+            };
+        };
+        let along = rotation * axis;
+        let spin = share * omega.dot(along);
+        Self {
+            world: (omega - along * spin) * dt,
+            own: axis * (spin * dt),
+        }
+    }
+
+    /// The rotation a body at `from` has after `share` of the turn.
+    pub(crate) fn at(&self, from: Quat, share: f32) -> Quat {
+        let turned = Quat::from_scaled_axis(self.world * share) * from;
+        if self.own == Vec3::ZERO {
+            turned.normalize()
+        } else {
+            (turned * Quat::from_scaled_axis(self.own * share)).normalize()
+        }
+    }
+
+    /// The most it turns the body, in radians. More than half a turn is kept whole, which the two
+    /// rotations alone cannot say.
+    pub(crate) fn length(&self) -> f32 {
+        if self.own == Vec3::ZERO {
+            self.world.length()
+        } else {
+            self.world.length() + self.own.length()
+        }
+    }
+}
+
+/// The turn that brought a body to `rotation` over the last `dt`, at the velocity it has now.
+pub(crate) fn turn(rb: &RigidBody, rotation: Quat, vel: &Velocity, dt: f32) -> Turn {
     let avg = average_angular(&masked_velocity(rb, vel));
     if avg.length_squared() > 1e-8 {
-        avg * dt
+        Turn::of(rb, rotation, avg, dt)
     } else {
-        Vec3::ZERO
+        Turn {
+            world: Vec3::ZERO,
+            own: Vec3::ZERO,
+        }
     }
+}
+
+/// The spin a body with an axis of symmetry has about it, turned with the axis: `rotation` is where
+/// position integration took it from `from`. What Euler's equations give such a body
+/// (`gyroscopic_change` does nothing for it), and its velocity is of the pose it is now at.
+pub(crate) fn carry_spin(rb: &RigidBody, from: Quat, rotation: Quat, vel: &mut Velocity) {
+    if rb.is_sleeping || vel.angular == Vec3::ZERO {
+        return;
+    }
+    let Some((axis, share)) = symmetry(rb) else {
+        return;
+    };
+    let was = from * axis;
+    let change = (rotation * axis - was) * (share * vel.angular.dot(was));
+    vel.angular += change;
+    vel.pre_angular += change;
 }
 
 #[cfg(test)]

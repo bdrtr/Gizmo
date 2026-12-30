@@ -453,7 +453,7 @@ impl PhysicsWorld {
                 if rb.is_static() || rb.is_sleeping {
                     aabb_now
                 } else {
-                    let (position, rotation) = advanced(transform, vel, dt);
+                    let (position, rotation) = advanced(rb, transform, vel, dt);
                     collider.compute_aabb(position, rotation)
                 }
             };
@@ -2258,7 +2258,9 @@ impl PhysicsWorld {
             // Apply axis locks before position integration.
             rb.enforce_locks(vel);
 
+            let from = transform.rotation;
             integrator.integrate_positions(entity, rb, transform, vel, dt)?;
+            crate::integrator::carry_spin(rb, from, transform.rotation, vel);
 
             Ok(())
         };
@@ -2466,7 +2468,13 @@ impl PhysicsWorld {
             .filter(|&i| {
                 let rb = &self.rigid_bodies[i];
                 let moved = self.transforms[i].position - before.positions[i];
-                let turned = crate::integrator::turn(rb, &self.velocities[i], dt).length();
+                let turned = crate::integrator::turn(
+                    rb,
+                    self.transforms[i].rotation,
+                    &self.velocities[i],
+                    dt,
+                )
+                .length();
                 let c = &self.colliders[i];
                 rb.is_dynamic()
                     && !rb.is_sleeping
@@ -2600,7 +2608,12 @@ impl PhysicsWorld {
     /// Whether body `i` turned this substep far enough for its shape's points to move more than the
     /// solver lets a contact sink: then where it is held is asked of its turn too (`held_turning`).
     fn turns(&self, look: &Look, i: usize) -> bool {
-        let turn = crate::integrator::turn(&self.rigid_bodies[i], &self.velocities[i], look.dt);
+        let turn = crate::integrator::turn(
+            &self.rigid_bodies[i],
+            self.transforms[i].rotation,
+            &self.velocities[i],
+            look.dt,
+        );
         turn.length() * turn_reach(&self.colliders[i]) > self.solver.slop
     }
 
@@ -2643,7 +2656,12 @@ impl PhysicsWorld {
         {
             return None;
         }
-        let turn = crate::integrator::turn(&self.rigid_bodies[i], &self.velocities[i], look.dt);
+        let turn = crate::integrator::turn(
+            &self.rigid_bodies[i],
+            self.transforms[i].rotation,
+            &self.velocities[i],
+            look.dt,
+        );
         let (from_i, to_i, turned_from) = (
             look.starts[i],
             self.transforms[i].position,
@@ -2655,8 +2673,11 @@ impl PhysicsWorld {
             self.transforms[j].rotation,
         );
         let pose = |s: f32| {
-            let rotation = (gizmo_math::Quat::from_scaled_axis(turn * s) * turned_from).normalize();
-            (from_i.lerp(to_i, s), rotation, from_j.lerp(to_j, s))
+            (
+                from_i.lerp(to_i, s),
+                turn.at(turned_from, s),
+                from_j.lerp(to_j, s),
+            )
         };
         let depth = |s: f32| {
             let (p, q, pj) = pose(s);
@@ -3024,9 +3045,9 @@ fn spans(points: &[gizmo_physics_core::ContactPoint], q: Vec3, n: Vec3) -> bool 
 }
 
 /// Where a body's velocity takes its pose in `dt`: the pose a pair is tested at for `near_contacts`.
-fn advanced(t: &Transform, v: &Velocity, dt: f32) -> (Vec3, gizmo_math::Quat) {
+fn advanced(rb: &RigidBody, t: &Transform, v: &Velocity, dt: f32) -> (Vec3, gizmo_math::Quat) {
     let rotation = if v.angular.length_squared() > 1e-12 {
-        (gizmo_math::Quat::from_scaled_axis(v.angular * dt) * t.rotation).normalize()
+        crate::integrator::Turn::of(rb, t.rotation, v.angular, dt).at(t.rotation, 1.0)
     } else {
         t.rotation
     };
@@ -3354,7 +3375,7 @@ impl PhysicsWorld {
         if rb.is_static() || rb.is_sleeping {
             (t.position, t.rotation)
         } else {
-            advanced(t, v, after)
+            advanced(rb, t, v, after)
         }
     }
 
