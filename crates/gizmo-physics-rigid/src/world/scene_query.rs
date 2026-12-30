@@ -127,6 +127,13 @@ impl PhysicsWorld {
         self.entity_index_map.get(&entity.id()).copied()
     }
 
+    /// The bodies whose boxes reach into `aabb`, by id: the tree's own order is its history's.
+    fn near(&self, aabb: Aabb) -> Vec<BodyHandle> {
+        let mut found = self.spatial_hash.query_aabb(aabb);
+        found.sort_unstable_by_key(|e| e.id());
+        found
+    }
+
     /// Cast a ray and return the closest hit that passes `filter`.
     ///
     /// This is [`raycast`](Self::raycast) with layers, trigger control and multi-body
@@ -143,10 +150,7 @@ impl PhysicsWorld {
         let mut closest: Option<RaycastHit> = None;
         let mut closest_distance = max_distance;
 
-        for (entity, _) in self
-            .spatial_hash
-            .query_ray(ray.origin, ray.direction, max_distance)
-        {
+        for entity in self.along(ray, max_distance) {
             let Some(i) = self.index_of(entity) else {
                 continue;
             };
@@ -170,7 +174,7 @@ impl PhysicsWorld {
         closest
     }
 
-    /// Every body whose collider overlaps `shape` placed at `pos`/`rot`.
+    /// Every body whose collider overlaps `shape` placed at `pos`/`rot`, by id.
     ///
     /// Broadphase-accelerated: the shape's world AABB narrows the candidate set through the
     /// BVH, then each candidate gets an exact [`NarrowPhase::test_collision`].
@@ -188,7 +192,7 @@ impl PhysicsWorld {
         let aabb = probe.compute_aabb(pos, rot);
 
         let mut hits = Vec::new();
-        for entity in self.spatial_hash.query_aabb(aabb) {
+        for entity in self.near(aabb) {
             let Some(i) = self.index_of(entity) else {
                 continue;
             };
@@ -266,7 +270,7 @@ impl PhysicsWorld {
         let swept: Aabb = start_aabb.merge(end_aabb);
 
         let mut best: Option<ShapeCastHit> = None;
-        for entity in self.spatial_hash.query_aabb(swept) {
+        for entity in self.near(swept) {
             let Some(i) = self.index_of(entity) else {
                 continue;
             };

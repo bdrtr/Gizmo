@@ -575,3 +575,94 @@ fn state_hash_sees_the_joint_state() {
          detectable directly"
     );
 }
+
+fn ball(w: &mut PhysicsWorld, id: u32, at: Vec3, going: Vec3) {
+    let col = Collider::sphere(0.3);
+    let mut rb = RigidBody::new(1.0, true);
+    rb.update_inertia_from_collider(&col);
+    w.add_body(
+        BodyHandle::from_id(id),
+        rb,
+        Transform::new(at),
+        Velocity {
+            linear: going,
+            ..Default::default()
+        },
+        col,
+    );
+}
+
+/// A game that throws, breaks and clears away: a ball is thrown every eighth tick, and the oldest is
+/// taken out four ticks later, which moves another body to its row.
+fn throw_and_clear(w: &mut PhysicsWorld, tick: usize) {
+    if tick.is_multiple_of(8) {
+        let id = 100 + tick as u32;
+        ball(w, id, Vec3::new(-4.0, 0.6, 0.0), Vec3::new(9.0, 1.0, 0.3));
+    }
+    if tick % 8 == 4 {
+        let at = w.entities.iter().position(|e| e.id() >= 100);
+        if let Some(at) = at {
+            w.remove_body_at(at);
+        }
+    }
+}
+
+/// **Bodies come and go inside the window.** A snapshot holds which bodies there were and what shape
+/// they had, so a restore over a throw takes the ball away again, and one over a removal brings it
+/// back, in the row it had.
+#[test]
+fn a_rollback_over_bodies_added_and_removed_is_the_run_it_rolled_back_into() {
+    let mut w = build_scene();
+    let mut snaps = Vec::new();
+    let mut hashes = Vec::new();
+    for t in 0..60 {
+        snaps.push(w.snapshot());
+        hashes.push(w.state_hash());
+        throw_and_clear(&mut w, t);
+        w.step(DT).unwrap();
+    }
+    let truth = w.state_hash();
+    for from in [59, 41, 36, 20, 3, 50] {
+        w.restore_snapshot(&snaps[from]);
+        assert_eq!(w.state_hash(), hashes[from], "restored to {from}");
+        for (i, e) in w.entities.iter().enumerate() {
+            assert_eq!(w.entity_index_map.get(&e.id()), Some(&i));
+        }
+        for t in from..60 {
+            throw_and_clear(&mut w, t);
+            w.step(DT).unwrap();
+        }
+        assert_eq!(w.state_hash(), truth, "resimulated from {from}");
+    }
+}
+
+/// **A query after a restore sees the restored bodies where they are.** The broadphase still held the
+/// boxes of the future that was rolled back, so a fist that hit in the first run hit nothing in the
+/// second.
+#[test]
+fn a_query_after_a_restore_finds_what_it_found_before() {
+    let mut w = build_scene();
+    ball(
+        &mut w,
+        50,
+        Vec3::new(-6.0, 3.0, 4.0),
+        Vec3::new(14.0, 0.0, 0.0),
+    );
+    let shape = Collider::sphere(0.4).shape;
+    let look = |w: &PhysicsWorld| {
+        let at = w.transforms[w.entities.iter().position(|e| e.id() == 50).unwrap()].position;
+        let down = gizmo_physics_core::raycast::Ray::new(at + Vec3::Y, -Vec3::Y);
+        (
+            w.overlap_shape(&shape, at, gizmo_math::Quat::IDENTITY, Default::default()),
+            w.raycast(&down, 3.0).map(|h| h.entity),
+        )
+    };
+    w.step(DT).unwrap();
+    let (snap, before) = (w.snapshot(), look(&w));
+    assert_eq!(before.0, [BodyHandle::from_id(50)]);
+    for _ in 0..40 {
+        w.step(DT).unwrap();
+    }
+    w.restore_snapshot(&snap);
+    assert_eq!(look(&w), before);
+}

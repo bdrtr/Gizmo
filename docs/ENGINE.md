@@ -364,6 +364,11 @@ the first write (Unity's material instance — a hidden un-sharing).
 > 24. ~~**A lamp in one view of a split screen was dark on the forward-only path.**~~ The lit pipelines were rebuilt
 >    for each view in turn; `SceneState::need_forward` builds them for every view of the frame. 21–24 *found and
 >    closed 2026-12-30*, writing `dugum`.
+> 25. ~~**A rollback could not cross a spawn or a removal, and a query after one asked the future.**~~ A
+>    `WorldSnapshot` held poses by row and required the rows unchanged; it holds the bodies and their shapes now. The
+>    broadphase boxes a restore left were the rolled-back run's, so `overlap_shape` from an input callback missed:
+>    `PhysicsWorld::refresh_queries`, called by the restore and by `RollbackSession` round each tick. *Found and closed
+>    2026-12-30*, writing `cati`.
 
 > **2026-11-22 — five open items, each a piece of work of its own** *(all closed by 2026-11-23, with the three added after them)*. Found while splitting the
 > god functions and building `misket` and `rampa`; written down here so they are not lost, not as

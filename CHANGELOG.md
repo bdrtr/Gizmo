@@ -57,6 +57,13 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **`minimap_add_pane`: the minimap once for each player.** A `MinimapPane` shows the same painting through an image and a
   `MinimapView` of its own; `minimap_place_pane` moves it. There was one minimap a world. A turned view is written in
   0.40 ms where it took 0.64 (256 × 256, on a busy laptop core).
+- **Bodies may be added and removed inside a rollback window.** `WorldSnapshot` holds which bodies there are, in which row,
+  and their shapes, so a restore over a throw takes the thrown body away and one over a removal brings it back; it set the
+  poses of one body set over the rows of another. Found writing Çatı.
+- **`PhysicsWorld::refresh_queries`**: `overlap_shape`, `raycast` and the others answer for the bodies where they are now.
+  After a `restore_snapshot` they looked in the boxes of the future rolled back, and a fist that had landed hit nothing: the
+  restore calls it, and a `RollbackSession` before each tick's inputs and its rule. Queries go through their candidates by id,
+  so what they return no longer depends on the tree's history.
 - **Writing a loaded image's pixels costs a fraction of what it did**: its mips are made with tables in place of a power per
   channel, and four texels alike are copied. 256 × 256 of painted flat colour, 1.72 → 0.11 ms; of noise, 1.36 → 0.40.
 - **`ParticleEmitter::glow`**: how much of its light a particle gives off itself where the system's particles are lit

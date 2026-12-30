@@ -42,16 +42,27 @@ impl PhysicsWorld {
         Integrator::apply_force(rb, vel, force, dt);
     }
 
+    /// The bodies a ray may meet, by id: of two hit at one distance the same is the closest whatever
+    /// the tree's history.
+    pub(super) fn along(&self, ray: &Ray, max_distance: f32) -> Vec<BodyHandle> {
+        let mut found: Vec<BodyHandle> = self
+            .spatial_hash
+            .query_ray(ray.origin, ray.direction, max_distance)
+            .into_iter()
+            .map(|(entity, _)| entity)
+            .collect();
+        found.sort_unstable_by_key(|e| e.id());
+        found
+    }
+
     /// Perform a raycast against all bodies
     pub fn raycast(&self, ray: &Ray, max_distance: f32) -> Option<RaycastHit> {
         let mut closest_hit: Option<RaycastHit> = None;
         let mut closest_distance = max_distance;
 
-        let potential_hits = self
-            .spatial_hash
-            .query_ray(ray.origin, ray.direction, max_distance);
+        let potential_hits = self.along(ray, max_distance);
 
-        for (entity, _aabb_t) in potential_hits {
+        for entity in potential_hits {
             if let Some(&i) = self.entity_index_map.get(&entity.id()) {
                 let transform = &self.transforms[i];
                 let collider = &self.colliders[i];
@@ -94,11 +105,9 @@ impl PhysicsWorld {
         let mut closest_hit: Option<RaycastHit> = None;
         let mut closest_distance = max_distance;
 
-        let potential_hits = self
-            .spatial_hash
-            .query_ray(ray.origin, ray.direction, max_distance);
+        let potential_hits = self.along(ray, max_distance);
 
-        for (entity, _aabb_t) in potential_hits {
+        for entity in potential_hits {
             if entity == exclude {
                 continue;
             }
@@ -139,11 +148,9 @@ impl PhysicsWorld {
     pub fn raycast_all(&self, ray: &Ray, max_distance: f32) -> Vec<RaycastHit> {
         let mut hits = Vec::new();
 
-        let potential_hits = self
-            .spatial_hash
-            .query_ray(ray.origin, ray.direction, max_distance);
+        let potential_hits = self.along(ray, max_distance);
 
-        for (entity, _aabb_t) in potential_hits {
+        for entity in potential_hits {
             if let Some(&i) = self.entity_index_map.get(&entity.id()) {
                 let transform = &self.transforms[i];
                 let collider = &self.colliders[i];

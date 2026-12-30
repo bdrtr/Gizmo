@@ -33,6 +33,9 @@ impl PhysicsWorld {
             fluid_zones,
             joints,
             weather,
+            entities,
+            colliders,
+            departed_contacts,
 
             // ── Configuration. The caller's settings, not the simulation's state: restoring
             //    them would silently undo a change made since the snapshot was taken.
@@ -44,12 +47,12 @@ impl PhysicsWorld {
             max_history_frames: _,
             watchlist: _,
 
-            // ── Derived, and rebuilt before it is read again. The broadphase tree is refreshed
-            //    for every body at the first substep of each step (`settled_bounds` is emptied
-            //    there, and only skips within a step); a tree still shaped by the rolled-back future is
-            //    only a different pair *order*, which the island solve is invariant to
-            //    (`support_ordering`). The index map is a function of `entities`, which a
-            //    restore requires to be unchanged anyway.
+            // ── Derived. The broadphase tree is refreshed for every body at the first substep of
+            //    each step (`settled_bounds` is emptied there, and only skips within a step), and a
+            //    restore refreshes it for the queries made before one (`refresh_queries`); a tree
+            //    still shaped by the rolled-back future is only a different pair *order*, which the
+            //    island solve is invariant to (`support_ordering`). The index map is a function of
+            //    `entities`, and a restore rebuilds it.
             spatial_hash: _,
             settled_bounds: _,
             body_bounds: _,
@@ -60,7 +63,6 @@ impl PhysicsWorld {
                 ecs_sync: _,
             entity_index_map: _,
             ecs_generations: _,
-            departed_contacts: _,
             reshaped: _,
 
             // ── Output of the last step. Nothing in the pipeline reads these back, and `step`
@@ -73,11 +75,6 @@ impl PhysicsWorld {
             bodies_without_collider: _,
             // Written and taken inside one substep: empty between steps.
             joint_poses: _,
-
-            // ── Structure. A restore is index-aligned and therefore *requires* these to be
-            //    identical already; carrying them would hide a caller error rather than fix it.
-            entities: _,
-            colliders: _,
 
             // ── The caller's control flags, the rollback machinery itself (snapshotting the
             //    history inside a snapshot), and a preloaded asset cache.
@@ -100,11 +97,16 @@ impl PhysicsWorld {
             fluid_zones: fluid_zones.clone(),
             joints: joints.clone(),
             weather: *weather,
+            entities: entities.clone(),
+            colliders: colliders.clone(),
+            departed_contacts: departed_contacts.clone(),
         }
     }
 
-    /// Restore a snapshot (rollback). `entities`/`colliders` must be unchanged, or the index
-    /// alignment breaks. Subsequent `step` calls advance deterministically from this state.
+    /// Restore a snapshot (rollback). Bodies added since it was taken are gone, and those removed
+    /// are back, each in the row it had. Subsequent `step` calls advance deterministically from this
+    /// state, and a query finds the bodies where they are now
+    /// ([`refresh_queries`](Self::refresh_queries)).
     ///
     /// Destructures the snapshot exhaustively for the reason given on [`Self::snapshot`]: a field
     /// added to [`WorldSnapshot`] and not restored is a snapshot that carries state nothing puts
@@ -121,6 +123,9 @@ impl PhysicsWorld {
             fluid_zones,
             joints,
             weather,
+            entities,
+            colliders,
+            departed_contacts,
         } = snap;
 
         // The rows change under the ECS bridge: it reads everything again next step.
@@ -135,6 +140,42 @@ impl PhysicsWorld {
         self.fluid_zones.clone_from(fluid_zones);
         self.joints.clone_from(joints);
         self.weather = *weather;
+        self.colliders.clone_from(colliders);
+        self.departed_contacts.clone_from(departed_contacts);
+        if self.entities != *entities {
+            self.entities.clone_from(entities);
+            self.entity_index_map = entities
+                .iter()
+                .enumerate()
+                .map(|(i, e)| (e.id(), i))
+                .collect();
+        }
+        self.refresh_queries();
+    }
+
+    /// Makes [`raycast`](Self::raycast), [`overlap_shape`](Self::overlap_shape) and the other
+    /// queries answer for the bodies where they are **now**.
+    ///
+    /// They look bodies up in the broadphase, whose boxes a step puts in as it begins: a body moved
+    /// by hand since is still found where it was, and one the step's contacts threw further than its
+    /// speed said may be missed. That is a frame's lateness to a game that asks once a frame. To two
+    /// machines that must get one answer it is a different answer, since the boxes also hold where
+    /// the body has been: [`restore_snapshot`](Self::restore_snapshot) calls this, and a rollback
+    /// session (`gizmo-net`) before each tick's inputs and after its step.
+    pub fn refresh_queries(&mut self) {
+        for i in 0..self.entities.len() {
+            let (entity, t) = (self.entities[i], &self.transforms[i]);
+            let aabb = self.colliders[i].compute_aabb(t.position, t.rotation);
+            if self.rigid_bodies[i].is_static() {
+                self.spatial_hash.insert_static(entity, aabb);
+            } else {
+                self.spatial_hash.insert(entity, aabb);
+            }
+        }
+        if self.spatial_hash.entity_count() != self.entities.len() {
+            let live = &self.entity_index_map;
+            self.spatial_hash.retain(|id| live.contains_key(&id));
+        }
     }
 
     /// A DETERMINISTIC hash of the simulation state — desync detection for rollback/replay, and

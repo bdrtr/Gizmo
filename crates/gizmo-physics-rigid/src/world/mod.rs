@@ -743,8 +743,8 @@ impl Default for PhysicsWorld {
 /// state + counters), **`contact_cache` (the warm-start impulses)**, the substep `accumulator`
 /// and **`joints`** (the `is_broken` latch + latched reference poses). Without those the solver
 /// converges from a different warm start after a restore, and the rollback re-simulation DIVERGES
-/// from the uninterrupted one. (`entities`/`colliders`/`entity_index_map` are assumed UNCHANGED
-/// across the rollback window — no spawns, no despawns.)
+/// from the uninterrupted one. `entities` and `colliders` come too, so bodies may be added and
+/// removed inside the rollback window: a restore over a spawn takes the body away again.
 ///
 /// **The rule for adding a field:** the test is not "is it big" but *can it be derived from
 /// `transforms`/`velocities`*. If it cannot, it MUST be here — and for most fields its absence
@@ -761,6 +761,13 @@ impl Default for PhysicsWorld {
 /// reference pose is only noticed once it has leaked into the velocities.
 #[derive(Debug, Clone)]
 pub struct WorldSnapshot {
+    // Which bodies there are, in which row, and their shapes. Until 2026-12-30 a restore required
+    // them unchanged, and nothing said so: a crate broken or a bottle thrown inside the window
+    // left the rows of one body set under the poses of another.
+    entities: Vec<BodyHandle>,
+    colliders: Vec<Collider>,
+    // A removed body's contacts, owed an `Ended` by the next step.
+    departed_contacts: Vec<((BodyHandle, BodyHandle), bool)>,
     transforms: Vec<Transform>,
     velocities: Vec<crate::components::Velocity>,
     rigid_bodies: Vec<crate::components::RigidBody>,
