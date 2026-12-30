@@ -338,6 +338,17 @@ the first write (Unity's material instance — a hidden un-sharing).
 >    both played from beside (0, 0, 0). *Found and closed 2026-12-30*, writing `dugum`. The place is
 >    `world_position`'s, the speed for the Doppler shift is that of what it is mounted on, for the ears
 >    too, and `SoundOcclusion` does not take that body for a wall.
+>
+> 17. ~~**A child entity's local place was taken for its place in the world, in three more systems.**~~
+>    After item 16 the rest were gone through. A `ParticleEmitter` on a child put its smoke out beside
+>    the origin; texture streaming measured from there too, and a glTF model's materials are all on
+>    children, so a far model's textures were asked for at once or never; `DespawnBelowY` compared the
+>    height above the parent. *Closed 2026-12-30*, all through `world_position`; streaming's camera is
+>    `active_camera`'s now, as the frame's is.
+> 18. ~~**A fast emitter's particles came out in clumps.**~~ All a frame owed were put where the frame
+>    found the emitter: a tyre at 72 m/s left a puff every 1.2 m. *Found and closed 2026-12-30*, writing
+>    `dugum`. Each is put where the emitter was when it was due (`ParticleEmitter::path`); a jump leaves
+>    nothing along it, and an emitter that stands still puts out as before.
 
 > **2026-11-22 — five open items, each a piece of work of its own** *(all closed by 2026-11-23, with the three added after them)*. Found while splitting the
 > god functions and building `misket` and `rampa`; written down here so they are not lost, not as

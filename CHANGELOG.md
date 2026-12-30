@@ -891,6 +891,11 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A fast particle emitter leaves a trail and not a row of puffs.** What it owes for a frame is laid along the way it
+  went in that frame, not put all in one place.
+- **Particle emitters, texture streaming and `DespawnBelowY` on a child entity** go by its place in the world. They read
+  its local `Transform`: a car's exhaust smoked at the origin, and a model far from the origin did not have its textures
+  streamed in however near the camera was.
 - **A sound or a reverb zone on a child entity is where it is.** The spatial mix read its local `Transform` as a place in
   the world, so a siren on a car's roof was heard beside the origin. It goes through the parents now; the Doppler shift
   is that of the body it is mounted on, for the listener too, and `SoundOcclusion` does not count that body as a wall.

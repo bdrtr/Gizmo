@@ -16,11 +16,11 @@
 //!     — it used to be "clear the material's `texture_source`", which put the request stage in the
 //!     business of deleting the field a scene file saves. See `should_request`.
 
+use crate::systems::transform::world_position;
 use gizmo_core::system::{AccessInfo, System};
 use gizmo_core::Entity;
 use gizmo_core::World;
-use gizmo_physics_core::Transform;
-use gizmo_renderer::components::{Camera, Material};
+use gizmo_renderer::components::Material;
 
 /// Maximum new requests per frame, to limit a sudden VRAM load.
 const MAX_REQUESTS_PER_FRAME: usize = 3;
@@ -135,24 +135,11 @@ fn still_wants(texture_source: Option<&str>, path: &str) -> bool {
 /// Request an asynchronous load for materials with a `texture_source` that are near the
 /// primary camera.
 fn request_nearby_textures(world: &World) {
-    // Birincil kamera pozisyonu (yoksa: ilk kamera; hiç kamera yoksa çık).
-    let cam_pos = {
-        let q = world.query::<(&Camera, &Transform)>();
-        let mut fallback = None;
-        let mut primary = None;
-        for (cam, t) in q.iter() {
-            if cam.primary {
-                primary = Some(t.position);
-                break;
-            }
-            if fallback.is_none() {
-                fallback = Some(t.position);
-            }
-        }
-        match primary.or(fallback) {
-            Some(p) => p,
-            None => return,
-        }
+    // The camera the frame is drawn from, where it is through its parents.
+    let Some(cam_pos) = gizmo_renderer::components::active_camera(world)
+        .and_then(|camera| world_position(world, camera))
+    else {
+        return;
     };
 
     // AsyncAssetLoader yoksa (AssetServer yok) çık.
@@ -169,7 +156,6 @@ fn request_nearby_textures(world: &World) {
         .iter()
         .map(|(entity, _)| entity)
         .collect();
-    let transforms = world.query::<&Transform>();
     let hidden = world.query::<&gizmo_core::component::IsHidden>();
     let Some(mut server) = world.get_resource_mut::<crate::asset_server::AssetServer>() else {
         return;
@@ -196,10 +182,11 @@ fn request_nearby_textures(world: &World) {
         if !streams(&path, &mat.maps) {
             continue;
         }
-        let Some(t) = transforms.get(e) else {
+        // A model's materials are on its parts, which are children.
+        let Some(at) = world_position(world, e) else {
             continue;
         };
-        if cam_pos.distance_squared(t.position) < STREAM_IN_DISTANCE * STREAM_IN_DISTANCE
+        if cam_pos.distance_squared(at) < STREAM_IN_DISTANCE * STREAM_IN_DISTANCE
             && should_request(&mut server.streaming_requested, e, &path)
         {
             server.loader.request_texture_reload(path, e.id() as usize);
@@ -266,8 +253,11 @@ mod tests {
 
     use super::*;
     use crate::asset_server::AssetServer;
+    use gizmo_core::hierarchy::HierarchyExt;
     use gizmo_math::Vec3;
+    use gizmo_physics_core::Transform;
     use gizmo_renderer::async_assets::TextureReloadCompletion;
+    use gizmo_renderer::components::Camera;
     use gizmo_renderer::Renderer;
 
     /// **The dedup rule, without a GPU** — and that is the point of splitting it out.
@@ -307,21 +297,25 @@ mod tests {
         pollster::block_on(Renderer::headless_adapter_available())
     }
 
-    /// Headless Renderer + AssetServer + a primary camera (at the origin) + a Material entity
-    /// with a `dummy.png` texture_source, close (1 m) to the camera. Returns `mat_id`.
+    /// Headless Renderer + AssetServer + a primary camera + a Material entity with a
+    /// `dummy.png` texture_source, 1 m from the camera and 1 km from the origin, a part of a model as a
+    /// glTF file's are. Returns `mat_id`.
     fn setup() -> (World, Entity) {
         let renderer = pollster::block_on(crate::test_gpu::headless_renderer(64, 64));
         let mut world = World::new();
 
         let cam = world.spawn();
         world.add_component(cam, Camera::new(1.0, 0.1, 100.0, true));
-        world.add_component(cam, Transform::new(Vec3::ZERO));
+        let far = Vec3::new(1000.0, 0.0, 0.0);
+        world.add_component(cam, Transform::new(far));
 
         let ent = world.spawn();
         let mut mat = Material::new(renderer.create_white_texture());
         mat.texture_source = Some("dummy.png".to_string());
         world.add_component(ent, mat);
         world.add_component(ent, Transform::new(Vec3::new(1.0, 0.0, 0.0)));
+        let model = world.spawn_bundle((Transform::new(far),));
+        world.add_child(model, ent);
 
         world.insert_resource(renderer.gpu_context());
         world.insert_resource(AssetServer::new());

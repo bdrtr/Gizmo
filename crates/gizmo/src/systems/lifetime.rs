@@ -31,9 +31,9 @@
 //! assert!(!world.is_alive(spark), "the expired spark must be despawned");
 //! ```
 
+use crate::systems::transform::world_position;
 use gizmo_core::world::World;
 use gizmo_core::Entity;
-use gizmo_physics_core::Transform;
 
 /// Automatically despawns the entity after `remaining` seconds. Every frame the system
 /// decreases `remaining` by `dt`; when it is ≤ 0 the entity is deleted. (For bullet trails,
@@ -123,10 +123,10 @@ impl gizmo_core::system::System for LifetimeSystem {
         // ── DespawnBelowY: below the kill-plane goes. ──
         doomed.extend(
             world
-                .query::<(Entity, &DespawnBelowY, &Transform)>()
+                .query::<(Entity, &DespawnBelowY)>()
                 .iter()
-                .filter(|(_, below, t)| t.position.y < below.y)
-                .map(|(e, _, _)| e),
+                .filter(|(e, below)| world_position(world, *e).is_some_and(|at| at.y < below.y))
+                .map(|(e, _)| e),
         );
         let despawned_below_y = doomed.len() - despawned_after;
 
@@ -196,6 +196,7 @@ mod tests {
     use super::*;
     use gizmo_core::system::System;
     use gizmo_math::Vec3;
+    use gizmo_physics_core::Transform;
 
     /// No `CommandQueue`: the system despawns with the world it is handed, and needs none.
     fn world_with_commands() -> World {
@@ -266,6 +267,22 @@ mod tests {
             gone.load(std::sync::atomic::Ordering::SeqCst),
             "the plugin's system never despawned it"
         );
+    }
+
+    /// The plane is in the world: what hangs a metre under a balloon at 50 m has not fallen below it,
+    /// and what stands on a sunken deck has.
+    #[test]
+    fn the_kill_plane_is_the_worlds_for_a_child() {
+        use gizmo_core::hierarchy::HierarchyExt;
+        let mut world = world_with_commands();
+        let [basket, crew] = [(50.0, -1.0), (-30.0, 1.0)].map(|(parent, child)| {
+            let up = world.spawn_bundle((Transform::new(Vec3::Y * parent),));
+            let on = world.spawn_bundle((Transform::new(Vec3::Y * child), DespawnBelowY::new(0.0)));
+            world.add_child(up, on);
+            on
+        });
+        LifetimeSystem.run_mut(&mut world, 0.1);
+        assert!(world.is_alive(basket) && !world.is_alive(crew));
     }
 
     #[test]
