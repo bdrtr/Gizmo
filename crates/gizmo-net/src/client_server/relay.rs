@@ -323,7 +323,7 @@ impl Relay {
 }
 
 /// A guest's asking to be let into a room, until it is answered through it.
-pub(super) struct Knock {
+pub(crate) struct Knock {
     socket: UdpSocket,
     relay: SocketAddr,
     room: Room,
@@ -332,7 +332,7 @@ pub(super) struct Knock {
 
 impl Knock {
     /// `socket` is the one the guest's client sends with.
-    pub(super) fn new(socket: UdpSocket, relay: SocketAddr, room: Room) -> Self {
+    pub(crate) fn new(socket: UdpSocket, relay: SocketAddr, room: Room) -> Self {
         let mut knock = Self {
             socket,
             relay,
@@ -343,7 +343,7 @@ impl Knock {
         knock
     }
 
-    pub(super) fn update(&mut self, dt: f64) {
+    pub(crate) fn update(&mut self, dt: f64) {
         self.wait -= dt;
         if self.wait <= 0.0 {
             self.wait = 0.5;

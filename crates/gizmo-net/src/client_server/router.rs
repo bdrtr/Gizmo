@@ -7,6 +7,7 @@ use renet_netcode::generate_random_bytes;
 use std::io::{Error, ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream, UdpSocket};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// Where every UPnP device of a network listens.
@@ -19,7 +20,10 @@ const PATIENCE: Duration = Duration::from_secs(2);
 pub(super) struct Opening {
     done: Option<Sender<()>>,
     thread: Option<std::thread::JoinHandle<()>>,
-    found: Receiver<std::io::Result<SocketAddrV4>>,
+    /// (Locked so that a session can be a `World` resource: a bare receiver is not `Sync`.)
+    found: Mutex<Receiver<std::io::Result<SocketAddrV4>>>,
+    /// Whether the router has answered.
+    known: bool,
 }
 
 impl Opening {
@@ -57,21 +61,26 @@ impl Opening {
         Self {
             done: Some(done),
             thread,
-            found,
+            found: Mutex::new(found),
+            known: false,
         }
     }
 
     /// The address it is reached at from outside, or why there is none, once: `None` until it is known.
-    pub(super) fn found(&self) -> Option<std::io::Result<SocketAddrV4>> {
-        self.found.try_recv().ok()
+    pub(super) fn found(&mut self) -> Option<std::io::Result<SocketAddrV4>> {
+        let found = self.found.get_mut().ok()?.try_recv().ok();
+        self.known |= found.is_some();
+        found
     }
 }
 
-/// The router is asked to close it again; a program that is killed leaves it to the lease.
+/// The router is asked to close it again; a program that is killed leaves it to the lease. While the
+/// router has yet to answer nobody waits for it — it takes seconds, and this may be a game's frame: the
+/// thread closes by itself what it finds it has opened.
 impl Drop for Opening {
     fn drop(&mut self) {
         drop(self.done.take());
-        if let Some(thread) = self.thread.take() {
+        if let Some(thread) = self.thread.take().filter(|_| self.known) {
             let _ = thread.join();
         }
     }
@@ -342,7 +351,7 @@ fn unchunked(mut body: &str) -> String {
 mod tests {
     use super::*;
     use std::net::TcpListener;
-    use std::sync::{Arc, Mutex};
+    use std::sync::Arc;
 
     /// A router that answers as real ones do, and keeps what it was asked. It refuses the first port and
     /// a way with an end, and is at `outside`.
@@ -411,7 +420,7 @@ mod tests {
         (at, asked)
     }
 
-    fn wait(opening: &Opening) -> std::io::Result<SocketAddrV4> {
+    fn wait(opening: &mut Opening) -> std::io::Result<SocketAddrV4> {
         loop {
             if let Some(found) = opening.found() {
                 return found;
@@ -423,8 +432,8 @@ mod tests {
     #[test]
     fn a_router_is_asked_and_asked_to_close_it_again() {
         let (at, asked) = router("81.2.69.160");
-        let opening = Opening::ask_at(at, Ipv4Addr::LOCALHOST, 5017);
-        let outside = wait(&opening).unwrap();
+        let mut opening = Opening::ask_at(at, Ipv4Addr::LOCALHOST, 5017);
+        let outside = wait(&mut opening).unwrap();
         assert_eq!(*outside.ip(), Ipv4Addr::new(81, 2, 69, 160));
         assert_ne!(outside.port(), 5017, "that one was taken");
         drop(opening);
@@ -435,12 +444,29 @@ mod tests {
         assert_eq!(tag(last, "NewExternalPort"), Some(port.as_str()));
     }
 
+    /// Given up before the router has said anything: whoever does is not kept, in the middle of a game's
+    /// frame, and what is opened after all is closed.
+    #[test]
+    fn giving_up_waits_for_no_router() {
+        let (at, asked) = router("81.2.69.160");
+        let start = Instant::now();
+        drop(Opening::ask_at(at, Ipv4Addr::LOCALHOST, 5017));
+        // (One that does not answer at all takes `PATIENCE`.)
+        let nobody = SocketAddrV4::new(Ipv4Addr::LOCALHOST, 9);
+        drop(Opening::ask_at(nobody, Ipv4Addr::LOCALHOST, 5017));
+        assert!(start.elapsed() < PATIENCE / 4);
+        while !(asked.lock().unwrap().last()).is_some_and(|a| a.contains("#DeletePortMapping\"")) {
+            assert!(start.elapsed() < 5 * PATIENCE, "left open");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     /// A provider that puts many homes behind one address: nothing is opened that leads nowhere.
     #[test]
     fn a_router_behind_another_opens_nothing() {
         let (at, asked) = router("100.71.3.4");
-        let opening = Opening::ask_at(at, Ipv4Addr::LOCALHOST, 5017);
-        assert!(wait(&opening).is_err());
+        let mut opening = Opening::ask_at(at, Ipv4Addr::LOCALHOST, 5017);
+        assert!(wait(&mut opening).is_err());
         drop(opening);
         let asked = asked.lock().unwrap();
         assert!(!asked.iter().any(|a| a.contains("AddPortMapping")));

@@ -45,6 +45,7 @@ use super::server::{NetworkServer, ServerOptions};
 use super::session::{letter, JoinCode, ALPHABET, CODE_LENGTH};
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, ToSocketAddrs, UdpSocket};
 use std::sync::mpsc::Receiver;
+use std::sync::Mutex;
 
 /// Everything a friend needs to join: where the session is, every way there is to it, and its
 /// [`JoinCode`]. A text of letters and digits to be sent and pasted; read as forgivingly as a code, and a
@@ -302,6 +303,13 @@ pub struct Hosting {
     /// The server, to send and receive with. Driven by [`update`](Self::update) and
     /// [`send_packets`](Self::send_packets) here, not by its own.
     pub server: NetworkServer,
+    ways: Ways,
+}
+
+/// The ways to a UDP port of this machine, and the invite that has them: all of a [`Hosting`] but the
+/// server, which a game without one ([`rollback::InvitedTransport`](crate::rollback::InvitedTransport))
+/// opens too.
+pub(crate) struct Ways {
     port: u16,
     code: JoinCode,
     home: Option<Ipv4Addr>,
@@ -309,7 +317,7 @@ pub struct Hosting {
     opening: Option<Opening>,
     /// Whether the router has yet to say.
     router_asked: bool,
-    looked_up: Option<Receiver<Option<SocketAddr>>>,
+    looked_up: Option<Mutex<Receiver<Option<SocketAddr>>>>,
     relay: Option<RelayedHost>,
     waited: f64,
     invite: Option<Invite>,
@@ -317,7 +325,7 @@ pub struct Hosting {
 
 /// This machine's address on its network. Nothing is sent: a socket that would send to the internet is
 /// asked which address it would send from.
-pub(super) fn lan_address() -> Option<Ipv4Addr> {
+pub(crate) fn lan_address() -> Option<Ipv4Addr> {
     let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
     socket.connect("192.0.2.1:9").ok()?;
     match socket.local_addr().ok()? {
@@ -326,42 +334,27 @@ pub(super) fn lan_address() -> Option<Ipv4Addr> {
     }
 }
 
-impl Hosting {
-    /// Opens a session on UDP `port` (0: one the system picks).
-    ///
-    /// # Errors
-    ///
-    /// When the port is taken. A router or a relay that does not answer is no error: see
-    /// [`reach`](Self::reach).
-    pub fn open(port: u16, options: HostingOptions) -> Result<Self, NetError> {
-        let port = match port {
-            0 => UdpSocket::bind("0.0.0.0:0")?.local_addr()?.port(),
-            port => port,
-        };
-        let code = JoinCode::random();
-        let server = ServerOptions::default()
-            .with_max_clients(options.max_clients)
-            .with_code(code.clone());
-        let server = NetworkServer::with_options(&format!("0.0.0.0:{port}"), server)?;
+impl Ways {
+    /// The ways to `port`, which something has open.
+    pub(crate) fn to(port: u16, code: JoinCode, ask_router: bool, relay: Option<String>) -> Self {
         let home = lan_address();
         // A machine that is on the internet itself needs no router.
         let internet = home
             .filter(|ip| is_on_the_internet(*ip))
             .map(|ip| SocketAddrV4::new(ip, port));
         let opening = home
-            .filter(|_| options.ask_router && internet.is_none())
+            .filter(|_| ask_router && internet.is_none())
             .map(|lan| Opening::ask(lan, port));
-        let looked_up = options.relay.map(|name| {
+        let looked_up = relay.map(|name| {
             let (tell, told) = std::sync::mpsc::channel();
             // (A name is looked up for seconds when the network is down.)
             std::thread::spawn(move || {
                 let mut all = name.to_socket_addrs().into_iter().flatten();
                 let _ = tell.send(all.find(SocketAddr::is_ipv4));
             });
-            told
+            Mutex::new(told)
         });
-        Ok(Self {
-            server,
+        Self {
             port,
             code,
             home,
@@ -372,13 +365,12 @@ impl Hosting {
             relay: None,
             waited: 0.0,
             invite: None,
-        })
+        }
     }
 
-    /// Moves the session on by `dt` seconds, taking in what the players sent. Call once a tick.
-    pub fn update(&mut self, dt: f64) {
+    pub(crate) fn update(&mut self, dt: f64) {
         self.waited += dt;
-        match self.opening.as_ref().and_then(Opening::found) {
+        match self.opening.as_mut().and_then(Opening::found) {
             Some(Ok(outside)) => {
                 self.router_asked = false;
                 self.internet = Some(outside);
@@ -391,7 +383,8 @@ impl Hosting {
             }
             None => {}
         }
-        if let Some(told) = self.looked_up.as_ref().and_then(|l| l.try_recv().ok()) {
+        let told = self.looked_up.as_mut().and_then(|l| l.get_mut().ok());
+        if let Some(told) = told.and_then(|l| l.try_recv().ok()) {
             self.looked_up = None;
             let relay = told.and_then(|at| RelayedHost::new(at, self.port).ok());
             if relay.is_none() {
@@ -406,7 +399,6 @@ impl Hosting {
                 self.invite = None;
             }
         }
-        self.server.update(dt);
         if self.invite.is_none() && self.reach() != Reach::Asking {
             let relay = self.relay.as_ref().filter(|r| r.is_up());
             self.invite = Some(Invite {
@@ -421,24 +413,18 @@ impl Hosting {
         }
     }
 
-    /// Sends what the tick has queued. Call at its end.
-    pub fn send_packets(&mut self) {
-        self.server.send_packets();
+    /// Hands the relay what was sent to those who came through it.
+    pub(crate) fn send_out(&mut self) {
         if let Some(relay) = &mut self.relay {
             relay.send_out();
         }
     }
 
-    /// What to send the friend: `None` for the first moments, while the router and the relay are asked. It
-    /// may gain a way later; one sent before still works by those it had.
-    #[must_use]
-    pub fn invite(&self) -> Option<&Invite> {
+    pub(crate) fn invite(&self) -> Option<&Invite> {
         self.invite.as_ref()
     }
 
-    /// Who can join.
-    #[must_use]
-    pub fn reach(&self) -> Reach {
+    pub(crate) fn reach(&self) -> Reach {
         let relayed = self.relay.as_ref().is_some_and(RelayedHost::is_up);
         let relay_asked = self.looked_up.is_some() || (self.relay.is_some() && !relayed);
         if self.waited < WAIT && (self.router_asked || relay_asked) {
@@ -451,9 +437,71 @@ impl Hosting {
     }
 }
 
+/// `port`, or for 0 one the system picks.
+pub(crate) fn free_port(port: u16) -> std::io::Result<u16> {
+    match port {
+        0 => Ok(UdpSocket::bind("0.0.0.0:0")?.local_addr()?.port()),
+        port => Ok(port),
+    }
+}
+
+impl Hosting {
+    /// Opens a session on UDP `port` (0: one the system picks).
+    ///
+    /// # Errors
+    ///
+    /// When the port is taken. A router or a relay that does not answer is no error: see
+    /// [`reach`](Self::reach).
+    pub fn open(port: u16, options: HostingOptions) -> Result<Self, NetError> {
+        let port = free_port(port)?;
+        let code = JoinCode::random();
+        let server = ServerOptions::default()
+            .with_max_clients(options.max_clients)
+            .with_code(code.clone());
+        // Before the router is asked: a port that is taken is another program's to be reached at.
+        let server = NetworkServer::with_options(&format!("0.0.0.0:{port}"), server)?;
+        let ways = Ways::to(port, code, options.ask_router, options.relay);
+        Ok(Self { server, ways })
+    }
+
+    /// Moves the session on by `dt` seconds, taking in what the players sent. Call once a tick.
+    pub fn update(&mut self, dt: f64) {
+        self.ways.update(dt);
+        self.server.update(dt);
+    }
+
+    /// Sends what the tick has queued. Call at its end.
+    pub fn send_packets(&mut self) {
+        self.server.send_packets();
+        self.ways.send_out();
+    }
+
+    /// What to send the friend: `None` for the first moments, while the router and the relay are asked. It
+    /// may gain a way later; one sent before still works by those it had.
+    #[must_use]
+    pub fn invite(&self) -> Option<&Invite> {
+        self.ways.invite()
+    }
+
+    /// Who can join.
+    #[must_use]
+    pub fn reach(&self) -> Reach {
+        self.ways.reach()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A game keeps its session in its `World`, whose resources are both.
+    #[test]
+    fn a_session_can_be_a_resource() {
+        fn resource<T: Send + Sync + 'static>() {}
+        resource::<Hosting>();
+        #[cfg(feature = "rollback")]
+        resource::<crate::rollback::InvitedTransport>();
+    }
 
     #[test]
     fn an_invite_is_pasted_as_people_paste() {

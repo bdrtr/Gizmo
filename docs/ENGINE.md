@@ -377,6 +377,9 @@ the first write (Unity's material instance — a hidden un-sharing).
 >     bit of a sine; an input lost nine times running, or overtaken by the next, was guessed at for good; two peers each
 >     waiting sent nothing and waited for ever; and nothing told the players that they had parted, or that the other was
 >     gone. `gizmo_math::portable`; acknowledged inputs; `desync`, `silence`, `peer_left`. Found by Çatı's third phase.
+> 28. ~~**Two rollback peers had an address to type, and no way in from another home.**~~ Invites, the router's port and
+>     the relay were the client-server sessions' only. `rollback::InvitedTransport` opens the same ways for a match
+>     without a server. (`gizmo-net/tests/rollback_invite.rs`.)
 
 > **2026-11-22 — five open items, each a piece of work of its own** *(all closed by 2026-11-23, with the three added after them)*. Found while splitting the
 > god functions and building `misket` and `rampa`; written down here so they are not lost, not as

@@ -45,9 +45,13 @@ pub mod snapshot;
 pub mod transport;
 
 mod cues;
+#[cfg(feature = "client-server")]
+mod invited;
 
 pub use cues::{CueListener, Cues, Heard};
 pub use input_buffer::{InputBuffer, PlayerInput};
+#[cfg(feature = "client-server")]
+pub use invited::InvitedTransport;
 pub use manager::RollbackManager;
 pub use packet::{NetworkPacket, ROLLBACK_PROTOCOL};
 pub use session::{
