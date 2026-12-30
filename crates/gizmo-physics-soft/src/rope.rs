@@ -185,7 +185,7 @@ impl Rope {
 
             // Mevcut hızı sönümle, korunumlu yerçekimini sönümsüz ekle.
             // (Eskiden taze yerçekimi de sönümleniyordu: `(v + g*dt) * damping`.)
-            let new_vel = velocity * self.damping.powf(dt) + gravity * dt;
+            let new_vel = velocity * gizmo_math::portable::powf(self.damping, dt) + gravity * dt;
             node.position += new_vel * dt;
         }
 

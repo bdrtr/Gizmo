@@ -17,6 +17,8 @@ readme.workspace = true
 # purely as a comparison baseline for the benches (dev-deps do not propagate to
 # downstream consumers).
 glam = { version = "0.32", features = ["serde", "bytemuck", "rand"] }
+# `portable`: sin, exp and the rest with the same bits on every operating system.
+libm = "0.2.16"
 serde = { version = "1.0.228", features = ["derive"] }
 
 [dev-dependencies]

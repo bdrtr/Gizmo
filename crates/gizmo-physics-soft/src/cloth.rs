@@ -190,9 +190,9 @@ fn collider_bound(shape: &ColliderShape) -> Option<f32> {
         ColliderShape::Sphere(s) => Some(s.radius),
         ColliderShape::Box(b) => Some(b.half_extents.length()),
         ColliderShape::Capsule(c) => Some(c.half_height + c.radius),
-        ColliderShape::Cylinder(c) => Some(c.radius.hypot(c.half_height)),
+        ColliderShape::Cylinder(c) => Some(gizmo_math::portable::hypot(c.radius, c.half_height)),
         // Same bound as the cylinder that contains it: the apex is the far corner.
-        ColliderShape::Cone(c) => Some(c.radius.hypot(c.half_height)),
+        ColliderShape::Cone(c) => Some(gizmo_math::portable::hypot(c.radius, c.half_height)),
         _ => None,
     }
 }
@@ -515,7 +515,8 @@ impl Cloth {
 
             // Add gravity and damping (frame-rate independent)
             let damping = self.damping;
-            let next_vel = velocity * damping.powf(sub_dt) + gravity * sub_dt;
+            let next_vel =
+                velocity * gizmo_math::portable::powf(damping, sub_dt) + gravity * sub_dt;
             node.position += next_vel * sub_dt;
         }
     }

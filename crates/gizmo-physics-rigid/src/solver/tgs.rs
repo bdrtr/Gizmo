@@ -1033,8 +1033,8 @@ impl ConstraintSolver {
             // değişimi (lineer + ankraj hareketi). Donmuş dalda `dp.1.cross(p.r_a)` ilk-
             // mertebe yaklaşımı korunur → default davranış BİT-AYNI.
             let (ra, rb, disp_a, disp_b) = if self.rotating_anchors {
-                let ra = gizmo_math::Quat::from_scaled_axis(dp[p.idx_a].1).mul_vec3(p.r_a);
-                let rb = gizmo_math::Quat::from_scaled_axis(dp[p.idx_b].1).mul_vec3(p.r_b);
+                let ra = gizmo_math::portable::from_scaled_axis(dp[p.idx_a].1).mul_vec3(p.r_a);
+                let rb = gizmo_math::portable::from_scaled_axis(dp[p.idx_b].1).mul_vec3(p.r_b);
                 (
                     ra,
                     rb,

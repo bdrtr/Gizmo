@@ -21,6 +21,7 @@
 //! called it first; an `Rng` is a value you own — put one in a resource, keep one per system,
 //! or [`fork`](Rng::fork) one per entity.
 
+use crate::portable;
 use glam::{Vec2, Vec3};
 
 /// A seeded SplitMix64 generator — see the [module docs](self).
@@ -160,7 +161,7 @@ impl Rng {
     /// A direction uniform on the unit circle.
     pub fn unit_vec2(&mut self) -> Vec2 {
         let a = self.f32() * std::f32::consts::TAU;
-        Vec2::new(a.cos(), a.sin())
+        Vec2::new(portable::cos(a), portable::sin(a))
     }
 
     /// A direction uniform on the unit sphere — uniform in area, not in angle, so it does not
@@ -169,13 +170,13 @@ impl Rng {
         let z = self.signed();
         let a = self.f32() * std::f32::consts::TAU;
         let r = (1.0 - z * z).max(0.0).sqrt();
-        Vec3::new(r * a.cos(), r * a.sin(), z)
+        Vec3::new(r * portable::cos(a), r * portable::sin(a), z)
     }
 
     /// A point uniform inside the unit ball.
     pub fn in_unit_sphere(&mut self) -> Vec3 {
         // The cube root makes the density uniform in volume rather than in radius.
-        self.unit_vec3() * self.f32().cbrt()
+        self.unit_vec3() * portable::cbrt(self.f32())
     }
 
     /// Uniform in `0..n` for `n > 0`, by multiply-high (Lemire) with rejection, so there is no

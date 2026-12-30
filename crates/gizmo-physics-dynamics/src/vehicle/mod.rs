@@ -66,8 +66,9 @@ impl PacejkaParams {
     pub fn calculate_force(&self, slip: f32, normal_load: f32) -> f32 {
         let bx = self.b * slip;
         let d = self.d * normal_load;
-        let inner = self.c * (bx - self.e * (bx - bx.atan())).atan();
-        d * inner.sin()
+        let inner = self.c
+            * gizmo_math::portable::atan(bx - self.e * (bx - gizmo_math::portable::atan(bx)));
+        d * gizmo_math::portable::sin(inner)
     }
 
     /// The combined-slip weighting function (Lorentzian falloff), never below `floor`.

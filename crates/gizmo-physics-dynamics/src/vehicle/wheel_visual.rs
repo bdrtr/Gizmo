@@ -83,8 +83,8 @@ pub fn wheel_pose(wheel: &super::Wheel, rest: (Quat, Vec3)) -> Mat4 {
     let down = wheel.direction_local.try_normalize().unwrap_or(Vec3::NEG_Y);
     let at = wheel.attachment_local_pos + down * wheel.suspension_length;
     // Rolling forwards (−Z) the top of the wheel moves forwards: a turn about −X.
-    let turn = Quat::from_rotation_y(wheel.steering_angle)
-        * Quat::from_rotation_x(-wheel.rotation_angle)
+    let turn = gizmo_math::portable::from_axis_angle(Vec3::Y, wheel.steering_angle)
+        * gizmo_math::portable::from_axis_angle(Vec3::X, -wheel.rotation_angle)
         * rest.0;
     Mat4::from_scale_rotation_translation(rest.1, turn, at)
 }

@@ -1311,7 +1311,8 @@ impl NarrowPhase {
         };
         // Both normals up: the triangle across is wound the other way round its shared edge.
         let other = if other.y < 0.0 { -other } else { other };
-        n.dot(at(across) - at(a)) < 0.0 && n.dot(other) < 5f32.to_radians().cos()
+        n.dot(at(across) - at(a)) < 0.0
+            && n.dot(other) < gizmo_math::portable::cos(5f32.to_radians())
     }
 
     /// Return the contact points between two shapes, empty when they do not

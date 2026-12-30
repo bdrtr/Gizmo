@@ -16,6 +16,7 @@
 //! sea is their sum. Summed steepness of 1 is the limit where a crest folds over itself; the sea
 //! scales the waves' sharpness down when they add up to more ([`Sea::sharpness`]).
 
+use crate::portable;
 use glam::{Vec2, Vec3};
 
 /// The most waves a [`Sea`] holds — what a water shader's uniform has room for.
@@ -48,7 +49,7 @@ impl Wave {
     pub fn new(heading: f32, length: f32, amplitude: f32) -> Self {
         let length = length.max(1.0e-3);
         Self {
-            direction: Vec2::new(heading.cos(), heading.sin()),
+            direction: Vec2::new(portable::cos(heading), portable::sin(heading)),
             length,
             amplitude,
             steepness: 0.5,
@@ -290,7 +291,7 @@ impl Sea {
             // proportion to its length — the range the wind has saturated), and at the peak and
             // past it the height falls away (`exp(−1.25·(ω_p/ω)⁴)`, here on the amplitude).
             let x = length / peak;
-            let amplitude = x * (-0.625 * x * x).exp();
+            let amplitude = x * portable::exp(-0.625 * x * x);
             // Off the wind by the golden angle's scatter, wider for the shorter trains.
             let scatter = ((i as f32 * 0.618_034).fract() - 0.5) * 2.0;
             let spread = 0.30 + 0.95 * f;
@@ -339,7 +340,7 @@ impl Sea {
         let sharp = self.sharpness();
         let mut d = Vec3::ZERO;
         for w in self.waves() {
-            let (s, c) = w.phase(x, z, time).sin_cos();
+            let (s, c) = portable::sin_cos(w.phase(x, z, time));
             let sway = sharp * w.steepness / w.k() * c;
             d.x += w.direction.x * sway;
             d.z += w.direction.y * sway;
@@ -397,7 +398,7 @@ impl Sea {
         // The tangents: ∂P/∂x = (jxx, sx, jxz) and ∂P/∂z = (jxz, sz, jzz).
         let (mut jxx, mut jzz, mut jxz, mut sx, mut sz) = (1.0f32, 1.0f32, 0.0f32, 0.0f32, 0.0f32);
         for w in self.waves() {
-            let (s, c) = w.phase(x, z, time).sin_cos();
+            let (s, c) = portable::sin_cos(w.phase(x, z, time));
             let slope = lee * w.k() * w.amplitude * c;
             let pull = lee * sharp * w.steepness * s;
             sx += w.direction.x * slope;
@@ -422,7 +423,7 @@ impl Sea {
         let sharp = self.sharpness();
         let mut v = Vec3::ZERO;
         for w in self.waves() {
-            let (s, c) = w.phase(px, pz, time).sin_cos();
+            let (s, c) = portable::sin_cos(w.phase(px, pz, time));
             let omega = w.k() * w.speed;
             let sway = sharp * w.steepness / w.k() * omega * s;
             v.x += w.direction.x * sway;

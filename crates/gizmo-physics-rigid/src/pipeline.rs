@@ -1495,8 +1495,7 @@ impl PhysicsWorld {
         for (i, position, rotation) in dug_from {
             let (t, v) = (&self.transforms[i], &self.velocities[i]);
             let reach = bounding_radius(&self.colliders[i]);
-            let turned = (t.rotation * rotation.inverse())
-                .to_axis_angle()
+            let turned = gizmo_math::portable::to_axis_angle(t.rotation * rotation.inverse())
                 .1
                 .abs()
                 .min(std::f32::consts::TAU);
@@ -1928,7 +1927,7 @@ impl PhysicsWorld {
                             pose.position += linear;
                             if angular.length_squared() > 1e-12 {
                                 let from = pose.rotation;
-                                pose.rotation = (gizmo_math::Quat::from_scaled_axis(angular)
+                                pose.rotation = (gizmo_math::portable::from_scaled_axis(angular)
                                     * from)
                                     .normalize();
                                 pose.position +=
@@ -2097,7 +2096,7 @@ impl PhysicsWorld {
             t.position += dlin;
             if dang.length_squared() > 1e-12 {
                 let from = t.rotation;
-                t.rotation = (gizmo_math::Quat::from_scaled_axis(dang) * from).normalize();
+                t.rotation = (gizmo_math::portable::from_scaled_axis(dang) * from).normalize();
                 t.position += crate::integrator::swing(rb, from, t.rotation);
             }
             t.update_local_matrix();

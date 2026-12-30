@@ -104,7 +104,8 @@ impl JointSolver {
                 D6Motion::Limited { lower, upper } => {
                     let rvec_len = rvec.length();
                     let angle = if rvec_len > 1e-9 {
-                        rvec.dot(axis_local) * (2.0 * q.w.clamp(-1.0, 1.0).acos() / rvec_len)
+                        rvec.dot(axis_local)
+                            * (2.0 * gizmo_math::portable::acos(q.w.clamp(-1.0, 1.0)) / rvec_len)
                     } else {
                         rvec.dot(axis_local) // θ ≈ chord below ~1e-9 rad; the ratio is 1
                     };
