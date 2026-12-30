@@ -25,9 +25,9 @@ pub struct Velocity {
     /// The solver and [`Integrator::apply_impulse_at_point`](crate::Integrator::apply_impulse_at_point)
     /// treat this as the velocity of the body's **centre of mass** — they measure lever arms
     /// from `Transform::position + rotation · RigidBody::center_of_mass`, and the velocity of
-    /// any other point `p` is `linear + angular × (p − that centre)`. Position integration,
-    /// however, adds `linear` straight to `Transform::position`. The two readings agree only
-    /// while the centre-of-mass offset is zero or the body is not spinning.
+    /// any other point `p` is `linear + angular × (p − that centre)`. A dynamic body moves so:
+    /// its centre of mass by `linear`, and `Transform::position` round it as the body turns. A
+    /// kinematic body turns about its `Transform::position`, which `linear` moves.
     pub linear: Vec3,
     /// Angular velocity in radians per second about a **world**-space axis, in scaled-axis
     /// form: the direction is the axis and the length is the rate. These are not Euler

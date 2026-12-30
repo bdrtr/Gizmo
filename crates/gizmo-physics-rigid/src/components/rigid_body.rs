@@ -191,9 +191,9 @@ pub struct RigidBody {
     /// about — measuring them about the transform origin instead was a real bug in this
     /// engine, and the two only agree while this field is zero.
     ///
-    /// Position integration is *not* re-centred on it: `Transform::position` still
-    /// advances by the linear velocity and the rotation is applied to the transform as
-    /// it stands. Note also that
+    /// A dynamic body turns about it: `Transform::position` goes round it as the body turns
+    /// (it did not until 2026-12-30, and turned about the origin). A kinematic body turns about
+    /// its `Transform::position`. Note also that
     /// [`update_inertia_from_collider`](Self::update_inertia_from_collider) overwrites
     /// this field for compound colliders.
     pub center_of_mass: Vec3,

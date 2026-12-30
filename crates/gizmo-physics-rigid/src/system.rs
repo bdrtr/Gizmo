@@ -1744,9 +1744,14 @@ fn let_go(
     for e in loose.gone {
         commands.entity(e).despawn();
     }
+    // `linear` is the broken body's centre of mass's.
+    let centre = transform.position
+        + broken.map_or(gizmo_math::Vec3::ZERO, |rb| {
+            transform.rotation * rb.center_of_mass
+        });
     for (child, pose, part) in loose.parts {
         let moving = Velocity {
-            linear: vel.linear + vel.angular.cross(pose.position - transform.position),
+            linear: vel.linear + vel.angular.cross(pose.position - centre),
             ..vel
         };
         let mass = part.volume() * per_volume.unwrap_or(part.material.density);

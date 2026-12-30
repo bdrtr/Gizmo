@@ -221,8 +221,9 @@ impl Integrator {
         let avg_angular = average_angular(&masked);
         let ang_speed_sq = avg_angular.length_squared();
         if ang_speed_sq > 1e-8 {
-            transform.rotation =
-                Turn::of(rb, transform.rotation, avg_angular, dt).at(transform.rotation, 1.0);
+            let from = transform.rotation;
+            transform.rotation = Turn::of(rb, from, avg_angular, dt).at(from, 1.0);
+            transform.position += swing(rb, from, transform.rotation);
 
             if !transform.rotation.is_finite() {
                 return Err(gizmo_physics_core::GizmoError::NaNPosition(entity));
@@ -507,6 +508,23 @@ pub(crate) fn turn(rb: &RigidBody, rotation: Quat, vel: &Velocity, dt: f32) -> T
             own: Vec3::ZERO,
         }
     }
+}
+
+/// How far a dynamic body's origin is carried by its turn from `from` to `to`: it turns about its
+/// centre of mass, which its velocity is of and moves by `linear · dt`, and the origin goes round it.
+/// Zero with the centre of mass at the origin, along a locked axis, and for a kinematic body, which
+/// turns about its `Transform` as a game sets it to.
+///
+/// The origin moved by `linear · dt` alone, as if the body turned about it, until 2026-12-30: the
+/// solver stopped a point about the centre of mass and the body moved it about another. A car's box
+/// with its centre of mass 0.4 m down, tumbling, was sunk in the road by its own turn after every
+/// solve and put back (`hold_set_going`), hanging in the air at 150 km/h (`dugum`).
+pub(crate) fn swing(rb: &RigidBody, from: Quat, to: Quat) -> Vec3 {
+    if rb.center_of_mass == Vec3::ZERO || !rb.is_dynamic() {
+        return Vec3::ZERO;
+    }
+    let carried = from * rb.center_of_mass - to * rb.center_of_mass;
+    rb.mask_locked(carried, Vec3::ZERO).0
 }
 
 /// The spin a body with an axis of symmetry has about it, turned with the axis: `rotation` is where

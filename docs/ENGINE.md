@@ -300,6 +300,16 @@ the first write (Unity's material instance — a hidden un-sharing).
 > native-only by decision); the human-eye A/B gate of the 0.2 upgrade; the 21 hand-rolled cameras,
 > the light array's uniform ceiling, the compute-shader cluster assignment and the doc-language
 > residuals (decisions with their triggers, not problems).
+>
+> 13. ~~**A body with its centre of mass off its origin turned about its origin.**~~ The solver, the
+>    joints and the speculative contacts read `Velocity::linear` as the centre of mass's; position
+>    integration added it to `Transform::position` and turned the body in place, as the split impulse's
+>    correction did and the poses the narrow phase looks ahead to. A point the solve had stopped moved
+>    on by `ω × offset`. *Found and closed 2026-12-30*, writing `dugum`: a car (its centre 0.4 m down)
+>    tumbling over a crest hung in the air for a third of a second at 150 km/h, sunk by its own turn
+>    after each solve and held where it began. Of 300 thrown 59 hung at 60 Hz, 35 at 120 and 21 at 240;
+>    3 of 1500, and none. `integrator::swing` carries the origin round the centre everywhere a dynamic
+>    body is turned. A kinematic body turns about its `Transform`, where a game puts a turntable's axis.
 
 > **2026-11-22 — five open items, each a piece of work of its own** *(all closed by 2026-11-23, with the three added after them)*. Found while splitting the
 > god functions and building `misket` and `rampa`; written down here so they are not lost, not as

@@ -480,10 +480,11 @@ impl PhysicsWorld {
             // is put in the tree as the ball it turns in, along its way.
             let aabb = if rb.is_dynamic()
                 && !rb.is_sleeping
-                && spins_fast(vel.angular.length() * dt, collider)
+                && spins_fast(vel.angular.length() * dt, rb, collider)
             {
                 let (from, to) = (transform.position, transform.position + vel.linear * dt);
-                let reach = Vec3::splat(bounding_radius(collider));
+                // (The origin goes round the centre of mass: never further from its way than twice that.)
+                let reach = Vec3::splat(bounding_radius(collider) + 2.0 * arm(rb));
                 aabb.merge(gizmo_math::Aabb::new(
                     from.min(to) - reach,
                     from.max(to) + reach,
@@ -515,7 +516,7 @@ impl PhysicsWorld {
                 || (rb.is_kinematic() && moves_fast(vel.linear.length() * dt, collider))
                 || (rb.is_dynamic()
                     && !rb.is_sleeping
-                    && spins_fast(vel.angular.length() * dt, collider));
+                    && spins_fast(vel.angular.length() * dt, rb, collider));
             Some(Planned {
                 settled: settled.then_some(pose),
                 aabb,
@@ -952,7 +953,7 @@ impl PhysicsWorld {
         // and turning 80 rad/s at 240 Hz had its next contact from `near_contacts`, and the hold
         // let its other corner end 12 cm in the ground (2026-11-26).
         let spins = |rb: &RigidBody, v: &Velocity, c: &Collider| {
-            moving(rb) && spins_fast(v.angular.length() * dt, c)
+            moving(rb) && spins_fast(v.angular.length() * dt, rb, c)
         };
         let impact = solid
             && !contacts.is_empty()
@@ -1926,9 +1927,12 @@ impl PhysicsWorld {
                             let (linear, angular) = dp[i];
                             pose.position += linear;
                             if angular.length_squared() > 1e-12 {
+                                let from = pose.rotation;
                                 pose.rotation = (gizmo_math::Quat::from_scaled_axis(angular)
-                                    * pose.rotation)
+                                    * from)
                                     .normalize();
+                                pose.position +=
+                                    crate::integrator::swing(&rigid_bodies[i], from, pose.rotation);
                             }
                             (i, pose)
                         }));
@@ -2092,7 +2096,9 @@ impl PhysicsWorld {
             let t = &mut self.transforms[idx];
             t.position += dlin;
             if dang.length_squared() > 1e-12 {
-                t.rotation = (gizmo_math::Quat::from_scaled_axis(dang) * t.rotation).normalize();
+                let from = t.rotation;
+                t.rotation = (gizmo_math::Quat::from_scaled_axis(dang) * from).normalize();
+                t.position += crate::integrator::swing(rb, from, t.rotation);
             }
             t.update_local_matrix();
         }
@@ -2479,7 +2485,7 @@ impl PhysicsWorld {
                 rb.is_dynamic()
                     && !rb.is_sleeping
                     && !c.is_trigger
-                    && (moves_fast(moved.length(), c) || spins_fast(turned, c))
+                    && (moves_fast(moved.length(), c) || spins_fast(turned, rb, c))
             })
             .collect();
         if going.is_empty() {
@@ -2572,7 +2578,7 @@ impl PhysicsWorld {
             // Every way it was turned on the way.
             gizmo_math::Aabb::from_center_half_extents(
                 Vec3::ZERO,
-                Vec3::splat(bounding_radius(&self.colliders[i])),
+                Vec3::splat(bounding_radius(&self.colliders[i]) + 2.0 * arm(&self.rigid_bodies[i])),
             )
         } else {
             self.colliders[i].compute_aabb(Vec3::ZERO, self.transforms[i].rotation)
@@ -2614,7 +2620,7 @@ impl PhysicsWorld {
             &self.velocities[i],
             look.dt,
         );
-        turn.length() * turn_reach(&self.colliders[i]) > self.solver.slop
+        turn.length() * turn_reach(&self.rigid_bodies[i], &self.colliders[i]) > self.solver.slop
     }
 
     /// Where body `i` is held at `j`, and turned to, or `None` when its way does not take it past.
@@ -2672,12 +2678,14 @@ impl PhysicsWorld {
             self.transforms[j].position,
             self.transforms[j].rotation,
         );
+        // Its centre of mass goes straight, and its origin round that (`integrator::swing`).
+        let rb = &self.rigid_bodies[i];
+        let straight =
+            to_i - crate::integrator::swing(rb, turned_from, self.transforms[i].rotation);
         let pose = |s: f32| {
-            (
-                from_i.lerp(to_i, s),
-                turn.at(turned_from, s),
-                from_j.lerp(to_j, s),
-            )
+            let q = turn.at(turned_from, s);
+            let swung = crate::integrator::swing(rb, turned_from, q);
+            (from_i.lerp(straight, s) + swung, q, from_j.lerp(to_j, s))
         };
         let depth = |s: f32| {
             let (p, q, pj) = pose(s);
@@ -2693,7 +2701,8 @@ impl PhysicsWorld {
         // never moved on (2026-11-26).
         let touching = depth(0.0).max(self.solver.slop);
         let limit = touching + 5e-4;
-        let sweep = ((to_i - from_i) - (to_j - from_j)).length() + turn.length() * turn_reach(ci);
+        let sweep = ((to_i - from_i) - (to_j - from_j)).length()
+            + turn.length() * turn_reach(&self.rigid_bodies[i], ci);
         let step = FAST_SHARE * (ci.shape.half_thickness() + cj.shape.half_thickness());
         let samples = (sweep / step.max(1e-4)).ceil().clamp(1.0, MAX_SAMPLES) as u32;
         let mut out = 0.0;
@@ -2969,15 +2978,25 @@ pub(crate) fn moves_fast(travel: f32, collider: &Collider) -> bool {
     travel > FAST_SHARE * collider.shape.half_thickness()
 }
 
-/// How far a point of a collider's shape moves when its body turns a radian about its origin: what
+/// How far a point of a collider's shape moves when its body turns a radian about its centre of mass: what
 /// a turn sweeps. A sphere turns in place, and a capsule's round sides do: its segment's ends are
 /// what moves.
-pub(crate) fn turn_reach(collider: &Collider) -> f32 {
+pub(crate) fn turn_reach(rb: &RigidBody, collider: &Collider) -> f32 {
     use gizmo_physics_core::ColliderShape::{Capsule, Sphere};
-    match &collider.shape {
+    let about_origin = match &collider.shape {
         Sphere(_) => 0.0,
         Capsule(c) => c.half_height,
         _ => bounding_radius(collider),
+    };
+    about_origin + arm(rb)
+}
+
+/// How far from its origin a body turns about: its centre of mass, for one the solver moves.
+fn arm(rb: &RigidBody) -> f32 {
+    if rb.is_dynamic() {
+        rb.center_of_mass.length()
+    } else {
+        0.0
     }
 }
 
@@ -2993,8 +3012,8 @@ fn bounding_radius(collider: &Collider) -> f32 {
 /// Whether a body turning `angle` radians this substep sweeps its shape's points as far as
 /// [`moves_fast`] lets it travel: then a discrete look at where it ends can miss what the turn took
 /// it through, as it can for a body travelling that far.
-pub(crate) fn spins_fast(angle: f32, collider: &Collider) -> bool {
-    angle * turn_reach(collider) > FAST_SHARE * collider.shape.half_thickness()
+pub(crate) fn spins_fast(angle: f32, rb: &RigidBody, collider: &Collider) -> bool {
+    angle * turn_reach(rb, collider) > FAST_SHARE * collider.shape.half_thickness()
 }
 
 /// Whether two shapes, `thickness_a` and `thickness_b` their half thicknesses, close `travel`
@@ -3051,7 +3070,8 @@ fn advanced(rb: &RigidBody, t: &Transform, v: &Velocity, dt: f32) -> (Vec3, gizm
     } else {
         t.rotation
     };
-    (t.position + v.linear * dt, rotation)
+    let swung = crate::integrator::swing(rb, t.rotation, rotation);
+    (t.position + v.linear * dt + swung, rotation)
 }
 
 impl PhysicsWorld {
@@ -3107,8 +3127,8 @@ impl PhysicsWorld {
             .iter()
             .max_by(|x, y| x.penetration.total_cmp(&y.penetration))
         {
-            let closed = (self.travel_of(idx_a, pa, deepest.point, dt)
-                - self.travel_of(idx_b, pb, deepest.point, dt))
+            let closed = (self.travel_of(idx_a, (pa, qa), deepest.point, dt)
+                - self.travel_of(idx_b, (pb, qb), deepest.point, dt))
             .dot(deepest.normal);
             if deepest.penetration > slop && closed > deepest.penetration {
                 let meets = dt * (1.0 - (deepest.penetration - slop) / closed);
@@ -3144,8 +3164,8 @@ impl PhysicsWorld {
         let turn = |i: usize| {
             let r = &self.rigid_bodies[i];
             let w = self.velocities[i].angular.length() * dt;
-            (r.is_dynamic() && !r.is_sleeping && spins_fast(w, &self.colliders[i]))
-                .then_some(w * turn_reach(&self.colliders[i]))
+            (r.is_dynamic() && !r.is_sleeping && spins_fast(w, r, &self.colliders[i]))
+                .then_some(w * turn_reach(r, &self.colliders[i]))
         };
         let (turn_a, turn_b) = (turn(idx_a), turn(idx_b));
         if turn_a.is_none() && turn_b.is_none() {
@@ -3381,12 +3401,19 @@ impl PhysicsWorld {
 
     /// How far the material point at `p`, on body `i` at the pose `end` it has `after` from now,
     /// moved to get there.
-    fn travel_of(&self, i: usize, end: Vec3, p: Vec3, after: f32) -> Vec3 {
+    fn travel_of(
+        &self,
+        i: usize,
+        (at, turned): (Vec3, gizmo_math::Quat),
+        p: Vec3,
+        after: f32,
+    ) -> Vec3 {
         let (v, rb) = (&self.velocities[i], &self.rigid_bodies[i]);
         if rb.is_static() || rb.is_sleeping {
             return Vec3::ZERO;
         }
-        (v.linear + v.angular.cross(p - end)) * after
+        let centre = at + turned * rb.center_of_mass;
+        (v.linear + v.angular.cross(p - centre)) * after
     }
 
     /// The contacts `found` at the poses `after` from now, brought back to now: each point by its
@@ -3399,10 +3426,7 @@ impl PhysicsWorld {
         after: f32,
         closing: f32,
     ) -> Vec<gizmo_physics_core::ContactPoint> {
-        let (pa, pb) = (
-            self.pose_after(idx_a, after).0,
-            self.pose_after(idx_b, after).0,
-        );
+        let (pa, pb) = (self.pose_after(idx_a, after), self.pose_after(idx_b, after));
         let (now_a, now_b) = (
             self.transforms[idx_a].position,
             self.transforms[idx_b].position,
