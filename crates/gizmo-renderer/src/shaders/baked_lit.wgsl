@@ -67,9 +67,11 @@ var t_cookie: texture_2d_array<f32>;
 @group(#{LOCAL_LIGHT_MAP_GROUP}) @binding(#{COOKIE_SAMPLER_BINDING})
 var s_cookie: sampler;
 #ifndef SUN_SHADOWS
+#ifndef RAIN_MAP
 // Their comparison sampler is the sun's, declared with the sun's shadow when there is one.
 @group(#{SUN_SHADOW_GROUP}) @binding(#{SUN_SHADOW_SAMPLER_BINDING})
 var s_shadow: sampler_comparison;
+#endif
 #endif
 #endif
 
@@ -108,6 +110,11 @@ var t_lightmap: texture_2d<f32>;
 #ifdef SUN_SHADOWS
 @group(#{SUN_SHADOW_GROUP}) @binding(#{SUN_SHADOW_TEXTURE_BINDING}) var t_shadow: texture_depth_2d_array;
 @group(#{SUN_SHADOW_GROUP}) @binding(#{SUN_SHADOW_SAMPLER_BINDING}) var s_shadow: sampler_comparison;
+#else
+#ifdef RAIN_MAP
+@group(#{SUN_SHADOW_GROUP}) @binding(#{SUN_SHADOW_TEXTURE_BINDING}) var t_shadow: texture_depth_2d_array;
+@group(#{SUN_SHADOW_GROUP}) @binding(#{SUN_SHADOW_SAMPLER_BINDING}) var s_shadow: sampler_comparison;
+#endif
 #endif
 
 struct SkeletonData {

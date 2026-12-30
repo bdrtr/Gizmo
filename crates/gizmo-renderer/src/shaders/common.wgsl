@@ -1080,7 +1080,7 @@ fn instance_keeps(packed: f32, alpha: f32, pixel: vec2<f32>) -> bool {
 // How much rain reaches `world_pos` (`Renderer::wetness`): 1 out in the open, 0 under cover. The rain
 // map (`gizmo_renderer::rain_map`, `rain_view_proj` and `rain_params` of the scene block) is the scene's
 // depth from straight above, in layer `layer` of the sun's array: a fragment that something lies above by
-// more than the bias is under cover. 3×3 comparisons, so cover's edge is a texel or two soft. With no
+// more than the bias is under cover. 3×3 comparisons on the desktop, so cover's edge is a texel or two soft. With no
 // map, and outside it, open sky.
 fn rain_exposure(
     t: texture_depth_2d_array,
@@ -1099,6 +1099,10 @@ fn rain_exposure(
         return 1.0;
     }
     let depth = clip.z - params.z;
+#ifdef SUN_SHADOW_PER_VERTEX
+    // One tap on the forward-only path, as its other shadows are, which the sampler makes a 2×2 one.
+    return textureSampleCompareLevel(t, s, uv, layer, depth);
+#else
     var open = 0.0;
     for (var y = -1; y <= 1; y++) {
         for (var x = -1; x <= 1; x++) {
@@ -1106,6 +1110,7 @@ fn rain_exposure(
         }
     }
     return open / 9.0;
+#endif
 }
 
 // A unit vector folded onto an octahedron and flattened to two numbers in [-1, 1] (Cigolle et al.,

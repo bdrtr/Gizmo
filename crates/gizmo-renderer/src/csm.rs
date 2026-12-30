@@ -18,16 +18,16 @@ pub const CASCADES_DRAWN: usize = if cfg!(gizmo_forward_only) {
     CASCADE_COUNT
 };
 
-/// The sun's array's layer past the cascades on the desktop: the rain map (`crate::rain_map`), the
+/// The sun's array's layer past the cascades drawn: the rain map (`crate::rain_map`), the
 /// scene's depth seen from straight above, which keeps what is under cover dry. In the cascades' array so
 /// that it takes no binding of its own — the desktop's lit layout has two sampled textures to spare — and
-/// is read through their comparison sampler. None on the forward-only path.
-pub const RAIN_LAYER: usize = CASCADE_COUNT;
+/// is read through their comparison sampler.
+pub const RAIN_LAYER: usize = CASCADES_DRAWN;
 
-/// The layers of the sun's array on this build's path: a cascade drawn each, and the rain map's on the
-/// desktop while it is drawn (`rain`) — a layer of the cascades' size, which a dry scene does not hold.
+/// The layers of the sun's array on this build's path: a cascade drawn each, and the rain map's
+/// while it is drawn (`rain`) — a layer of the cascades' size, which a dry scene does not hold.
 pub const fn shadow_array_layers(rain: bool) -> usize {
-    if !cfg!(gizmo_forward_only) && rain {
+    if rain {
         CASCADES_DRAWN + 1
     } else {
         CASCADES_DRAWN
@@ -202,6 +202,12 @@ pub struct ShadowSettings {
     /// is why it is not. Off leaves that path's frame as it was before it had a shadow at all. The
     /// desktop draws its shadow maps whatever this says.
     pub forward_only: bool,
+    /// Whether the forward-only path draws the rain map (`crate::rain_map`) while the scene is wet or it
+    /// rains, so that a roof keeps the rain off there too: a pass over the scene a frame, seen from above. On
+    /// by default. Off for a game with no roofs, whose rain then falls everywhere and costs it nothing. Drawn
+    /// only where that path draws shadow maps at all ([`draws_maps`](Self::draws_maps)); the desktop draws it
+    /// whatever this says.
+    pub forward_only_rain_map: bool,
     /// Whether the cascades reach only as deep as the camera sees into the scene — [`seen_depth`], past
     /// the fade band and rounded up to a half octave ([`fitted_reach`]) — when that is short of
     /// [`distance`](Self::distance). **On where one cascade is drawn** (`CASCADES_DRAWN`, the
@@ -228,6 +234,7 @@ impl Default for ShadowSettings {
             normal_offset: 1.0,
             enabled: true,
             forward_only: true,
+            forward_only_rain_map: true,
             fit_to_scene: CASCADES_DRAWN == 1,
             resolution: SHADOW_MAP_RES,
         }
@@ -269,6 +276,19 @@ impl ShadowSettings {
     pub fn with_forward_only(mut self, on: bool) -> Self {
         self.forward_only = on;
         self
+    }
+
+    /// The rain map on the forward-only path, or not (see
+    /// [`forward_only_rain_map`](Self::forward_only_rain_map)).
+    pub fn with_forward_only_rain_map(mut self, on: bool) -> Self {
+        self.forward_only_rain_map = on;
+        self
+    }
+
+    /// Whether a wet scene's rain map is drawn on this build's path.
+    #[must_use]
+    pub fn draws_rain_map(&self) -> bool {
+        !cfg!(gizmo_forward_only) || (self.draws_maps() && self.forward_only_rain_map)
     }
 
     /// Shadows out to `metres` (floored at 1 m), split as by default.

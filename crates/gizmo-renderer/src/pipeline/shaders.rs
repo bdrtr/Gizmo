@@ -200,6 +200,12 @@ pub(crate) fn web_render_defs() -> HashMap<String, ShaderDefValue> {
             "SUN_SHADOW_SAMPLER_BINDING".to_string(),
             ShaderDefValue::UInt(10),
         ),
+        // The rain map's layer of that array, read by the lit pipelines built with `RAIN_MAP` while the
+        // scene is wet.
+        (
+            "RAIN_LAYER".to_string(),
+            ShaderDefValue::UInt(crate::csm::RAIN_LAYER as u32),
+        ),
         // And read as a phone can afford: one cascade, a coordinate from the vertices, one tap
         // (`sun_shadow_coord`, `sun_shadow_tap`; `csm::CASCADES_DRAWN`).
         (

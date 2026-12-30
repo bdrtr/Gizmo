@@ -50,6 +50,10 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A roof keeps the rain off in a browser and on a phone**, off the ground, the water and the falling drops alike, as
+  on the desktop. **A wet game draws the scene once more a frame there**, seen from above: 1 to 2.7 ms with 400
+  objects at 1080p on a laptop's RTX 3050 (not measured on a phone). One with no roofs turns it off,
+  `ShadowSettings::with_forward_only_rain_map(false)`.
 - **Depth of field, chromatic aberration, the camera's motion blur and the underwater fog in a browser and on a
   phone.** `PostProcess` asked for them there and got none. **A game that sets them for its desktop build now draws
   them there too**: at 1080p on a laptop's RTX 3050 a depth of field takes 0.5 to 1.4 ms and a motion blur too little

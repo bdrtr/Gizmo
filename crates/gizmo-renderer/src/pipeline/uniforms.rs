@@ -30,8 +30,8 @@ pub(super) fn build_shadow_resources(
     Option<wgpu::TextureView>,
     wgpu::Sampler,
 ) {
-    // A layer a cascade drawn (`CASCADES_DRAWN`: one on the forward-only path), and the rain map's on the
-    // desktop while there is one (`csm::shadow_array_layers`).
+    // A layer a cascade drawn (`CASCADES_DRAWN`: one on the forward-only path), and the rain map's
+    // while there is one (`csm::shadow_array_layers`).
     let layers = crate::csm::shadow_array_layers(rain) as u32;
     let shadow_depth_texture = device.create_texture(&wgpu::TextureDescriptor {
         size: wgpu::Extent3d {

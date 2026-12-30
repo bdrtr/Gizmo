@@ -4845,7 +4845,7 @@ fn puddles_cover_the_share_of_the_ground_they_are_asked_to() {
     });
 }
 
-#[cfg(not(gizmo_forward_only))] // The forward-only path has no rain map.
+#[cfg(not(gizmo_forward_only))] // Read off the G-buffer; `rain_stops_at_a_roof_on_every_path` is that path's.
 /// **The ground under cover stays dry in the rain.** A carport's roof over part of a floor, seen from
 /// low down so that the floor under it shows: in the rain the open floor soaks (its G-buffer roughness
 /// falls to the water's 0.2) and the floor under the roof keeps its own 0.8 — the rain map
@@ -5018,7 +5018,7 @@ fn the_ground_under_cover_stays_dry_in_the_rain() {
     });
 }
 
-#[cfg(not(gizmo_forward_only))] // The forward-only path has no rain map.
+#[cfg(not(gizmo_forward_only))] // Read off the G-buffer; `rain_stops_at_a_roof_on_every_path` is that path's.
 /// **Glass keeps the rain off what is under it.** A pane of glass 3 m up over part of a floor (alpha
 /// 0.3, drawn blended), seen from low down: in the rain the floor under it keeps its own roughness and the
 /// open floor soaks. Glass casts no shadow — it lets the light through — and the rain map was drawn with
@@ -5125,7 +5125,108 @@ fn glass_keeps_the_rain_off_what_is_under_it() {
     });
 }
 
-#[cfg(not(gizmo_forward_only))] // The forward-only path has no rain map: its rain falls everywhere.
+/// **Rain stops at a roof, on every path.** A camera under the edge of a roof looks straight down at the
+/// floor, half of which the roof covers. In the rain the covered half is the dry frame's to the byte and the
+/// open half is not, for a lit floor and a baked-lit one, with a sun and without; and on the forward-only path a
+/// game that wants no rain map has none, and its rain falls through.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn rain_stops_at_a_roof_on_every_path() {
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    async fn frame(baked: bool, sun: bool, maps: bool, wet: bool) -> Vec<u8> {
+        let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+        renderer.taa = None;
+        renderer.ssgi = None;
+        renderer.ssao = None;
+        renderer.ssr = None;
+        renderer.volumetric = None;
+        renderer.fxaa = None;
+        renderer.smaa = None;
+        renderer.bloom_intensity = 0.0;
+        renderer.shadow_settings = renderer.shadow_settings.with_forward_only_rain_map(maps);
+        if wet {
+            renderer.wetness = Some(crate::renderer::Wetness::new(1.0));
+        }
+        let mut assets = AssetManager::new();
+        let white = assets.create_white_texture(
+            &renderer.device,
+            &renderer.queue,
+            &renderer.scene.texture_bind_group_layout,
+        );
+        let mut world = World::new();
+        // `create_cube` is ±1: a scale is a half extent. The floor, and a roof 4 m up over x < 0.
+        for (at, half) in [
+            (Vec3::new(0.0, -0.1, 0.0), Vec3::new(20.0, 0.1, 20.0)),
+            (Vec3::new(-10.0, 4.0, 0.0), Vec3::new(10.0, 0.1, 20.0)),
+        ] {
+            let e = world.spawn();
+            world.add_component(e, Transform::new(at).with_scale(half));
+            world.add_component(e, GlobalTransform::default());
+            world.add_component(e, AssetManager::create_cube(&renderer.device));
+            let material = Material::new(white.clone());
+            let grey = Vec4::new(0.6, 0.6, 0.6, 1.0);
+            world.add_component(
+                e,
+                if baked {
+                    material.with_baked_lit(grey)
+                } else {
+                    material.with_pbr(grey, 0.8, 0.0)
+                },
+            );
+            world.add_component(e, MeshRenderer::new());
+        }
+        // Looking straight down, +X to the right.
+        world.spawn_bundle(CameraBundle {
+            position: Vec3::new(0.0, 3.0, 0.0),
+            yaw: -std::f32::consts::FRAC_PI_2,
+            pitch: -std::f32::consts::FRAC_PI_2 + 0.001,
+            primary: true,
+            ..Default::default()
+        });
+        if sun {
+            world.spawn_bundle(DirectionalLightBundle::default());
+        }
+        render_world_settled(&mut renderer, &mut world).await
+    }
+    // The pixels that differ in the covered half and in the open one, the roof's edge left out: a texel of the
+    // map is 8 cm there, 4 pixels, and cover's edge is a texel or two soft.
+    let changed = |a: &[u8], b: &[u8]| {
+        let mut halves = [0usize; 2];
+        for (i, (p, q)) in a.chunks(4).zip(b.chunks(4)).enumerate() {
+            let x = i % 128;
+            if p[..3] != q[..3] && !(50..78).contains(&x) {
+                halves[usize::from(x >= 64)] += 1;
+            }
+        }
+        halves
+    };
+    pollster::block_on(async {
+        for (baked, sun) in [(false, true), (false, false), (true, true), (true, false)] {
+            let dry = frame(baked, sun, true, false).await;
+            let wet = frame(baked, sun, true, true).await;
+            let [covered, open] = changed(&dry, &wet);
+            eprintln!("baked {baked}, sun {sun}: {covered} covered, {open} open");
+            assert_eq!(covered, 0, "baked {baked}, sun {sun}: wet under the roof");
+            assert!(
+                open > 5000,
+                "baked {baked}, sun {sun}: dry in the open ({open})"
+            );
+        }
+        if cfg!(gizmo_forward_only) {
+            let dry = frame(false, true, false, false).await;
+            let wet = frame(false, true, false, true).await;
+            let [covered, _] = changed(&dry, &wet);
+            assert!(covered > 5000, "a map drawn for a game that wants none");
+        }
+    });
+}
+
 /// **Rain falls and splashes in the open, and not under a roof** (`Renderer::rainfall`,
 /// `gizmo_renderer::rain`). A lamp whose reach lies under a carport's roof lights no rain at all: the frame
 /// is the dry one's to the byte, because no drop falls there and no splash lands on the floor there —
@@ -5191,7 +5292,7 @@ fn rain_falls_and_splashes_in_the_open_and_not_under_a_roof() {
             ..Default::default()
         });
         world.spawn_bundle(DirectionalLightBundle::default());
-        render_world(&mut renderer, &mut world).await
+        render_world_settled(&mut renderer, &mut world).await
     }
     let changed = |a: &[u8], b: &[u8]| {
         a.chunks(4)
@@ -5246,7 +5347,9 @@ fn rain_falls_and_splashes_in_the_open_and_not_under_a_roof() {
             } else {
                 // 143 when written (and 142 under the roof, with a splash put on the floor whatever lies
                 // above it).
-                assert!(n > 40, "in the open the rain splashes on the floor in the lamp's light: {n} pixels changed");
+                // The forward-only path's floor takes less of the lamp's light: 29 there.
+                let least = if cfg!(gizmo_forward_only) { 15 } else { 40 };
+                assert!(n > least, "in the open the rain splashes on the floor in the lamp's light: {n} pixels changed");
             }
         }
     });
