@@ -431,7 +431,8 @@ impl PhysicsWorld {
 
                 // Potential Energy: m * g * h
                 let pe = if rb.use_gravity {
-                    -rb.mass * default_gravity.dot(trans.position)
+                    let centre = trans.position + trans.rotation * rb.center_of_mass;
+                    -rb.mass * default_gravity.dot(centre)
                 } else {
                     0.0
                 };

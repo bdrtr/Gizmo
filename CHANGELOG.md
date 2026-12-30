@@ -886,6 +886,12 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A dynamic body turns about its centre of mass**, wherever that is from its `Transform`. The solver took its velocity
+  as the centre of mass's and the step then turned it about its origin, so a point the solver had stopped went on
+  moving. A tumbling car with its centre of mass 0.4 m down hung in the air in mid-motion, for up to two seconds:
+  59 of 300 throws at 60 Hz and 21 at 240, 3 of 1500 and none now. **A body with `RigidBody::center_of_mass` off its
+  origin moves differently from before**; one with it at the origin, and a kinematic body, move as they did. A piece
+  come loose from a broken compound leaves at the speed it had in it by the same rule.
 - **A rod rolling fast no longer sinks into the floor**: of 200 thrown spinning at a floor 6 ended centimetres in it at
   the default 240 physics substeps a second and 39 at 60; none do. **And a top keeps its spin**: a tilted disk spun on a
   pivot lost 4.8 J of 160 in four seconds at 60 and its axis sagged to 67°; it loses 0.01 and nods between 30° and
