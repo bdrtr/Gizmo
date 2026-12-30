@@ -21,6 +21,10 @@
 //!   camera — and a right press gives one for an order. A touch drives the mouse's left button, so a
 //!   tap or a drag with a finger is a left click or drag; a finger has no right button.
 //!
+//! **A minimap that follows and turns:** set [`Minimap::view`] each frame to a [`MinimapView`] round the
+//! player with [`camera_heading`] up. The painting stays north up; the picture, the view outline and
+//! the clicks all go through the view.
+//!
 //! The order in a frame:
 //!
 //! ```no_run
@@ -42,7 +46,7 @@
 use gizmo_core::input::{mouse, Input};
 use gizmo_core::window::WindowInfo;
 use gizmo_core::{Entity, World};
-use gizmo_rts::minimap::{MinimapArea, MinimapCanvas};
+use gizmo_rts::minimap::{MinimapArea, MinimapCanvas, MinimapView};
 use gizmo_ui::{Node, NodeBundle, PositionType, Style, UiRect, Val, ZIndex};
 
 use crate::math::{Vec2, Vec3, Vec4};
@@ -58,6 +62,12 @@ pub struct Minimap {
     node: Entity,
     /// The colour the camera's view is outlined in; `None` draws no outline. White by default.
     pub view_colour: Option<[u8; 4]>,
+    /// The part of the map shown and which way is up; `None`, the default, the whole map north up.
+    /// Set it before [`minimap_input`] and [`minimap_show`]: a click is read against the view as it
+    /// is, so against the picture last shown when the view is moved after the input.
+    pub view: Option<MinimapView>,
+    /// The view last sent.
+    sent_view: Option<MinimapView>,
     /// The view outline last sent, in whole canvas pixels — what a camera that has not moved would
     /// draw again.
     shown_view: Option<[(i32, i32); 4]>,
@@ -176,6 +186,8 @@ pub fn minimap_spawn(
         image,
         node,
         view_colour: Some([255; 4]),
+        view: None,
+        sent_view: None,
         shown_view: None,
         painted: true,
         dragging: false,
@@ -264,14 +276,21 @@ pub fn minimap_input(world: &mut World) -> MinimapPointer {
         (read, screen_box(world, map.node))
     {
         let fraction = (pointer - at) / size;
-        let inside = fraction.cmpge(Vec2::ZERO).all() && fraction.cmplt(Vec2::ONE).all();
+        let area = map.canvas.area();
+        let inside = match &map.view {
+            Some(view) => view.covers(area, fraction),
+            None => fraction.cmpge(Vec2::ZERO).all() && fraction.cmplt(Vec2::ONE).all(),
+        };
         let world_at = |f: Vec2| {
-            on_ground(
-                world,
-                map.canvas
-                    .area()
-                    .fraction_to_world(f.clamp(Vec2::ZERO, Vec2::ONE)),
-            )
+            let f = f.clamp(Vec2::ZERO, Vec2::ONE);
+            let at = match &map.view {
+                // Where the view reaches past the map, the map's edge.
+                Some(view) => view
+                    .fraction_to_world(area, f)
+                    .clamp(area.origin(), area.origin() + area.size()),
+                None => area.fraction_to_world(f),
+            };
+            on_ground(world, at)
         };
         if left_pressed && inside {
             map.dragging = true;
@@ -307,15 +326,21 @@ pub fn minimap_show(world: &mut World) -> bool {
         .view_colour
         .and_then(|c| camera_footprint(world, reach).map(|v| (v.map(|p| Vec2::new(p.x, p.z)), c)));
     let whole = view.map(|(v, _)| {
-        v.map(|p| area.world_to_pixel(p))
-            .map(|p| (p.x.round() as i32, p.y.round() as i32))
+        v.map(|p| match &map.view {
+            Some(view) => view.world_to_pixel(&area, p),
+            None => area.world_to_pixel(p),
+        })
+        .map(|p| (p.x.round() as i32, p.y.round() as i32))
     });
-    let send = map.painted || whole != map.shown_view;
+    let send = map.painted || whole != map.shown_view || map.view != map.sent_view;
     if send {
         let mut out = std::mem::take(&mut map.out);
-        match view {
-            Some((corners, colour)) => map.canvas.write_with_outline(corners, colour, &mut out),
-            None => {
+        match (&map.view, view) {
+            (Some(shown), outline) => map.canvas.write_view(shown, outline, &mut out),
+            (None, Some((corners, colour))) => {
+                map.canvas.write_with_outline(corners, colour, &mut out)
+            }
+            (None, None) => {
                 out.clear();
                 out.extend_from_slice(map.canvas.pixels());
             }
@@ -331,9 +356,22 @@ pub fn minimap_show(world: &mut World) -> bool {
         map.out = out;
         map.painted = false;
         map.shown_view = whole;
+        map.sent_view = map.view;
     }
     world.insert_resource(map);
     send
+}
+
+/// The way the camera looks along the ground, world `(x, z)`, one long: what is up the window. The
+/// `up` of a [`MinimapView`] that turns with the camera, at any pitch — straight down too. `None`
+/// without a camera, or with one rolled on its side.
+#[must_use]
+pub fn camera_heading(world: &World) -> Option<Vec2> {
+    let camera = crate::renderer::components::active_camera(world)?;
+    let (_, turn) = crate::pointer::camera_pose(world, camera)?;
+    // From its right, which stays level where its forward goes straight down.
+    let right = turn * Vec3::X;
+    Vec2::new(right.z, -right.x).try_normalize()
 }
 
 /// The ground the camera sees: where the rays through the window's four corners — top-left,
@@ -552,6 +590,53 @@ mod tests {
             canvas.icon(Vec2::ZERO, 3, [9, 9, 9, 255])
         });
         assert!(minimap_show(&mut world), "painted");
+    }
+
+    /// Turned with the camera round a point: a click, the picture and the outline all agree with what
+    /// the camera sees — what is up the window is up the minimap — and a turn alone is sent.
+    #[test]
+    fn a_minimap_that_turns_with_the_camera_shows_and_reads_the_same_ground() {
+        for pitch in [-0.4f32, -1.2, -std::f32::consts::FRAC_PI_2 + 1e-4] {
+            for yaw in [0.0f32, 1.0, 2.5, -2.0] {
+                let (mut world, _) = scene();
+                let camera = crate::renderer::components::active_camera(&world).unwrap();
+                let turn = crate::renderer::components::Camera::rotation_from(yaw, pitch);
+                let camera = world.live(camera).unwrap();
+                world
+                    .query_mut::<&mut Transform>()
+                    .get_mut(camera)
+                    .unwrap()
+                    .rotation = turn;
+                let up = camera_heading(&world).unwrap();
+                // Up the window, on the ground: from the middle of its bottom edge to its centre.
+                let on = |y: f32| {
+                    let ray = crate::pointer::screen_ray(&world, (400.0, y)).unwrap();
+                    let t = ray.intersect_plane(Vec3::ZERO, Vec3::Y).unwrap();
+                    let p = Vec3::from(ray.at(t));
+                    Vec2::new(p.x, p.z)
+                };
+                let ahead = (on(300.0) - on(600.0)).normalize();
+                assert!(up.distance(ahead) < 1e-2, "{yaw} {pitch}: {up} {ahead}");
+
+                let centre = Vec2::new(10.0, 5.0);
+                let view = MinimapView::new(centre, 80.0, up).unwrap();
+                minimap_show(&mut world);
+                world.get_resource_mut::<Minimap>().unwrap().view = Some(view);
+                assert!(minimap_show(&mut world), "the view changed");
+                assert!(!minimap_show(&mut world), "and did not again");
+                // 50 window pixels above the minimap's middle: 25 of the canvas's, 10 m ahead.
+                let (pointer, _) = frame(&mut world, |i| {
+                    i.set_mouse_position(220.0, 70.0);
+                    i.on_mouse_button_pressed(mouse::LEFT);
+                });
+                let look = pointer.look.unwrap();
+                let want = centre + up * 10.0;
+                assert!(
+                    Vec2::new(look.x, look.z).distance(want) < 1e-3,
+                    "{yaw} {pitch}: {look} {want}"
+                );
+            }
+        }
     }
 
     fn area_pixel(z: f32) -> u32 {

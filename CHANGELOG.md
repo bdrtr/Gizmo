@@ -50,6 +50,9 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A minimap that follows the player and turns with the camera**: `Minimap::view` shows a `MinimapView` (a centre, the
+  metres across, which way is up, `round()` for a disc) of the canvas, clicks and the view outline included;
+  `gizmo::rts::camera_heading` is the way the camera looks along the ground.
 - **`Renderer::set_local_exposure`**: local exposure turned on or off by one call on every path, the browser's and a
   phone's among them, which had none. They build it the first time it is asked for. `false` under WebGL, which has no
   compute shaders.

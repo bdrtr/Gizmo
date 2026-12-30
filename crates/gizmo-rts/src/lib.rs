@@ -58,7 +58,7 @@ pub use controller::{RtsController, RtsFrame, RtsInput, RtsState};
 pub use gesture::{Gesture, PointerGesture};
 pub use graph::Graph;
 pub use groups::{ControlGroups, GROUP_COUNT};
-pub use minimap::{CellLayout, MinimapArea, MinimapCanvas};
+pub use minimap::{CellLayout, MinimapArea, MinimapCanvas, MinimapView};
 pub use order::{ArmedCommand, OrderKind, OrderRequest, OrderTarget};
 pub use placement::{
     line_cells, CellRect, Footing, LineConfirmed, PlacementConfirmed, PlacementGrid, Placing,

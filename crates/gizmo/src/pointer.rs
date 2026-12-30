@@ -180,7 +180,7 @@ pub fn world_to_screen(world: &World, point: Vec3) -> Option<crate::math::Vec2> 
 /// frame's `Transform`s ([`world_matrix`](crate::systems::transform::world_matrix)). It used to
 /// read `GlobalTransform` first, which in game code is a frame behind: a camera spawned this frame
 /// read as the origin, and one following a player was a frame late against the frame it renders.
-fn camera_pose(world: &World, id: Entity) -> Option<(Vec3, crate::math::Quat)> {
+pub(crate) fn camera_pose(world: &World, id: Entity) -> Option<(Vec3, crate::math::Quat)> {
     let (_, rotation, at) = crate::systems::transform::world_matrix(world, world.live(id)?)?
         .to_scale_rotation_translation();
     Some((at, rotation))
