@@ -50,6 +50,12 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`RenderLayers`: which cameras see an entity**, and everything below it — each player's own ghost, marker or
+  first-person arms in a split screen. An entity without one is seen by every camera and a camera without one sees layer
+  0, so only the exception is marked. To a camera that does not see it, it is hidden as `IsHidden` hides: not drawn, no
+  shadow, no light, no sprite, no decal (on the forward-only path decals are every camera's). Saved with the scene.
+- **`minimap_add_pane`: the minimap once for each player.** A `MinimapPane` shows the same painting through an image and a
+  `MinimapView` of its own; `minimap_place_pane` moves it. There was one minimap a world.
 - **`ParticleEmitter::glow`**: how much of its light a particle gives off itself where the system's particles are lit
   (`GpuParticleSystem::lit`), so that sparks are bright beside shaded smoke. `GpuParticle::glow` takes the place of its
   `_padding`: a game that fills the record itself renames the field, `0.0` as it was.
@@ -894,6 +900,10 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A `DrawDistance` in a split screen is each camera's own.** Every view went by the first camera's distances: the second
+  player was shown the far stand-in, or nothing, of what stood beside them. A texture camera's view was the same.
+- **A hidden decal is not drawn**, nor one on something hidden: decals did not ask, and a hidden car's number stayed on the
+  road.
 - **A menu answers every gamepad, not only the first.** `UiNavigation` and `InputBinding::captured_from` read the
   connected pad with the lowest id: a second player could not move the focus, press a button or bind a control.
 - **A fast particle emitter leaves a trail and not a row of puffs.** What it owes for a frame is laid along the way it

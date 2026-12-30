@@ -40,7 +40,9 @@ use std::collections::{HashMap, HashSet};
 use gizmo_core::component::{Children, IsHidden};
 use gizmo_core::world::World;
 use gizmo_core::Query;
-use gizmo_renderer::components::{DrawDistance, DrawDistanceFade, LodFade, OutOfDrawDistance};
+use gizmo_renderer::components::{
+    DrawDistance, DrawDistanceFade, LodFade, OutOfDrawDistance, RenderLayers,
+};
 
 /// Marks every entity with a [`DrawDistance`] that `camera` is out of the range of
 /// (`OutOfDrawDistance`), and unmarks those it is back in range of: the distance is from the camera
@@ -123,6 +125,30 @@ pub fn collect_hidden(world: &World, children: &Query<'_, &Children>) -> HashSet
     collect_hidden_seen(world, children, None)
 }
 
+/// What `camera`'s view, or its mirror's, leaves out and what it dissolves: [`collect_hidden`]'s for the
+/// frame, with what its camera's `RenderLayers` do not see, and by its own distances where it is not the
+/// frame's camera (the frame's marks are the first one's: a split screen's second player was shown the
+/// far stand-in of what stood beside them) or a mirror keeping less `detail`, seen from `eye`. No camera
+/// is a probe's face.
+pub(super) fn of_view(
+    world: &World,
+    camera: Option<Entity>,
+    detail: Option<f32>,
+    eye: gizmo_math::Vec3,
+) -> (HashSet<Entity>, HashMap<Entity, LodFade>) {
+    let other = camera.filter(|c| gizmo_renderer::components::active_camera(world) != Some(*c));
+    let seen = match (detail, other) {
+        (Some(detail), _) => Some((eye, detail)),
+        (None, Some(c)) => Some((super::camera_world_position(world, Some(c)), 1.0)),
+        (None, None) => None,
+    };
+    let children = world.query::<&Children>();
+    (
+        collect_hidden_from(world, &children, seen, camera),
+        collect_dissolving(world, &children, seen),
+    )
+}
+
 /// [`collect_hidden`] for a view that keeps its own draw distances: with `seen`, an eye and a share of
 /// the detail, a `DrawDistance` is asked about everything as if it stood `1 / detail` times as far from
 /// that eye (`PlanarReflection::detail`), instead of the frame's marks being read. In an edge's band an
@@ -132,7 +158,32 @@ pub(super) fn collect_hidden_seen(
     children: &Query<'_, &Children>,
     seen: Option<(gizmo_math::Vec3, f32)>,
 ) -> HashSet<Entity> {
-    let mut out: HashSet<Entity> = HashSet::new();
+    let mut stack = marked(world, seen);
+    walk_down(world, children, &mut stack)
+}
+
+/// [`collect_hidden_seen`] with what `camera` does not see (`RenderLayers`); `None` sees what a camera
+/// without layers does.
+pub(super) fn collect_hidden_from(
+    world: &World,
+    children: &Query<'_, &Children>,
+    seen: Option<(gizmo_math::Vec3, f32)>,
+    camera: Option<Entity>,
+) -> HashSet<Entity> {
+    let mut stack = marked(world, seen);
+    let layers = world.query::<(Entity, &RenderLayers)>();
+    let eyes = (camera.and_then(|c| layers.get(c))).map_or(RenderLayers::DEFAULT, |(_, l)| *l);
+    stack.extend(
+        layers
+            .iter()
+            .filter(|(_, of)| !eyes.sees(**of))
+            .map(|(entity, _)| entity),
+    );
+    walk_down(world, children, &mut stack)
+}
+
+/// The entities hidden by a mark of their own.
+fn marked(world: &World, seen: Option<(gizmo_math::Vec3, f32)>) -> Vec<Entity> {
     let mut stack: Vec<Entity> = world
         .query::<(gizmo_core::Entity, &IsHidden)>()
         .iter()
@@ -153,6 +204,16 @@ pub(super) fn collect_hidden_seen(
                 .map(|(entity, _)| entity),
         );
     }
+    stack
+}
+
+/// `stack` and everything below it.
+fn walk_down(
+    world: &World,
+    children: &Query<'_, &Children>,
+    stack: &mut Vec<Entity>,
+) -> HashSet<Entity> {
+    let mut out: HashSet<Entity> = HashSet::new();
     // The set doubles as the visited set. A `Parent`/`Children` cycle should be impossible, but
     // "should be" is what makes an infinite loop in a render pass; descending only into ids the
     // set did not already have makes the walk terminate whatever the hierarchy looks like.

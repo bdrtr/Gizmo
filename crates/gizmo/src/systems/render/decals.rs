@@ -21,6 +21,7 @@ use crate::core::World;
 use crate::renderer::decal::{DecalUniforms, MAX_DECALS};
 use gizmo_core::Entity;
 use gizmo_math::{Mat4, Vec3};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 /// Collect what a decal pass needs from the world: one uniform block and one texture bind group
@@ -36,7 +37,22 @@ pub fn collect_decals(
     world: &World,
     cam_pos: Vec3,
 ) -> (Vec<DecalUniforms>, Vec<Arc<wgpu::BindGroup>>) {
-    decals_in(world)
+    collect_decals_but(world, cam_pos, &frame_hidden(world))
+}
+
+/// What the frame hides (`collect_hidden`): a hidden decal, or one on something hidden, paints nothing.
+/// Decals did not ask until 2026-12-30, and a hidden car's number stayed on the road.
+fn frame_hidden(world: &World) -> HashSet<Entity> {
+    super::collect_hidden(world, &world.query::<&gizmo_core::component::Children>())
+}
+
+/// [`collect_decals`] for a view with its own `hidden` set.
+pub(super) fn collect_decals_but(
+    world: &World,
+    cam_pos: Vec3,
+    hidden: &HashSet<Entity>,
+) -> (Vec<DecalUniforms>, Vec<Arc<wgpu::BindGroup>>) {
+    decals_in(world, hidden)
         .into_iter()
         .map(|(model, color, bind_group)| {
             let inv_model = model.inverse() * Mat4::from_translation(cam_pos);
@@ -51,15 +67,19 @@ pub fn collect_decals(
         .unzip()
 }
 
-/// Every decal the world has, in draw order and at most [`MAX_DECALS`]: the matrix its box's unit
+/// Every decal the world has but the `hidden`, in draw order and at most [`MAX_DECALS`]: the matrix its box's unit
 /// cube is mapped into the world by — its `GlobalTransform`'s, or its `Transform`'s where it has no
 /// `GlobalTransform` — its tint, and its bind group.
-fn decals_in(world: &World) -> Vec<(Mat4, gizmo_math::Vec4, Arc<wgpu::BindGroup>)> {
+fn decals_in(
+    world: &World,
+    hidden: &HashSet<Entity>,
+) -> Vec<(Mat4, gizmo_math::Vec4, Arc<wgpu::BindGroup>)> {
     let transforms = world.query::<&gizmo_physics_core::Transform>();
     let globals = world.query::<&gizmo_physics_core::components::GlobalTransform>();
     world
         .query::<(Entity, &crate::renderer::components::Decal)>()
         .iter()
+        .filter(|(entity, _)| !hidden.contains(entity))
         .filter_map(|(entity, decal)| {
             let model = match globals.get(entity) {
                 Some(global) => global.matrix,
@@ -88,7 +108,7 @@ pub fn prepare_forward_decals(world: &World, renderer: &mut crate::renderer::Ren
     use std::sync::atomic::{AtomicBool, Ordering};
     static UNKNOWN_SAID: AtomicBool = AtomicBool::new(false);
     static FULL_SAID: AtomicBool = AtomicBool::new(false);
-    let decals = decals_in(world);
+    let decals = decals_in(world, &frame_hidden(world));
     if decals.is_empty() {
         renderer.scene.forward_decal_spheres.clear();
         if renderer.scene.set_forward_decals(false) {

@@ -501,7 +501,14 @@ fn decal_pass(
     // ── Decal Pass (Blend into G-buffer) ──────────────────────────
     // What to draw comes from the shared collector, so this pass and the editor's forward one
     // cannot disagree about where a decal is — only about which target it lands in.
-    let (decal_uniforms, decal_draws) = super::super::collect_decals(world, cam_pos);
+    let (hidden, _) = super::super::hidden::of_view(
+        world,
+        renderer.view_camera,
+        renderer.capture_detail,
+        cam_pos,
+    );
+    let (decal_uniforms, decal_draws) =
+        super::super::decals::collect_decals_but(world, cam_pos, &hidden);
     if let Some(ref decal_state) = renderer.decal {
         if !decal_uniforms.is_empty() {
             renderer.queue.write_buffer(

@@ -1390,7 +1390,7 @@ fn capture_planar_reflections(
         let transforms = world.query::<&gizmo_physics_core::components::GlobalTransform>();
         let meshes = world.query::<&crate::renderer::components::Mesh>();
         let renderers = world.query::<&MeshRenderer>();
-        let hidden = collect_hidden(world, &world.query::<&crate::core::component::Children>());
+        let (hidden, _) = hidden::of_view(world, Some(camera), None, eye);
         mirrors
             .iter()
             .filter_map(|(id, reflection)| {
@@ -2241,6 +2241,9 @@ mod impostor_render_tests;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod draw_distance_render_tests;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod layers_render_tests;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod shadow_indices_render_tests;

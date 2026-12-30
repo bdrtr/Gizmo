@@ -85,6 +85,7 @@ gizmo_core::impl_component!(
     LodLevel,
     LodGroupDesc,
     DrawDistance,
+    RenderLayers,
     OutOfDrawDistance,
     DrawDistanceFade,
     ParticleEmitter,

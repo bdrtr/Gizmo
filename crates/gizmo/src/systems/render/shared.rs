@@ -172,6 +172,28 @@ pub fn collect_scene_lights(
     view_proj: gizmo_math::Mat4,
     cookies: &crate::renderer::cookies::CookieTable,
 ) -> SceneLights {
+    let children = world.query::<&gizmo_core::component::Children>();
+    let unseen = (
+        super::hidden::collect_hidden(world, &children),
+        super::hidden::collect_dissolving(world, &children, None),
+    );
+    collect_view_lights(world, cam_pos, view_proj, cookies, unseen)
+}
+
+/// Entities a view leaves out, and those it draws a share of (`hidden::of_view`).
+pub(super) type Unseen = (
+    std::collections::HashSet<Entity>,
+    std::collections::HashMap<Entity, crate::renderer::components::LodFade>,
+);
+
+/// [`collect_scene_lights`] for a view with its own hidden set.
+fn collect_view_lights(
+    world: &World,
+    cam_pos: Vec3,
+    view_proj: gizmo_math::Mat4,
+    cookies: &crate::renderer::cookies::CookieTable,
+    (hidden, dissolving): Unseen,
+) -> SceneLights {
     let view = LightView {
         frustum: gizmo_math::Frustum::from_matrix(&view_proj),
         cam_pos,
@@ -181,15 +203,8 @@ pub fn collect_scene_lights(
         // both draw loops use, an ancestor's hide included). Lights were not asked: a hidden lamp
         // went on lighting the room from nothing, and so did a deleted one — the editor's delete
         // hides what it deletes and the entity lives on until the next collection.
-        hidden: super::hidden::collect_hidden(
-            world,
-            &world.query::<&gizmo_core::component::Children>(),
-        ),
-        dissolving: super::hidden::collect_dissolving(
-            world,
-            &world.query::<&gizmo_core::component::Children>(),
-            None,
-        ),
+        hidden,
+        dissolving,
     };
 
     // Every light in the scene, not just the first MAX_LIGHTS: the cap is applied by the ranking
@@ -683,7 +698,26 @@ pub fn collect_scene_setup(world: &World, inputs: &SceneSetupInputs) -> SceneSet
         inputs.camera.view_proj,
         &inputs.light_cookies,
     );
+    setup_with(inputs, lights)
+}
 
+/// [`collect_scene_setup`] for a view with its own hidden set.
+pub(super) fn collect_view_setup(
+    world: &World,
+    inputs: &SceneSetupInputs,
+    unseen: Unseen,
+) -> SceneSetup {
+    let lights = collect_view_lights(
+        world,
+        inputs.camera.position,
+        inputs.camera.view_proj,
+        &inputs.light_cookies,
+        unseen,
+    );
+    setup_with(inputs, lights)
+}
+
+fn setup_with(inputs: &SceneSetupInputs, lights: SceneLights) -> SceneSetup {
     // The sun's cascades, fitted whether or not there is a sun — `sun_dir` is the collector's
     // down-vector then — and drawn and read only when there is one (`SceneSetup::draws_cascades`).
     // The editor fitted them to its first light when there was no sun, until 2026-11-11; every
