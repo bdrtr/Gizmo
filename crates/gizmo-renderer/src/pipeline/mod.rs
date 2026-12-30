@@ -589,16 +589,39 @@ impl SceneState {
         set: Option<crate::irradiance::ReflectionSet<'_>>,
     ) -> bool {
         let data = crate::irradiance::reflection_uniform(set.as_ref());
-        queue.write_buffer(&self.forward_probes.uniform, 0, bytemuck::cast_slice(&data));
-        let shape = set
-            .as_ref()
-            .map_or(ProbeShape::default(), |s| ProbeShape::of(&s.probes));
+        // (The rooms behind the probes are `set_forward_interiors`'s.)
+        let probes = &data[..crate::irradiance::PROBE_SLOT_FLOATS];
+        queue.write_buffer(
+            &self.forward_probes.uniform,
+            0,
+            bytemuck::cast_slice(probes),
+        );
+        let shape = ProbeShape {
+            rooms: self.forward_probes.shape.rooms,
+            ..set
+                .as_ref()
+                .map_or(ProbeShape::default(), |s| ProbeShape::of(&s.probes))
+        };
         // Called when the probes change, which is rare, so every view's group 0 is simply built again.
         self.forward_probes.view = set.map(|s| s.view.clone());
         let behind = (self.behind_view.clone(), self.behind_depth_view.clone());
         self.set_behind_view(device, Some((&behind.0, &behind.1)));
         let changed = shape != self.forward_probes.shape;
         self.forward_probes.shape = shape;
+        changed
+    }
+
+    /// The rooms the sky does not light, as the forward-only path's lit shader reads them. True when there
+    /// are some and were none, or the other way about: the caller builds the pipelines again then, as for
+    /// the probes ([`set_forward_reflections`](Self::set_forward_reflections)).
+    pub fn set_forward_interiors(
+        &mut self,
+        queue: &wgpu::Queue,
+        rooms: &[crate::interior::Interior],
+    ) -> bool {
+        crate::interior::write(queue, &self.forward_probes.uniform, rooms);
+        let changed = self.forward_probes.shape.rooms == rooms.is_empty();
+        self.forward_probes.shape.rooms = !rooms.is_empty();
         changed
     }
 
@@ -852,6 +875,9 @@ pub(crate) struct ForwardProbes {
 pub(crate) struct ProbeShape {
     pub(crate) background: bool,
     pub(crate) boxes: bool,
+    /// Rooms the sky does not light (`ROOMS`, `SceneState::set_forward_interiors`), which are in the
+    /// probes' uniform and stand where the sky would, as a probe does.
+    pub(crate) rooms: bool,
 }
 
 impl ProbeShape {
@@ -861,11 +887,12 @@ impl ProbeShape {
         Self {
             background: probes.iter().any(|p| p.box_half_extents.is_none()),
             boxes: probes.iter().any(|p| p.box_half_extents.is_some()),
+            rooms: false,
         }
     }
 
     /// The shader defs that build a lit shader for it.
-    pub(crate) fn defs(self) -> [(&'static str, naga_oil::compose::ShaderDefValue); 2] {
+    pub(crate) fn defs(self) -> [(&'static str, naga_oil::compose::ShaderDefValue); 3] {
         [
             (
                 "PROBE_BACKGROUND",
@@ -875,6 +902,7 @@ impl ProbeShape {
                 "PROBE_BOXES",
                 naga_oil::compose::ShaderDefValue::Bool(self.boxes),
             ),
+            ("ROOMS", naga_oil::compose::ShaderDefValue::Bool(self.rooms)),
         ]
     }
 }
@@ -2474,6 +2502,11 @@ mod tests {
                         for (label, shape) in [
                             ("background probe", ["PROBE_BACKGROUND"].as_slice()),
                             ("boxed probes", ["PROBE_BOXES"].as_slice()),
+                            ("rooms", ["ROOMS"].as_slice()),
+                            (
+                                "rooms and a background probe",
+                                ["PROBE_BACKGROUND", "ROOMS"].as_slice(),
+                            ),
                             (
                                 "both kinds of probe",
                                 ["PROBE_BACKGROUND", "PROBE_BOXES"].as_slice(),

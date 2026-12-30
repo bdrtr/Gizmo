@@ -1296,11 +1296,14 @@ impl Renderer {
 
     /// The rooms the sky does not light, from now on (up to
     /// [`MAX_INTERIORS`](crate::interior::MAX_INTERIORS); an empty slice: none). A room that moves is
-    /// handed over again each frame. See [`crate::interior`]. The deferred path's: without one this
-    /// does nothing.
+    /// handed over again each frame. See [`crate::interior`]. On the desktop the deferred path's: without
+    /// one this does nothing.
     pub fn set_interiors(&mut self, rooms: &[crate::interior::Interior]) {
         if let Some(deferred) = self.deferred.as_mut() {
             deferred.irradiance.set_interiors(&self.queue, rooms);
+        }
+        if cfg!(gizmo_forward_only) && self.scene.set_forward_interiors(&self.queue, rooms) {
+            crate::pipeline::rebuild_forward_pipelines(self);
         }
     }
 

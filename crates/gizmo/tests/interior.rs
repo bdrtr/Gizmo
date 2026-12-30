@@ -6,7 +6,6 @@
 //! ```text
 //! cargo test -p gizmo-engine --test interior -- --ignored
 //! ```
-#![cfg(not(gizmo_forward_only))]
 
 use gizmo::core::input::Input;
 use gizmo::prelude::*;

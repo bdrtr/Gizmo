@@ -79,7 +79,10 @@
 #import gizmo::surface::{surface_lobes}
 #endif
 #ifdef PROBES
-#import gizmo::reflection_probes::{probe_environment, environment_irradiance, indoors}
+#import gizmo::reflection_probes::{probe_environment, environment_irradiance}
+#endif
+#ifdef ROOMS
+#import gizmo::reflection_probes::{indoors}
 #endif
 #ifdef PROBE_BACKGROUND
 #import gizmo::reflection_probes::{probe_background}
@@ -864,7 +867,7 @@ fn shade(in: VertexOutput) -> vec4<f32> {
     irradiance = environment_irradiance(N, irradiance);
 #endif
     irradiance += ambient_base;
-#ifdef PROBES
+#ifdef ROOMS
     irradiance = indoors(in.world_position, irradiance);
 #endif
     var ambient = albedo * irradiance * (1.0 - metallic);
@@ -893,9 +896,12 @@ fn shade(in: VertexOutput) -> vec4<f32> {
     var env_color = probe_background(R, min_roughness);
 #else
     var env_color = get_procedural_environment(normalize(mix(R, N, min_roughness)), min_roughness);
+#ifdef ROOMS
+    env_color = indoors(in.world_position, env_color);
+#endif
 #endif
 #ifdef PROBES
-    env_color = probe_environment(R, in.world_position, min_roughness, indoors(in.world_position, env_color));
+    env_color = probe_environment(R, in.world_position, min_roughness, env_color);
 #endif
 #ifdef PROBE_BOXES
     env_color = probe_boxes(R, in.world_position, min_roughness, env_color);
@@ -912,9 +918,12 @@ fn shade(in: VertexOutput) -> vec4<f32> {
         var coat_env = probe_background(reflect(-view_dir, N), coat_roughness);
 #else
         var coat_env = get_procedural_environment(normalize(mix(reflect(-view_dir, N), N, coat_roughness)), coat_roughness);
+#ifdef ROOMS
+        coat_env = indoors(in.world_position, coat_env);
+#endif
 #endif
 #ifdef PROBES
-        coat_env = probe_environment(reflect(-view_dir, N), in.world_position, coat_roughness, indoors(in.world_position, coat_env));
+        coat_env = probe_environment(reflect(-view_dir, N), in.world_position, coat_roughness, coat_env);
 #endif
 #ifdef PROBE_BOXES
         coat_env = probe_boxes(reflect(-view_dir, N), in.world_position, coat_roughness, coat_env);

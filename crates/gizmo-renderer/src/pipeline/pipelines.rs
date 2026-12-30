@@ -855,6 +855,7 @@ fn lit_pipelines(
         &[
             ("WIREFRAME", naga_oil::compose::ShaderDefValue::Bool(true)),
             ("PROBES", naga_oil::compose::ShaderDefValue::Bool(false)),
+            ("ROOMS", naga_oil::compose::ShaderDefValue::Bool(false)),
             ("IRRADIANCE", naga_oil::compose::ShaderDefValue::Bool(false)),
         ],
     );

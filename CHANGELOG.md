@@ -54,6 +54,8 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   its lit pipelines built for them only while a scene has one. There a volume lights the scene some frames after it
   comes, when those pipelines are ready; in a browser, at once. `Renderer::irradiance` and `irradiance_mut` are the
   volumes of whichever path draws.
+- **Rooms the sky does not light, in a browser and on a phone**: `Renderer::set_interiors` did nothing on the
+  forward-only path. Its lit pipelines are built for rooms while there are any.
 - **An irradiance volume a room**: up to 16 `IrradianceVolume`s light a scene, where the first found was the only one.
   The smaller stands over the larger, two that overlap pass into each other over `IrradianceVolume::blend_distance`,
   and one that comes, changes or goes leaves the others' bakes. `IrradianceState::begin_bake` takes the volumes, and
