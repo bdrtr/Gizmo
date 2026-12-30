@@ -9,8 +9,8 @@
 //! around the frame's own camera: a second view (split screen, a texture camera) far from it sees open
 //! sky past the map's edge.
 //!
-//! Desktop only: the forward-only path's sun array has one layer, and its lit shaders read the rain
-//! without cover.
+//! On the forward-only path (a browser's, a phone's) it is the sun's array's second layer, read with one
+//! tap, and drawn where the game leaves that path its rain map (`ShadowSettings::draws_rain_map`).
 
 use gizmo_math::{Mat4, Vec3};
 

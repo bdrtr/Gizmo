@@ -16,9 +16,9 @@
 // `SceneState::lit_pipeline`.
 #ifdef DETAILS
 #import gizmo::common::{dielectric_f0, instance_keeps}
+#endif
 #ifdef RAIN_MAP
 #import gizmo::common::{rain_exposure}
-#endif
 #endif
 #import gizmo::common::{project, SceneUniforms, compute_direct_lighting, scene_environment, apply_fog}
 #ifdef CLOUD_CUBES
@@ -156,6 +156,15 @@ var t_shadow: texture_depth_2d_array;
 
 @group(#{SUN_SHADOW_GROUP}) @binding(#{SUN_SHADOW_SAMPLER_BINDING})
 var s_shadow: sampler_comparison;
+#else
+#ifdef RAIN_MAP
+// Without a sun, for the rain map's layer of the same array (`gizmo_renderer::rain_map`).
+@group(#{SUN_SHADOW_GROUP}) @binding(#{SUN_SHADOW_TEXTURE_BINDING})
+var t_shadow: texture_depth_2d_array;
+
+@group(#{SUN_SHADOW_GROUP}) @binding(#{SUN_SHADOW_SAMPLER_BINDING})
+var s_shadow: sampler_comparison;
+#endif
 #endif
 
 #ifdef LOCAL_LIGHT_MAPS
@@ -172,9 +181,11 @@ var t_cookie: texture_2d_array<f32>;
 var s_cookie: sampler;
 
 #ifndef SUN_SHADOWS
+#ifndef RAIN_MAP
 // Their comparison sampler is the sun's, declared above only with the sun's shadow.
 @group(#{SUN_SHADOW_GROUP}) @binding(#{SUN_SHADOW_SAMPLER_BINDING})
 var s_shadow: sampler_comparison;
+#endif
 #endif
 #endif
 

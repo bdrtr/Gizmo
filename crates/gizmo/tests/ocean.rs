@@ -1977,7 +1977,7 @@ fn an_inside_is_not_seen_from_over_the_water() {
 
 /// **Falling rain rings the water it reaches.** A flat sea under rain that draws no drops, over ground
 /// that was never wetted: seen from low over it the rings are in its picture; under a wide roof the
-/// water is as it is with no rain. (No rain map on the forward-only path: nothing keeps the rain off.)
+/// water is as it is with no rain.
 #[test]
 #[ignore = "requires a GPU adapter"]
 fn rain_rings_the_sea_and_not_under_a_roof() {
@@ -2015,6 +2015,5 @@ fn rain_rings_the_sea_and_not_under_a_roof() {
     };
     println!("{open} pixels ringed in the open, {under} under the roof");
     assert!(open > 250, "{open} pixels ringed");
-    #[cfg(not(gizmo_forward_only))]
     assert_eq!(under, 0, "{under} pixels ringed under a roof");
 }

@@ -681,6 +681,7 @@ impl SceneDefs {
                 rect,
                 ("DECALS", on(decals)),
                 ("RAIN", on(rain)),
+                ("RAIN_MAP", on(rain)),
                 ("IRRADIANCE", on(irradiance)),
             ],
         }

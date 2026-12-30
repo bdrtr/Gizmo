@@ -751,9 +751,9 @@ impl Sky {
 /// and baked-lit draw on both paths (`gizmo::surface::rain_on`); the reflections are screen-space
 /// reflections' (`SsrState`), so on the forward-only path a puddle reflects the sky and the probes.
 ///
-/// What is under cover stays dry: on the desktop the scene's depth from straight above around the camera
+/// What is under cover stays dry: the scene's depth from straight above around the camera
 /// (`crate::rain_map`) keeps the rain off whatever something lies over — a bridge's deck, a roof, a parked
-/// car. The forward-only path has no rain map, and there the rain falls everywhere it falls.
+/// car — on the forward-only path too, unless the game says not to (`ShadowSettings::draws_rain_map`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct Wetness {
