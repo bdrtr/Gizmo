@@ -883,6 +883,9 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A thin body sliding and turning on a floor no longer hangs in the air mid-motion** at 60 or 120 physics substeps a
+  second: 65 of 800 rods, plates and coins thrown spinning at a floor did at 60, none now. It did not happen at the
+  default 240.
 - **A stack of coins stands at 60 physics substeps a second**, as it did at 240: of sixty stacks of five 3 mm coins 58
   stand where 36 did, and 41 fall asleep where 5 did. The solver sweeps an island of thin bodies more at a coarse
   substep. Nothing changes where no body is thinner than 2 cm or, for such
