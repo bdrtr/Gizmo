@@ -670,11 +670,6 @@ fn a_frame_drawn_from_an_extracted_copy_is_the_frame_drawn_from_the_original() {
                 Box::new(|w: &mut World| drop(w.remove_resource::<WaterVolumes>())),
             ),
         ] {
-            // The forward-only path draws no underwater fog, so the copy's volumes change nothing
-            // there; the rest of the copy still has to reach the picture.
-            if cfg!(gizmo_forward_only) && what == "the underwater fog" {
-                continue;
-            }
             // A copy of its own, by an extractor of its own: an extractor copies what changed since
             // its last run, so one that already ran would leave a new world nearly empty.
             let mut without = World::new();

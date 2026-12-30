@@ -50,6 +50,10 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Depth of field, chromatic aberration, the camera's motion blur and the underwater fog in a browser and on a
+  phone.** `PostProcess` asked for them there and got none. **A game that sets them for its desktop build now draws
+  them there too**: at 1080p on a laptop's RTX 3050 a depth of field takes 0.5 to 1.4 ms and a motion blur too little
+  to measure (not measured on a phone). Motion blur there is the camera's own; what moves in front of it stays sharp.
 - **Auto exposure in a browser and on a phone**: `Renderer::set_auto_exposure` turns it on or off on every path, and
   builds it there the first time it is asked for; a game that does not ask pays nothing. It says `false` under WebGL,
   which has no compute shaders. On the desktop `Renderer::auto_exposure` is there from the start, as before.

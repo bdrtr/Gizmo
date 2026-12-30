@@ -11778,7 +11778,6 @@ fn auto_exposure_evens_out_a_bright_and_a_dark_scene() {
     });
 }
 
-#[cfg(not(gizmo_forward_only))] // The forward-only path has no motion blur.
 /// **Camera motion blur** (`PostProcess::motion_blur`) smears what the camera's own motion moved
 /// and nothing else. Against the same frame with the shutter at 0:
 /// - a camera that turned since the last frame loses edge energy, and a half-open shutter
@@ -13627,7 +13626,7 @@ fn the_velocity_target_records_object_motion_and_nothing_else() {
     });
 }
 
-#[cfg(not(gizmo_forward_only))] // The forward-only path has no motion blur.
+#[cfg(not(gizmo_forward_only))] // The forward-only path blurs the camera's motion alone.
 /// **Object motion blur.** Under a still camera, one cube slides 0.3 m between two frames and
 /// one stays. With the shutter open the moving cube's edges smear — its strip of the frame loses
 /// edge energy against the same frame with the shutter shut — and the still cube's strip is
@@ -19971,7 +19970,6 @@ fn a_generated_frame_is_the_scene_half_a_frame_on() {
     });
 }
 
-#[cfg(not(gizmo_forward_only))] // The forward-only path has no depth of field.
 /// **A lens: the f-number sets how far things leave focus, the focus sets what is sharp.** Three cubes
 /// at 4, 8 and 16 m, focused on the middle one. Half-toned pixels around each, which is how wide its
 /// edge has spread, against the same frame with no depth of field.
@@ -20082,7 +20080,6 @@ fn a_lens_blurs_by_its_aperture_and_its_focus() {
     });
 }
 
-#[cfg(not(gizmo_forward_only))] // The forward-only path has no depth of field.
 /// **Depth of field's blur has the shape it is given** (`DofBlur`). A bright square far out of focus on
 /// black: an iris of six blades turned a sixth of a turn is the same hexagon, turned half that it is
 /// not; a round iris ignores the turn; a hexagon is not the disc; and a gaussian keeps more of the
@@ -20215,7 +20212,6 @@ fn depth_of_fields_blur_has_the_shape_it_is_given() {
     });
 }
 
-#[cfg(not(gizmo_forward_only))] // The forward-only path has no depth of field.
 /// **A blurred foreground has a soft edge over what is in focus behind it, and what is behind stays
 /// sharp.** A dark cube close to the camera in front of a green wall in focus, with a blue bar on the wall.
 /// Outside the cube's sharp silhouette the wall darkens near it, where a sharp pixel used to gather
