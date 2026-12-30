@@ -891,6 +891,9 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A sound or a reverb zone on a child entity is where it is.** The spatial mix read its local `Transform` as a place in
+  the world, so a siren on a car's roof was heard beside the origin. It goes through the parents now; the Doppler shift
+  is that of the body it is mounted on, for the listener too, and `SoundOcclusion` does not count that body as a wall.
 - **A body on the open edge of a mesh** — the top of a wall one sheet thick — is pushed off past the edge, along both
   ends of what of it is under the body, where it was given the wall's face and its own whole depth behind that. It hung
   there, awake and going nowhere: 308 of 400 cars thrown at such a wall's top at 60 Hz and 170 at 120, for as long as

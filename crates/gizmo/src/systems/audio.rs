@@ -1,19 +1,34 @@
+use crate::systems::transform::{world_matrix, world_position};
 use gizmo_audio::{AudioListener, AudioManager, AudioSource};
 use gizmo_core::Entity;
 use gizmo_core::World;
 use gizmo_math::Vec3;
-use gizmo_physics_core::Transform;
 #[cfg(feature = "physics")]
 use gizmo_physics_rigid::components::Velocity;
 
-/// How fast `entity` moves, for the Doppler shift: its `Velocity`, or at rest without one. That
-/// component is the physics', so a build without the `physics` feature hears no Doppler.
+/// How fast `entity` moves, for the Doppler shift: its `Velocity`, or that of what it is mounted on
+/// (an engine that is a car's child moves as the car), or at rest without one. That component is the
+/// physics', so a build without the `physics` feature hears no Doppler.
 #[cfg(feature = "physics")]
 fn velocity(world: &World, entity: Entity) -> Vec3 {
-    world
-        .query::<&Velocity>()
-        .get(entity)
-        .map_or(Vec3::ZERO, |v| v.linear)
+    mover(world, entity)
+        .and_then(|e| world.get::<Velocity>(e).map(|v| v.linear))
+        .unwrap_or(Vec3::ZERO)
+}
+
+/// The nearest of `entity` and what is above it that has a `Velocity`: the body it goes with.
+#[cfg(feature = "physics")]
+fn mover(world: &World, entity: Entity) -> Option<Entity> {
+    /// Past it the chain is taken for a cycle.
+    const MOST: usize = 1024;
+    let above = |e: &Entity| {
+        world
+            .get::<gizmo_core::component::Parent>(*e)
+            .map(|parent| parent.0)
+    };
+    std::iter::successors(Some(entity), above)
+        .take(MOST)
+        .find(|e| world.get::<Velocity>(*e).is_some())
 }
 #[cfg(not(feature = "physics"))]
 fn velocity(_world: &World, _entity: Entity) -> Vec3 {
@@ -133,7 +148,7 @@ pub fn listeners(world: &World) -> Vec<Listener> {
     // Where an entity is and how it is turned through its parents, this frame — a camera on a
     // car's child hears from the car.
     let placed = |entity: Entity| {
-        let matrix = crate::systems::transform::world_matrix(world, entity)?;
+        let matrix = world_matrix(world, entity)?;
         let (_, rotation, at) = matrix.to_scale_rotation_translation();
         Some((entity, at, rotation))
     };
@@ -341,12 +356,14 @@ fn reverb_zones(world: &mut World) {
     use gizmo_audio::{ActiveReverbZone, ReverbZone};
     let ears = listeners(world);
     let heard: Option<(u32, gizmo_audio::reverb::Reverb)> = {
-        let zones = world.query::<(Entity, &ReverbZone, &Transform)>();
+        let zones = world.query::<(Entity, &ReverbZone)>();
         zones
             .iter()
-            .filter_map(|(entity, zone, transform)| {
+            .filter_map(|(entity, zone)| {
+                let (_, rotation, at) =
+                    world_matrix(world, entity)?.to_scale_rotation_translation();
                 let inside = |l: &Listener| {
-                    let local = transform.rotation.inverse() * (l.position - transform.position);
+                    let local = rotation.inverse() * (l.position - at);
                     zone.weight(local.to_array())
                 };
                 let weight = ears.iter().map(inside).sum::<f32>() / ears.len() as f32;
@@ -470,23 +487,23 @@ fn occlude(world: &mut World) {
     };
     let ears = listeners(world);
     let playing: Vec<(u64, f32)> = {
-        let sources = world.query::<(Entity, &AudioSource, &Transform)>();
+        let sources = world.query::<(Entity, &AudioSource)>();
         sources
             .iter()
-            .filter_map(|(entity, source, at)| {
+            .filter_map(|(entity, source)| {
                 let sink = source._internal_sink_id?;
+                let at = world_position(world, entity)?;
+                let own = mover(world, entity).unwrap_or(entity);
                 // Past its reach it is silent anyway.
-                if !source.is_3d || nearest_distance(&ears, at.position) >= source.max_distance {
+                if !source.is_3d || nearest_distance(&ears, at) >= source.max_distance {
                     return None;
                 }
                 let kept = ears
                     .iter()
-                    .zip(shares(&ears, at.position))
+                    .zip(shares(&ears, at))
                     // A hundredth of a sound is not worth its rays.
                     .filter(|(_, share)| *share > 0.01)
-                    .map(|(l, share)| {
-                        share * rule.between(world, l.position, at.position, Some(entity))
-                    })
+                    .map(|(l, share)| share * rule.between(world, l.position, at, Some(own)))
                     .sum();
                 Some((sink, kept))
             })
@@ -679,18 +696,19 @@ fn limit(world: &mut World, rule: &SoundLimit, heard: &mut Heard) {
         .get_resource::<gizmo_core::time::Time>()
         .map_or(1.0 / 60.0, |t| t.raw_dt());
     let sources: Vec<(Entity, Vec3, f32)> = world
-        .query::<(Entity, &AudioSource, &Transform)>()
+        .query::<(Entity, &AudioSource)>()
         .iter()
-        .filter(|(_, s, _)| s.is_3d && (s._internal_sink_id.is_some() || should_autostart(s)))
-        .map(|(entity, s, at)| {
+        .filter(|(_, s)| s.is_3d && (s._internal_sink_id.is_some() || should_autostart(s)))
+        .filter_map(|(entity, s)| {
+            let at = world_position(world, entity)?;
             // As `spatial_gain` has it at the ears, rodio's own part cancelled.
-            let distance = nearest_distance(&ears, at.position);
+            let distance = nearest_distance(&ears, at);
             let taper = if s.max_distance > 0.0 {
                 (1.0 - distance / s.max_distance).max(0.0)
             } else {
                 1.0
             };
-            (entity, at.position, taper * s.volume)
+            Some((entity, at, taper * s.volume))
         })
         .collect();
     heard.update(rule, &sources, dt);
@@ -710,7 +728,6 @@ fn spatial_sources(world: &mut World, heard: Option<&Heard>) {
     audio.update(); // Biten sesleri temizler
 
     // Kamerayı (Listener/Dinleyici) bul — script komut yolu da aynı fonksiyonu çağırıyor.
-    let transforms = world.query::<&Transform>();
     let listeners = listeners(world);
 
     let source_ids: Vec<Entity> = world
@@ -730,16 +747,15 @@ fn spatial_sources(world: &mut World, heard: Option<&Heard>) {
             continue;
         };
 
-        let t = if let Some(t) = transforms.get(id) {
-            t
-        } else {
+        // Through its parents: an engine that is a car's child sounds from the car.
+        let Some(at) = world_position(world, id) else {
             continue;
         };
 
         // What `SoundLimit` leaves of it; the component keeps the volume the game gave it.
         source.volume *= heard.and_then(|h| h.share.get(&id).copied()).unwrap_or(1.0);
 
-        let heard_as = Hearing::of(&listeners, t.position, velocity(world, id));
+        let heard_as = Hearing::of(&listeners, at, velocity(world, id));
         let (left_ear_arr, right_ear_arr) = heard_as.ears;
 
         // Eğer ses henüz çalmıyorsa ve otomatik başlatılacaksa
@@ -753,7 +769,7 @@ fn spatial_sources(world: &mut World, heard: Option<&Heard>) {
                 .max_distance(source.max_distance);
             let sink_result = audio.play_3d_with(
                 &source.sound_name,
-                [t.position.x, t.position.y, t.position.z],
+                at.to_array(),
                 left_ear_arr,
                 right_ear_arr,
                 &options,
@@ -791,7 +807,7 @@ fn spatial_sources(world: &mut World, heard: Option<&Heard>) {
             // 1. Mesafe bazlı Volume
             audio.update_spatial_sink(
                 sink_id,
-                [t.position.x, t.position.y, t.position.z],
+                at.to_array(),
                 left_ear_arr,
                 right_ear_arr,
                 source.max_distance,
@@ -807,6 +823,7 @@ fn spatial_sources(world: &mut World, heard: Option<&Heard>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gizmo_physics_core::Transform;
 
     /// **A 3D loop stops with its emitter.** The spatial system walks the sources that exist, and
     /// a looping one whose entity was despawned was never visited again: its sound went on (a
@@ -1067,6 +1084,52 @@ mod tests {
                 "yaw {yaw:.2}: a sound on the right was nearer the LEFT ear"
             );
         }
+    }
+
+    /// **A sound mounted on something is heard from there, and moves as it does.** A siren on a car's
+    /// roof 300 m out, the car coming at 60 m/s and the listener in it: at its place, unshifted; and for
+    /// one who stands there, higher. Discriminating: read off its own `Transform` it is at the world's
+    /// origin, past its reach, and at rest.
+    #[cfg(feature = "physics")]
+    #[test]
+    fn a_sound_on_a_child_is_heard_from_its_parent() {
+        use gizmo_core::hierarchy::HierarchyExt;
+        const RATE: u32 = 8_000;
+        let heard = |riding: bool| {
+            let (mut audio, mut mix) = AudioManager::offline(2, RATE);
+            let tone: Vec<f32> = (0..RATE)
+                .map(|i| (std::f32::consts::TAU * 200.0 * i as f32 / RATE as f32).sin() * 0.5)
+                .collect();
+            audio.load_samples("siren", &tone, RATE);
+            let mut world = World::new();
+            world.insert_resource(audio);
+            let car = world.spawn_bundle((
+                Transform::new(Vec3::new(300.0, 0.0, 0.0)),
+                Velocity::new(Vec3::new(-60.0, 0.0, 0.0)),
+            ));
+            let siren = world.spawn_bundle((
+                Transform::new(Vec3::Y),
+                AudioSource::new("siren").with_loop(true),
+            ));
+            world.add_child(car, siren);
+            let ear = world.spawn_bundle((Transform::new(Vec3::Z), AudioListener));
+            if riding {
+                world.add_child(car, ear);
+            } else {
+                world.add_component(ear, Transform::new(Vec3::new(290.0, 0.0, 0.0)));
+            }
+            game_audio_frame(&mut world);
+            mix.pull(RATE as usize / 10);
+            let out = mix.pull(RATE as usize);
+            let left: Vec<f32> = out.iter().step_by(2).copied().collect();
+            let rises = left.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0);
+            (rises.count(), left.iter().fold(0.0f32, |m, s| m.max(*s)))
+        };
+        let (hz, loud) = heard(true);
+        assert!(loud > 0.2 && hz.abs_diff(200) <= 2, "{hz} Hz at {loud}");
+        // c / (c - 60) = 1.21
+        let (hz, loud) = heard(false);
+        assert!(loud > 0.1 && hz.abs_diff(242) <= 3, "{hz} Hz at {loud}");
     }
 
     /// A split screen: two players, each with ears, a camera behind each and a minimap over both.
