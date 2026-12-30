@@ -1990,9 +1990,10 @@ pub(crate) fn lit_pipeline_layout(
 /// textures and bind groups — what [`Renderer::rebuild_shaders`](crate::Renderer::rebuild_shaders)
 /// calls on a hot reload.
 pub fn rebuild_pipelines(renderer: &mut crate::Renderer) {
+    use crate::post_process::ReducedExposure;
     let device = &renderer.device;
     let post_shader =
-        crate::post_process::post_shader_module(device, renderer.post.exposure.is_some());
+        crate::post_process::post_shader_module(device, ReducedExposure::of(&renderer.post));
 
     // Geçici LayoutRefs tutucusu, render pipeline'ı için mevcut layoutları referans alır
     let indirect = crate::irradiance::IrradianceState::layout(device);
@@ -2365,8 +2366,9 @@ mod tests {
                 include_str!("../shaders/post_common.wgsl"),
                 include_str!("../shaders/post_process.wgsl"),
             );
-            let [post_reduced, post_adapting] =
-                [false, true].map(crate::post_process::reduced_shader_source);
+            use crate::post_process::ReducedExposure::{Auto, Camera, Local};
+            let [post_reduced, post_adapting, post_local] =
+                [Camera, Auto, Local].map(crate::post_process::reduced_shader_source);
             let shaders: &[(&str, &str)] = &[
                 ("shader.wgsl", include_str!("../shaders/shader.wgsl")),
                 ("gbuffer.wgsl", include_str!("../shaders/gbuffer.wgsl")),
@@ -2382,6 +2384,7 @@ mod tests {
                 ("post_process.wgsl", post.as_str()),
                 ("post_process_wasm.wgsl", post_reduced.as_str()),
                 ("post_process_wasm.wgsl, adapting", post_adapting.as_str()),
+                ("post_process_wasm.wgsl, local", post_local.as_str()),
                 ("ssao.wgsl", include_str!("../shaders/ssao.wgsl")),
                 ("ssao_blur.wgsl", include_str!("../shaders/ssao_blur.wgsl")),
                 ("ssr.wgsl", include_str!("../shaders/ssr.wgsl")),

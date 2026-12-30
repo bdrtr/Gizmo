@@ -258,6 +258,12 @@ impl AutoExposureState {
         &self.composite_bind_group
     }
 
+    /// The exposure itself, for the forward-only composite's group with local exposure in it.
+    #[cfg(gizmo_forward_only)]
+    pub(crate) fn exposure_buffer(&self) -> &wgpu::Buffer {
+        &self.exposure_buffer
+    }
+
     /// Rebinds the sensor to a resized HDR target. The exposure itself carries over.
     pub fn resize(
         &mut self,

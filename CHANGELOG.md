@@ -50,6 +50,9 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`Renderer::set_local_exposure`**: local exposure turned on or off by one call on every path, the browser's and a
+  phone's among them, which had none. They build it the first time it is asked for. `false` under WebGL, which has no
+  compute shaders.
 - **Lines round what is drawn in a browser and on a phone** (`Renderer::outline`), as on the desktop: round the lit
   surfaces and what shows its nearest layer alone, none round what is unlit. A game that set an outline and saw none
   there sees it now.

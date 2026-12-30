@@ -265,8 +265,8 @@ pub struct Renderer {
     /// Auto exposure — present but **disabled** by default on the desktop, and `None` on the forward-only path (a
     /// browser's, a phone's) until [`Self::set_auto_exposure`] asks for it. See [`crate::auto_exposure`].
     pub auto_exposure: Option<crate::auto_exposure::AutoExposureState>,
-    /// Local exposure — present but **disabled** by default on native, `None` in the browser: each
-    /// pixel exposed for its own neighbourhood. See [`crate::local_exposure`].
+    /// Local exposure — present but **disabled** by default on the desktop, and `None` on the forward-only path
+    /// until [`Self::set_local_exposure`] asks for it: each pixel exposed for its own neighbourhood. See [`crate::local_exposure`].
     pub local_exposure: Option<crate::local_exposure::LocalExposureState>,
     /// The last frame's **unjittered** view-projection, kept for camera motion blur — what the
     /// composite's `reproject` matrix maps back to. `None` until a camera has drawn once (no
@@ -1583,13 +1583,10 @@ impl Renderer {
             }
             return true;
         };
-        let limits = self.device.limits();
-        if limits.max_compute_workgroups_per_dimension == 0
-            || limits.max_storage_buffers_per_shader_stage == 0
-        {
+        if !self.computes_exposure() {
             return false;
         }
-        crate::post_process::ensure_exposure(self);
+        crate::post_process::ensure_exposure(self, false);
         if self.auto_exposure.is_none() {
             let frame = self.post.hdr_texture.size();
             self.auto_exposure = self.post.exposure.as_ref().map(|binding| {
@@ -1605,6 +1602,43 @@ impl Renderer {
         if let Some(ae) = self.auto_exposure.as_mut() {
             ae.settings = settings;
             ae.enabled = true;
+        }
+        true
+    }
+
+    /// Whether the device has the compute shaders, and the storage, that measuring a frame takes.
+    fn computes_exposure(&self) -> bool {
+        let limits = self.device.limits();
+        limits.max_compute_workgroups_per_dimension > 0
+            && limits.max_storage_buffers_per_shader_stage > 0
+            && limits.max_storage_textures_per_shader_stage > 0
+    }
+
+    /// Local exposure by `settings` from the next frame, or none with `None`: each pixel exposed for its own
+    /// neighbourhood ([`crate::local_exposure`]), on every path. As [`set_auto_exposure`](Self::set_auto_exposure):
+    /// the forward-only path builds it the first time it is asked for, and `false` is a device that cannot run it.
+    pub fn set_local_exposure(
+        &mut self,
+        settings: Option<crate::local_exposure::LocalExposureSettings>,
+    ) -> bool {
+        let Some(settings) = settings else {
+            if let Some(local) = self.local_exposure.as_mut() {
+                local.enabled = false;
+            }
+            return true;
+        };
+        if !self.computes_exposure() {
+            return false;
+        }
+        crate::post_process::ensure_exposure(self, true);
+        if self.local_exposure.is_none() {
+            self.local_exposure = self.post.local.as_ref().map(|binding| {
+                crate::local_exposure::LocalExposureState::new(&self.device, &binding.layout)
+            });
+        }
+        if let Some(local) = self.local_exposure.as_mut() {
+            local.settings = settings;
+            local.enabled = true;
         }
         true
     }
