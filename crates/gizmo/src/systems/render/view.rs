@@ -856,15 +856,18 @@ fn upload_scene(
         let cookie = lights
             .iter()
             .any(|light| light.params[1] == 1.0 && light.params[3] > 0.0);
-        let sun = renderer
+        // (every view of the frame counted, as one set of pipelines draws them all)
+        let needs = renderer
             .scene
-            .set_forward_sun_shadows(setup.draws_cascades());
-        let local = renderer
-            .scene
-            .set_forward_local_light_maps(!local_shadow_layers.is_empty() || cookie);
-        let kinds = renderer
-            .scene
-            .set_forward_lights(crate::renderer::pipeline::LightShape::of(lights));
+            .need_forward(crate::renderer::pipeline::ForwardNeeds {
+                sun_shadows: setup.draws_cascades(),
+                local_light_maps: !local_shadow_layers.is_empty() || cookie,
+                lights: crate::renderer::pipeline::LightShape::of(lights),
+            });
+        let scene = &mut renderer.scene;
+        let sun = scene.set_forward_sun_shadows(needs.sun_shadows);
+        let local = scene.set_forward_local_light_maps(needs.local_light_maps);
+        let kinds = scene.set_forward_lights(needs.lights);
         // And the rain's terms only while the scene is wet (`SceneState::set_forward_rain`).
         let rain = renderer
             .scene

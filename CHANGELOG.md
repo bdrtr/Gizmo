@@ -901,6 +901,9 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **On the forward-only path (the browser, a phone), views that see different lights are each lit.** The lit pipelines were
+  built again for whichever view was drawn last, every frame: a lamp in one half of a split screen never lit it. They are
+  built for all the frame's views together.
 - **An absolutely positioned root node keeps its margins**: added to the inset beside them, taken from a root that spans
   the window, and `Auto` ones share what is left — `inset: 0`, `margin: Auto` and a size is the middle of the window. They
   were ignored on a root, where a child had them.
