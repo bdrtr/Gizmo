@@ -67,6 +67,22 @@ impl Listener {
         let right = self.position + offset;
         ([left.x, left.y, left.z], [right.x, right.y, right.z])
     }
+
+    /// How much higher a sound at `at`, moving with `velocity`, is heard than it is:
+    /// f' = f · (c + listener's speed toward it) / (c − its speed toward the listener), within an
+    /// octave either way.
+    fn doppler(&self, at: Vec3, velocity: Vec3) -> f32 {
+        /// In air, m/s.
+        const SOUND: f32 = 343.0;
+        let away = at - self.position;
+        let distance = away.length();
+        if distance <= 0.1 {
+            return 1.0;
+        }
+        let toward = away / distance;
+        ((SOUND + self.velocity.dot(toward)) / (SOUND + velocity.dot(toward)).max(1.0))
+            .clamp(0.5, 2.0)
+    }
 }
 
 /// Finds the primary camera and reads the listener off it. Falls back to a listener at the origin
@@ -97,39 +113,174 @@ impl Listener {
 /// and how fast they move; they stay turned as the camera is, so the screen's right is still the
 /// right ear. Until 2026-12-20 the ears were always the camera's: in a third-person game the
 /// character stood at a fire and heard it from where the camera hung, five metres back (Fenerci).
+///
+/// With several of them this is the first; [`listeners`] has them all.
 pub fn listener(world: &World) -> Listener {
-    let mut listener = Listener::default();
-    // Where the camera is and how it is turned through its parents, this frame — a camera on a
+    listeners(world)[0]
+}
+
+/// Everywhere the game is listening from, never empty: every entity with an [`AudioListener`] in
+/// the order they were spawned, or the camera's when there is none ([`listener`]).
+///
+/// Several are a split screen's players, each with ears of their own. A split screen's cameras are not
+/// listeners by themselves, since a minimap or a rear-view mirror is such a camera too: put an
+/// [`AudioListener`] on each player's character or on each player's camera.
+///
+/// Each is turned as a camera is: one alone as the frame's, several each as the view nearest to it,
+/// no two sharing one while there are enough — a chase camera hangs behind its own character. With no
+/// camera they turn as their entities do.
+pub fn listeners(world: &World) -> Vec<Listener> {
+    // Where an entity is and how it is turned through its parents, this frame — a camera on a
     // car's child hears from the car.
-    let camera = gizmo_renderer::components::active_camera(world).and_then(|camera| {
-        world
-            .query::<&gizmo_renderer::Camera>()
-            .get(camera)
-            .and_then(|_| crate::systems::transform::world_matrix(world, camera))
-            .map(|matrix| (camera, matrix))
-    });
-    if let Some((camera, matrix)) = camera {
+    let placed = |entity: Entity| {
+        let matrix = crate::systems::transform::world_matrix(world, entity)?;
         let (_, rotation, at) = matrix.to_scale_rotation_translation();
-        listener.position = at;
-        listener.right = gizmo_renderer::Camera::right(rotation);
-        listener.velocity = velocity(world, camera);
-    }
-    let ears = world
+        Some((entity, at, rotation))
+    };
+    let cameras = world.query::<(Entity, &gizmo_renderer::Camera)>();
+    let active = gizmo_renderer::components::active_camera(world)
+        .filter(|camera| cameras.get(*camera).is_some())
+        .and_then(placed);
+    let mut carriers: Vec<Entity> = world
         .query::<(Entity, &AudioListener)>()
         .iter()
         .map(|(entity, _)| entity)
-        .min_by_key(|entity| entity.id());
-    if let Some((entity, matrix)) = ears
-        .and_then(|e| crate::systems::transform::world_matrix(world, e).map(|matrix| (e, matrix)))
-    {
-        let (_, rotation, at) = matrix.to_scale_rotation_translation();
-        listener.position = at;
-        if camera.is_none() {
-            listener.right = rotation * Vec3::X;
-        }
-        listener.velocity = velocity(world, entity);
+        .collect();
+    carriers.sort_by_key(|entity| entity.id());
+    let ears: Vec<(Entity, Vec3, gizmo_math::Quat)> =
+        carriers.into_iter().filter_map(placed).collect();
+    if ears.is_empty() {
+        return vec![
+            active.map_or_else(Listener::default, |(camera, at, rotation)| Listener {
+                position: at,
+                velocity: velocity(world, camera),
+                right: gizmo_renderer::Camera::right(rotation),
+            }),
+        ];
     }
-    listener
+    let mut views: Vec<(Entity, Vec3, gizmo_math::Quat)> = active.into_iter().collect();
+    if ears.len() > 1 {
+        let textures = world.query::<&gizmo_renderer::components::CameraTarget>();
+        views.extend(
+            cameras
+                .iter()
+                .filter(|(entity, camera)| {
+                    camera.viewport.is_some()
+                        && textures.get(*entity).is_none()
+                        && active.is_none_or(|(first, ..)| first != *entity)
+                })
+                .filter_map(|(entity, _)| placed(entity)),
+        );
+    }
+    let views = views_of(&ears, &views);
+    ears.iter()
+        .zip(views)
+        .map(|(&(entity, at, rotation), view)| Listener {
+            position: at,
+            velocity: velocity(world, entity),
+            right: view.map_or(rotation * Vec3::X, gizmo_renderer::Camera::right),
+        })
+        .collect()
+}
+
+/// How the view each of `ears` looks through is turned: the nearest pair first, each view given
+/// once; when the views run out, the nearest one again (players sharing a screen).
+fn views_of(
+    ears: &[(Entity, Vec3, gizmo_math::Quat)],
+    views: &[(Entity, Vec3, gizmo_math::Quat)],
+) -> Vec<Option<gizmo_math::Quat>> {
+    let mut pairs: Vec<(f32, usize, usize)> = (0..ears.len())
+        .flat_map(|e| (0..views.len()).map(move |v| (e, v)))
+        .map(|(e, v)| (ears[e].1.distance_squared(views[v].1), e, v))
+        .collect();
+    pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut given = vec![None; ears.len()];
+    let mut taken = vec![false; views.len()];
+    for &(_, e, v) in &pairs {
+        if given[e].is_none() && !taken[v] {
+            given[e] = Some(views[v].2);
+            taken[v] = true;
+        }
+    }
+    for &(_, e, v) in &pairs {
+        given[e].get_or_insert(views[v].2);
+    }
+    given
+}
+
+/// The ears a sound at `at` is heard with: the listener's, or with [several](listeners) one pair that
+/// hears it as they do together. What [`AudioManager::play_3d`] wants for a sound the game starts.
+pub fn ears_toward(world: &World, at: Vec3) -> ([f32; 3], [f32; 3]) {
+    Hearing::of(&listeners(world), at, Vec3::ZERO).ears
+}
+
+/// One sound as all the listeners hear it.
+///
+/// There is one pair of speakers for all of them. A sound is as loud as for the listener nearest to
+/// it; its side and its pitch are each listener's, weighed by how near they are. So a player's own
+/// engine is theirs alone, and a car that passes from one player to the other does not jump: at the
+/// halfway point, where the nearest changes, both weigh the same.
+struct Hearing {
+    ears: ([f32; 3], [f32; 3]),
+    /// The Doppler shift.
+    pitch: f32,
+}
+
+impl Hearing {
+    /// `listeners` is not empty.
+    fn of(listeners: &[Listener], at: Vec3, velocity: Vec3) -> Self {
+        if let [one] = listeners {
+            return Self {
+                ears: one.ears(),
+                pitch: one.doppler(at, velocity),
+            };
+        }
+        let nearest = listeners
+            .iter()
+            .min_by(|a, b| a.position.distance(at).total_cmp(&b.position.distance(at)))
+            .copied()
+            .unwrap_or_default();
+        let (mut side, mut pitch) = (0.0, 0.0);
+        for (listener, share) in listeners.iter().zip(shares(listeners, at)) {
+            let toward = (at - listener.position).normalize_or_zero();
+            side += share * listener.right.dot(toward);
+            pitch += share * listener.doppler(at, velocity);
+        }
+        let toward = (at - nearest.position).normalize_or_zero();
+        let mut ears = nearest;
+        if toward != Vec3::ZERO {
+            // Ears as far away as the nearest's, turned until the sound is at that side of them.
+            let side = side.clamp(-1.0, 1.0);
+            let across = toward.any_orthonormal_vector();
+            ears.right = toward * side + across * (1.0 - side * side).sqrt();
+        }
+        Self {
+            ears: ears.ears(),
+            pitch,
+        }
+    }
+}
+
+/// How much of what is heard at `at` is each listener's; together 1. Twice as far is a sixteenth.
+fn shares(listeners: &[Listener], at: Vec3) -> Vec<f32> {
+    // Nearer than this one is as near as can be.
+    const NEAR: f32 = 0.5;
+    let far = |l: &Listener| l.position.distance(at).max(NEAR);
+    let nearest = listeners.iter().map(far).fold(f32::INFINITY, f32::min);
+    let weights: Vec<f32> = listeners
+        .iter()
+        .map(|l| (nearest / far(l)).powi(4))
+        .collect();
+    let all: f32 = weights.iter().sum();
+    weights.into_iter().map(|w| w / all).collect()
+}
+
+/// How far `at` is from the listener nearest to it.
+fn nearest_distance(listeners: &[Listener], at: Vec3) -> f32 {
+    listeners
+        .iter()
+        .map(|l| l.position.distance(at))
+        .fold(f32::INFINITY, f32::min)
 }
 
 /// Everything audio does in one frame of a running game.
@@ -184,17 +335,21 @@ pub fn game_audio_frame(world: &mut World) {
 /// the mix's reverb is that zone's, its wet part scaled by how far in they are; on leaving the
 /// last zone it is taken off. The zone heard is kept in
 /// [`ActiveReverbZone`](gizmo_audio::ActiveReverbZone). With no zone heard now or last frame the
-/// reverb is not touched, so a game that sets it by hand keeps it.
+/// reverb is not touched, so a game that sets it by hand keeps it. The mix has one reverb: with
+/// [several listeners](listeners) a zone is heard as much as they are in it on average.
 fn reverb_zones(world: &mut World) {
     use gizmo_audio::{ActiveReverbZone, ReverbZone};
-    let ear = listener(world).position;
+    let ears = listeners(world);
     let heard: Option<(u32, gizmo_audio::reverb::Reverb)> = {
         let zones = world.query::<(Entity, &ReverbZone, &Transform)>();
         zones
             .iter()
             .filter_map(|(entity, zone, transform)| {
-                let local = transform.rotation.inverse() * (ear - transform.position);
-                let weight = zone.weight(local.to_array());
+                let inside = |l: &Listener| {
+                    let local = transform.rotation.inverse() * (l.position - transform.position);
+                    zone.weight(local.to_array())
+                };
+                let weight = ears.iter().map(inside).sum::<f32>() / ears.len() as f32;
                 (weight > 0.0).then_some((entity.id(), zone.reverb, weight))
             })
             .max_by(|a, b| a.2.total_cmp(&b.2))
@@ -313,7 +468,7 @@ fn occlude(world: &mut World) {
     let Some(rule) = world.get_resource::<SoundOcclusion>().map(|r| *r) else {
         return;
     };
-    let ear = listener(world).position;
+    let ears = listeners(world);
     let playing: Vec<(u64, f32)> = {
         let sources = world.query::<(Entity, &AudioSource, &Transform)>();
         sources
@@ -321,8 +476,19 @@ fn occlude(world: &mut World) {
             .filter_map(|(entity, source, at)| {
                 let sink = source._internal_sink_id?;
                 // Past its reach it is silent anyway.
-                (source.is_3d && at.position.distance(ear) < source.max_distance)
-                    .then(|| (sink, rule.between(world, ear, at.position, Some(entity))))
+                if !source.is_3d || nearest_distance(&ears, at.position) >= source.max_distance {
+                    return None;
+                }
+                let kept = ears
+                    .iter()
+                    .zip(shares(&ears, at.position))
+                    // A hundredth of a sound is not worth its rays.
+                    .filter(|(_, share)| *share > 0.01)
+                    .map(|(l, share)| {
+                        share * rule.between(world, l.position, at.position, Some(entity))
+                    })
+                    .sum();
+                Some((sink, kept))
             })
             .collect()
     };
@@ -486,7 +652,7 @@ fn spatial(world: &mut World) {
         let mut now = heard.unwrap_or_default();
         limit(world, &rule, &mut now);
         spatial_sources(world, Some(&now));
-        let ears = listener(world).ears();
+        let ears = ears_toward(world, now.at);
         if let Some(mut audio) = world.get_resource_mut::<AudioManager>() {
             now.murmur(&rule, &mut audio, ears);
         }
@@ -508,7 +674,7 @@ fn spatial(world: &mut World) {
 
 /// Ranks what sounds, or is about to, by how loud it is at the ears.
 fn limit(world: &mut World, rule: &SoundLimit, heard: &mut Heard) {
-    let ear = listener(world).position;
+    let ears = listeners(world);
     let dt = world
         .get_resource::<gizmo_core::time::Time>()
         .map_or(1.0 / 60.0, |t| t.raw_dt());
@@ -518,7 +684,7 @@ fn limit(world: &mut World, rule: &SoundLimit, heard: &mut Heard) {
         .filter(|(_, s, _)| s.is_3d && (s._internal_sink_id.is_some() || should_autostart(s)))
         .map(|(entity, s, at)| {
             // As `spatial_gain` has it at the ears, rodio's own part cancelled.
-            let distance = at.position.distance(ear);
+            let distance = nearest_distance(&ears, at.position);
             let taper = if s.max_distance > 0.0 {
                 (1.0 - distance / s.max_distance).max(0.0)
             } else {
@@ -545,10 +711,7 @@ fn spatial_sources(world: &mut World, heard: Option<&Heard>) {
 
     // Kamerayı (Listener/Dinleyici) bul — script komut yolu da aynı fonksiyonu çağırıyor.
     let transforms = world.query::<&Transform>();
-    let ear = listener(world);
-    let listener_pos = ear.position;
-    let listener_vel = ear.velocity;
-    let (left_ear_arr, right_ear_arr) = ear.ears();
+    let listeners = listeners(world);
 
     let source_ids: Vec<Entity> = world
         .query::<(Entity, &AudioSource)>()
@@ -575,6 +738,9 @@ fn spatial_sources(world: &mut World, heard: Option<&Heard>) {
 
         // What `SoundLimit` leaves of it; the component keeps the volume the game gave it.
         source.volume *= heard.and_then(|h| h.share.get(&id).copied()).unwrap_or(1.0);
+
+        let heard_as = Hearing::of(&listeners, t.position, velocity(world, id));
+        let (left_ear_arr, right_ear_arr) = heard_as.ears;
 
         // Eğer ses henüz çalmıyorsa ve otomatik başlatılacaksa
         if should_autostart(&source) {
@@ -633,34 +799,7 @@ fn spatial_sources(world: &mut World, heard: Option<&Heard>) {
             );
 
             // 2. Doppler Etkisi (Pitch Shift)
-            let emitter_vel = velocity(world, id);
-
-            let speed_of_sound = 343.0; // m/s havada ses hızı
-
-            // Dinleyici ile kaynak arasındaki yön vektörü
-            let diff = t.position - listener_pos;
-            let dist = diff.length();
-
-            if dist > 0.1 {
-                // Sıfıra bölünmeyi önle
-                let dir = diff / dist;
-
-                // Göreceli hızları hesapla (Birbirlerine doğru hızlar pozitiftir)
-                let listener_speed_towards_emitter = listener_vel.dot(dir);
-                let emitter_speed_towards_listener = emitter_vel.dot(-dir); // Emitter dinleyiciye gidiyorsa negatif yön
-
-                // Doppler formülü: f' = f * (v + v_r) / (v - v_s)
-                let mut doppler_factor: f32 = (speed_of_sound + listener_speed_towards_emitter)
-                    / (speed_of_sound - emitter_speed_towards_listener).max(1.0);
-
-                // Mantık hatalarını önlemek için kelepçele (Aşırı hızlarda pitch bozulmasını engeller)
-                doppler_factor = doppler_factor.clamp(0.5, 2.0);
-
-                let final_pitch = source.pitch * doppler_factor;
-                audio.set_pitch(sink_id, final_pitch);
-            } else {
-                audio.set_pitch(sink_id, source.pitch);
-            }
+            audio.set_pitch(sink_id, source.pitch * heard_as.pitch);
         }
     }
 }
@@ -928,6 +1067,127 @@ mod tests {
                 "yaw {yaw:.2}: a sound on the right was nearer the LEFT ear"
             );
         }
+    }
+
+    /// A split screen: two players, each with ears, a camera behind each and a minimap over both.
+    fn two_players(world: &mut World, apart: f32) -> [Entity; 2] {
+        use gizmo_renderer::components::Viewport;
+        use gizmo_renderer::Camera;
+        let mut camera = |at: Vec3, yaw: f32, pitch: f32, primary: bool, x: f32| {
+            let entity = world.spawn();
+            let camera = Camera::new(1.0, 0.1, 1000.0, primary);
+            world.add_component(
+                entity,
+                camera.with_viewport(Viewport::new(x, 0.0, 0.5, 1.0)),
+            );
+            world.add_component(
+                entity,
+                Transform::new(at).with_rotation(Camera::rotation_from(yaw, pitch)),
+            );
+        };
+        let (a, b) = (Vec3::ZERO, Vec3::new(apart, 0.0, 0.0));
+        // The first looks along -Z, the second the other way.
+        let quarter = std::f32::consts::FRAC_PI_2;
+        for (at, yaw, primary, x) in [(a, -quarter, true, 0.0), (b, quarter, false, 0.5)] {
+            let ahead = Camera::rotation_from(yaw, 0.0) * -Vec3::Z;
+            camera(at - ahead * 5.0 + Vec3::Y * 2.0, yaw, -0.3, primary, x);
+        }
+        camera(Vec3::new(0.0, 200.0, 0.0), 1.0, -1.5, false, 0.0);
+        [a, b].map(|at| world.spawn_bundle((Transform::new(at), AudioListener)))
+    }
+
+    /// **Every player of a split screen has ears.** Two of them, back to back and 300 m apart: a sound
+    /// beside the second is as loud as one beside the first, and on the side that player sees it on.
+    /// Discriminating: with only the first heard, what is beside the second is past its reach.
+    #[test]
+    fn a_split_screen_is_heard_from_each_player() {
+        const RATE: u32 = 8_000;
+        let tone: Vec<f32> = (0..RATE)
+            .map(|i| (std::f32::consts::TAU * 200.0 * i as f32 / RATE as f32).sin() * 0.5)
+            .collect();
+        // Left and right level of a sound at `at`.
+        let heard = |at: Vec3| {
+            let (mut audio, mut mix) = AudioManager::offline(2, RATE);
+            audio.load_samples("tone", &tone, RATE);
+            let mut world = World::new();
+            world.insert_resource(audio);
+            two_players(&mut world, 300.0);
+            world.spawn_bundle((Transform::new(at), AudioSource::new("tone").with_loop(true)));
+            game_audio_frame(&mut world);
+            mix.pull(RATE as usize / 10);
+            let out = mix.pull(RATE as usize / 2);
+            [0, 1].map(|ear| {
+                let one = out.iter().skip(ear).step_by(2);
+                (one.map(|s| s * s).sum::<f32>() * 2.0 / out.len() as f32).sqrt()
+            })
+        };
+        let first = heard(Vec3::new(3.0, 0.0, 0.0));
+        // To the second's right, which is the world's left.
+        let second = heard(Vec3::new(297.0, 0.0, 0.0));
+        assert!(first[1] > first[0] && first[1] > 0.05, "{first:?}");
+        for ear in [0, 1] {
+            assert!(
+                (first[ear] - second[ear]).abs() < 0.01,
+                "beside the first {first:?}, beside the second {second:?}"
+            );
+        }
+    }
+
+    /// **A sound that goes from one player to the other does not jump.** Neither its side nor its
+    /// pitch, where the nearest listener changes and the two hear it on opposite sides and moving
+    /// opposite ways.
+    #[test]
+    fn a_sound_passes_between_two_listeners_without_a_jump() {
+        let mut world = World::new();
+        two_players(&mut world, 40.0);
+        let listeners = listeners(&world);
+        let hears = |x: f32| {
+            let at = Vec3::new(x, 0.0, 4.0);
+            let heard = Hearing::of(&listeners, at, Vec3::new(60.0, 0.0, 0.0));
+            let [left, right] = [heard.ears.0, heard.ears.1].map(|e| Vec3::from(e).distance(at));
+            (left - right, heard.pitch)
+        };
+        let mut last = hears(0.0);
+        let mut turned = 0.0f32;
+        for step in 1..=4000 {
+            let now = hears(step as f32 * 0.01);
+            assert!(
+                (now.0 - last.0).abs() < 0.002 && (now.1 - last.1).abs() < 0.002,
+                "at {} m: {last:?} then {now:?}",
+                step as f32 * 0.01
+            );
+            turned = turned.max((now.1 - 1.0).abs());
+            last = now;
+        }
+        assert!(turned > 0.1, "and it is shifted at all: {turned}");
+    }
+
+    /// Ears turn as the view of their own player, not as the first camera or the minimap's; players
+    /// who share one screen all turn as it does.
+    #[test]
+    fn each_listener_is_turned_as_its_own_view() {
+        use gizmo_renderer::Camera;
+        let mut world = World::new();
+        // Side by side, each camera nearly as near to the other's player.
+        two_players(&mut world, 2.0);
+        let rights: Vec<Vec3> = listeners(&world).iter().map(|l| l.right).collect();
+        assert!(rights[0].dot(Vec3::X) > 0.999 && rights[1].dot(-Vec3::X) > 0.999);
+
+        let mut world = World::new();
+        let camera = world.spawn();
+        world.add_component(camera, Camera::new(1.0, 0.1, 1000.0, true));
+        world.add_component(
+            camera,
+            Transform::new(Vec3::Y * 9.0).with_rotation(Camera::rotation_from(0.7, -1.0)),
+        );
+        for x in [0.0, 4.0, 8.0] {
+            world.spawn_bundle((Transform::new(Vec3::X * x), AudioListener));
+        }
+        let shared = listeners(&world);
+        assert_eq!(shared.len(), 3);
+        assert!(shared
+            .iter()
+            .all(|l| l.right.dot(Camera::right_from(0.7)) > 0.999));
     }
 
     /// A third-person camera hangs behind the character: with an `AudioListener` on the

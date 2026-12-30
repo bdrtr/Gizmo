@@ -322,6 +322,15 @@ the first write (Unity's material instance — a hidden un-sharing).
 >    its half extent past the sheet is on the face still: tiles of ground meet at such edges, and a
 >    ball rolling over the seam was bumped up 17 mm without that. A heightfield's border is not open.
 >    Left: 7 of 400 thrown at 60 Hz and 5 at 120 stand up to 13 substeps, rocking on the edge.
+>
+> 15. ~~**A split screen had one pair of ears.**~~ However many entities carried an `AudioListener` the
+>    first was heard from, so the second player heard their own car from where the first one's was:
+>    past its reach, not at all. *Found and closed 2026-12-30*, writing `dugum`. Each of them hears now
+>    (`systems::audio::listeners`), turned as the view nearest to it. The speakers are one pair, so a
+>    sound is as loud as for the nearest and its side and its Doppler shift are each one's, weighed by
+>    how near they are (`Hearing`): it does not jump where the nearest changes. A split screen's cameras
+>    are not listeners by themselves, since a minimap is such a camera too. Left: the mix has one
+>    reverb, so a zone only one of two players is in is heard at half by both.
 
 > **2026-11-22 — five open items, each a piece of work of its own** *(all closed by 2026-11-23, with the three added after them)*. Found while splitting the
 > god functions and building `misket` and `rampa`; written down here so they are not lost, not as

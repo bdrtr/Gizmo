@@ -50,6 +50,11 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A split screen is heard from each player.** Every entity with an `AudioListener` has ears; only the first had. A
+  sound is as loud as for the nearest one, its side and Doppler shift are blended by nearness so it passes from one
+  player to the other without a jump, and each one's ears turn as the view nearest to it.
+  `systems::audio::{listeners, ears_toward}`: all of them, and the ears to give `AudioManager::play_3d`. A game that
+  carries several `AudioListener`s and meant the first alone takes the rest off.
 - **A minimap that follows the player and turns with the camera**: `Minimap::view` shows a `MinimapView` (a centre, the
   metres across, which way is up, `round()` for a disc) of the canvas, clicks and the view outline included;
   `gizmo::rts::camera_heading` is the way the camera looks along the ground.

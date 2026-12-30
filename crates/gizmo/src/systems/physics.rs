@@ -722,9 +722,9 @@ fn play_break_sounds(
     let Some(mut audio) = world.get_resource_mut::<gizmo_audio::AudioManager>() else {
         return;
     };
-    let (left, right) = crate::systems::audio::listener(world).ears();
     for b in breaks {
         if let Some(name) = &b.sound {
+            let (left, right) = crate::systems::audio::ears_toward(world, b.position);
             if let Err(e) = audio.play_3d(name, b.position.to_array(), left, right) {
                 tracing::warn!(sound = %name, error = %e, "[Physics] a break's sound could not be played");
             }
