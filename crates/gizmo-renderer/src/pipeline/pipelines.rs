@@ -709,7 +709,7 @@ impl SceneDefs {
 /// place (hot reload); on the forward-only path under that path's, from the compiled-in copy.
 /// `defs` are set over the path's own.
 #[cfg(not(gizmo_forward_only))]
-fn path_shader(
+pub(crate) fn path_shader(
     device: &wgpu::Device,
     file: &str,
     source: &str,
@@ -726,7 +726,7 @@ fn path_shader(
 }
 
 #[cfg(gizmo_forward_only)]
-fn path_shader(
+pub(crate) fn path_shader(
     device: &wgpu::Device,
     file: &str,
     source: &str,

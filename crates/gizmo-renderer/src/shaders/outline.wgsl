@@ -11,13 +11,18 @@
 struct OutlineParams {
     // rgb = the lines' colour, a = how much they cover
     color: vec4<f32>,
-    // x = width in pixels, y = the step in metres
+    // x = width in pixels, y = the step in metres, z = 1 while `t_lit_depth` holds this view's
     shape: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> scene: SceneUniforms;
 @group(1) @binding(0) var t_depth: texture_depth_2d;
+#ifdef LIT_DEPTH
+// The depth as the lit surfaces left it, before the unlit ones: no G-buffer on the forward-only path.
+@group(1) @binding(1) var t_lit_depth: texture_depth_2d;
+#else
 @group(1) @binding(1) var t_position_rel_camera: texture_2d<f32>;
+#endif
 @group(1) @binding(2) var t_depth_before: texture_depth_2d;
 @group(1) @binding(3) var<uniform> params: OutlineParams;
 
@@ -101,12 +106,20 @@ fn line_at(here: vec2<i32>, layer: bool) -> vec3<f32> {
                     continue;
                 }
             } else {
-                // Of the lit surfaces alone: an unlit line or label in front is in no G-buffer.
+                // Of the lit surfaces alone.
+#ifdef LIT_DEPTH
+                // (what is unlit in front of them changed the depth they left)
+                if (params.shape.z > 0.5 && near != textureLoad(t_lit_depth, at, 0)) {
+                    continue;
+                }
+#else
+                // (an unlit line or label in front is in no G-buffer)
                 let lit = textureLoad(t_position_rel_camera, at, 0);
                 let lit_away = dot(lit.xyz, scene.camera_forward.xyz);
                 if (abs(lit.w) < 0.5 || abs(lit_away - away) > 0.01 * away) {
                     continue;
                 }
+#endif
             }
             covered = max(covered, cover);
             if (near < nearest) {

@@ -12,6 +12,7 @@ mod pipelines;
 pub(crate) mod shaders;
 mod uniforms;
 
+pub(crate) use pipelines::path_shader;
 pub use shaders::load_shader;
 pub use shaders::load_shader_composed;
 #[cfg(gizmo_forward_only)]

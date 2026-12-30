@@ -101,6 +101,25 @@ pub fn record_forward_and_fluid(
             uploaded_instances,
             baked,
         );
+        // Without a G-buffer the lines tell the lit surfaces by the depth those left: what is unlit is drawn
+        // after them, in a pass of its own (`Renderer::keep_lit_depth_for_outline`).
+        let unlit_after = |item: &DrawItem| {
+            cfg!(gizmo_forward_only)
+                && outlined
+                && !item.is_skybox
+                && !item.is_backdrop
+                && !item.in_gbuffer(BakedRoute::GBuffer)
+        };
+        #[cfg(gizmo_forward_only)]
+        let unlit = outlined
+            && (renderer.gpu_physics.is_some()
+                || draw_items[..world_end]
+                    .iter()
+                    .any(|item| unlit_after(item) && item.camera_count > 0));
+        #[cfg(gizmo_forward_only)]
+        if outlined && !unlit {
+            renderer.keep_lit_depth_for_outline(encoder, false);
+        }
         let mut render_pass = begin_forward_pass(encoder, renderer, hdr_load, depth_load);
         draw_environment_sky(&mut render_pass, renderer);
         draw_forward_items(
@@ -109,6 +128,7 @@ pub fn record_forward_and_fluid(
             &draw_items[..world_end],
             uploaded_instances,
             baked,
+            |item| !unlit_after(item),
         );
         #[cfg(gizmo_forward_only)]
         redraw_under_decals(
@@ -119,6 +139,22 @@ pub fn record_forward_and_fluid(
             baked,
             inv_view_proj,
         );
+
+        #[cfg(gizmo_forward_only)]
+        if unlit {
+            drop(render_pass);
+            renderer.keep_lit_depth_for_outline(encoder, true);
+            render_pass =
+                begin_forward_pass(encoder, renderer, wgpu::LoadOp::Load, wgpu::LoadOp::Load);
+            draw_forward_items(
+                &mut render_pass,
+                renderer,
+                &draw_items[..world_end],
+                uploaded_instances,
+                baked,
+                unlit_after,
+            );
+        }
 
         // Draw GPU Physics Spheres!
         if let Some(physics) = &renderer.gpu_physics {
@@ -185,6 +221,7 @@ pub fn record_forward_and_fluid(
                 &draw_items[world_end..water_end],
                 uploaded_instances,
                 baked,
+                |_| true,
             );
         }
         // The water before a camera inside it: over the frame with the surface in it, ahead of what blends —
@@ -217,6 +254,7 @@ pub fn record_forward_and_fluid(
                 &draw_items[water_end..],
                 uploaded_instances,
                 baked,
+                |_| true,
             );
         }
         if layered {
@@ -593,7 +631,7 @@ fn begin_forward_pass<'e>(
     render_pass
 }
 
-/// Draws these items, in order, with the forward pipeline each one asks for — through a
+/// Draws the `wanted` of these items, in order, with the forward pipeline each one asks for — through a
 /// [`PassPlan`](super::plan::PassPlan), which binds what changes only and draws a run of items
 /// sharing a pipeline, a material and a buffer as one multi-draw.
 fn draw_forward_items(
@@ -602,10 +640,11 @@ fn draw_forward_items(
     draw_items: &[DrawItem],
     uploaded_instances: u32,
     baked: BakedRoute,
+    wanted: impl Fn(&DrawItem) -> bool,
 ) {
     let mut plan = super::plan::PassPlan::default()
         .with_instances(BG_INSTANCE, renderer.scene.view_instance_bind_group());
-    for item in draw_items {
+    for item in draw_items.iter().filter(|item| wanted(item)) {
         // `ShadowCasting::Only`: casts, is not drawn — by this pass either, which until 2026-11-11 did
         // not ask, so a shadow-only draw stood in the picture whenever it was drawn forward: blended,
         // unlit, baked-lit, a game's own, and everything on the forward-only path. Its wireframe goes
