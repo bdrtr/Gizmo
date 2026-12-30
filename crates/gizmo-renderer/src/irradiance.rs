@@ -98,7 +98,7 @@ struct Baked {
 }
 
 /// Floats the probes take in the reflection uniform: a header vec4, then three vec4s per probe slot.
-const PROBE_SLOT_FLOATS: usize = 4 + 12 * crate::reflection::MAX_PROBES;
+pub(crate) const PROBE_SLOT_FLOATS: usize = 4 + 12 * crate::reflection::MAX_PROBES;
 
 /// Floats in the reflection uniform: the probes, then the rooms ([`crate::interior`]).
 pub(crate) const REFLECTION_FLOATS: usize = PROBE_SLOT_FLOATS + crate::interior::INTERIOR_FLOATS;
@@ -581,9 +581,7 @@ impl IrradianceState {
 
     /// The rooms the sky does not light, from now on. See [`crate::interior`].
     pub fn set_interiors(&mut self, queue: &wgpu::Queue, rooms: &[crate::interior::Interior]) {
-        let data = crate::interior::pack(rooms);
-        let at = (PROBE_SLOT_FLOATS * std::mem::size_of::<f32>()) as u64;
-        queue.write_buffer(&self.reflection_params, at, bytemuck::cast_slice(&data));
+        crate::interior::write(queue, &self.reflection_params, rooms);
     }
 
     /// Uploads a baked grid, reallocating only if it needs more room.

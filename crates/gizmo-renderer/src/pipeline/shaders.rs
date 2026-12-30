@@ -100,6 +100,8 @@ pub(crate) fn native_render_defs() -> HashMap<String, ShaderDefValue> {
         // The forward pass's sixth group (the native device asks for six): the irradiance
         // volume's group, for its reflection probes. The web has no group left, so no `PROBES`.
         ("PROBES".to_string(), ShaderDefValue::Bool(true)),
+        // And the rooms the sky does not light, behind them in the same uniform (`crate::interior`).
+        ("ROOMS".to_string(), ShaderDefValue::Bool(true)),
         ("REFLECTION_GROUP".to_string(), ShaderDefValue::UInt(5)),
         (
             "REFLECTION_TEXTURE_BINDING".to_string(),

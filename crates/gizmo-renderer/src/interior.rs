@@ -10,8 +10,9 @@
 //! box, and is handed over each frame: [`Renderer::set_interiors`](crate::Renderer::set_interiors).
 //! A [`ReflectionProbe`](crate::components::ReflectionProbe) in the room still wins for reflections.
 //!
-//! The deferred path's, and the transparent surfaces drawn over it; the forward-only path (a
-//! browser's, a phone's) lights a room as it always did.
+//! Every lit surface, on either path. On the forward-only one (a browser's, a phone's) the lit pipelines
+//! are built for rooms when the first one comes, so it is some frames before that one darkens; in a
+//! browser, at once.
 
 use gizmo_math::{Quat, Vec3};
 
@@ -78,6 +79,12 @@ pub(crate) fn pack(rooms: &[Interior]) -> [f32; INTERIOR_FLOATS] {
         out[16..19].copy_from_slice(&[ambient.x, ambient.y, ambient.z]);
     }
     data
+}
+
+/// Puts the rooms in the reflection uniform, behind the probes.
+pub(crate) fn write(queue: &wgpu::Queue, uniform: &wgpu::Buffer, rooms: &[Interior]) {
+    let at = std::mem::size_of::<[f32; crate::irradiance::PROBE_SLOT_FLOATS]>() as u64;
+    queue.write_buffer(uniform, at, bytemuck::cast_slice(&pack(rooms)));
 }
 
 #[cfg(test)]
