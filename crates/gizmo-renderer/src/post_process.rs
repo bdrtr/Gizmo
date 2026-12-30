@@ -14,7 +14,8 @@ pub struct PostProcessState {
     pub post_params_bind_group_layout: wgpu::BindGroupLayout,
     /// Its bind group. Never rebuilt — the buffer outlives every resize.
     pub post_params_bind_group: wgpu::BindGroup,
-    /// The bloom's passes ([`BloomPipelines`]); `None` on the forward-only path, which has no bloom.
+    /// The bloom's passes ([`BloomPipelines`]); `None` on the forward-only path until a game asks for a
+    /// bloom there ([`Renderer::forward_only_bloom`](crate::Renderer::forward_only_bloom)).
     pub bloom_pipelines: Option<BloomPipelines>,
     /// The composite pass: tone map, add bloom, and apply DoF, grain, vignette and aberration.
     pub composite_pipeline: wgpu::RenderPipeline,
@@ -302,7 +303,8 @@ pub struct BloomChain {
 
 impl BloomChain {
     /// The chain for a `width × height` frame, each level's source group in `post_bgl` with `sampler`. A
-    /// texel on the forward-only path, which has no bloom: its composite binds it and never samples it.
+    /// texel on the forward-only path, whose composite never samples it until a game asks for a bloom
+    /// there ([`Renderer::forward_only_bloom`](crate::Renderer::forward_only_bloom)).
     pub fn new(
         device: &wgpu::Device,
         post_bgl: &wgpu::BindGroupLayout,
@@ -310,11 +312,20 @@ impl BloomChain {
         width: u32,
         height: u32,
     ) -> Self {
-        let ((w, h), levels) = if cfg!(gizmo_forward_only) {
-            ((1, 1), 1)
-        } else {
-            bloom_levels(width, height)
-        };
+        if cfg!(gizmo_forward_only) {
+            return Self::sized(device, post_bgl, sampler, 1, 1);
+        }
+        Self::sized(device, post_bgl, sampler, width, height)
+    }
+
+    fn sized(
+        device: &wgpu::Device,
+        post_bgl: &wgpu::BindGroupLayout,
+        sampler: &wgpu::Sampler,
+        width: u32,
+        height: u32,
+    ) -> Self {
+        let ((w, h), levels) = bloom_levels(width, height);
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("Bloom Chain"),
             size: wgpu::Extent3d {
@@ -361,11 +372,7 @@ impl BloomChain {
             .collect();
         // The flare's: its source's chain, from a quarter of the frame down to a sixteenth, and its target.
         let (fw, fh) = ((w / 2).max(1), (h / 2).max(1));
-        let flare_levels = if cfg!(gizmo_forward_only) {
-            1
-        } else {
-            3u32.min(fw.min(fh).ilog2() + 1)
-        };
+        let flare_levels = 3u32.min(fw.min(fh).ilog2() + 1);
         let chain = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("Lens Flare Source"),
             size: wgpu::Extent3d {
@@ -528,7 +535,7 @@ impl PostProcessState {
     /// of its own — weights that add to one, so the bloom holds the bright part's light at any scatter,
     /// tight at 0 and wide towards 1. Into [`BloomChain::view`]. Between the way down and the way up, the
     /// lens flare `flare` from the second level, into [`BloomChain::flare`] — cleared to black while its
-    /// intensity is 0. Nothing on the forward-only path.
+    /// intensity is 0. Nothing on the forward-only path without a bloom.
     pub fn record_bloom(
         &self,
         queue: &wgpu::Queue,
@@ -755,8 +762,8 @@ struct PostLayouts {
 impl PostLayouts {
     /// The composite reads the HDR image and its sampler (0, 1), the scene depth (2), the colour
     /// look-up table through binding 1's sampler (3, `crate::color_lut`) and the lens flare (4,
-    /// `BloomChain::flare`), and the fog of war's cells (5, `crate::fog_of_war`). The forward-only path's has no
-    /// flare and no bloom; its depth and the fog of war's cells are there for the fog of war.
+    /// `BloomChain::flare`), and the fog of war's cells (5, `crate::fog_of_war`). The forward-only path
+    /// reads the bloom and the flare only where a game asked for them there.
     fn new(device: &wgpu::Device) -> Self {
         use crate::descriptors::{buffer_entry, fragment_sampler, fragment_texture};
         use wgpu::{TextureSampleType as Sample, TextureViewDimension as Dim};
@@ -771,11 +778,9 @@ impl PostLayouts {
             fragment_texture(0, Dim::D2, filtered),
             fragment_sampler(1, wgpu::SamplerBindingType::Filtering),
         ];
-        #[allow(unused_mut)] // The desktop adds to it.
         let mut composite = image.to_vec();
         composite.push(fragment_texture(2, Dim::D2, Sample::Depth));
         composite.push(fragment_texture(3, Dim::D3, filtered));
-        #[cfg(not(gizmo_forward_only))]
         composite.push(fragment_texture(4, Dim::D2, filtered));
         composite.push(fragment_texture(5, Dim::D2, filtered));
         let uniform = [buffer_entry(
@@ -1084,8 +1089,8 @@ fn build_post_pipelines(
     surface_format: wgpu::TextureFormat,
     variant: CompositeVariant,
 ) -> (Option<BloomPipelines>, wgpu::RenderPipeline) {
-    // The bloom's, on the desktop path: the forward-only shader has no bloom to draw them from.
-    let bloom_pipelines = (!cfg!(gizmo_forward_only)).then(|| {
+    // The bloom's: on the forward-only path only where the game asked for one there.
+    let bloom_pipelines = (!cfg!(gizmo_forward_only) || variant.bloom).then(|| {
         let pipeline =
             |label: &str, layout: &wgpu::PipelineLayout, entry: &str, blend: wgpu::BlendState| {
                 device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -1286,6 +1291,11 @@ pub(crate) struct CompositeVariant {
     pub(crate) film_grain: bool,
     /// The colour look-up table's mode, 0 for none.
     pub(crate) color_lut: f32,
+    /// Whether the bloom and the lens flare are drawn at all ([`Renderer::forward_only_bloom`]); how strong
+    /// stays a parameter, so that a view without one beside a view with one builds nothing again.
+    ///
+    /// [`Renderer::forward_only_bloom`]: crate::Renderer::forward_only_bloom
+    pub(crate) bloom: bool,
 }
 
 impl Default for CompositeVariant {
@@ -1296,14 +1306,16 @@ impl Default for CompositeVariant {
             vignette: false,
             film_grain: false,
             color_lut: 0.0,
+            bloom: false,
         }
     }
 }
 
 impl CompositeVariant {
     /// What a frame's parameters ask for: the renderer's, or a camera's `PostProcess` grade on top.
-    pub(crate) fn of(uniforms: &PostProcessUniforms) -> Self {
+    pub(crate) fn of(uniforms: &PostProcessUniforms, bloom: bool) -> Self {
         Self {
+            bloom,
             tonemap_curve: uniforms.tonemap_curve,
             deband_dither: uniforms.deband_dither > 0.5,
             vignette: uniforms.vignette_intensity > 0.0,
@@ -1318,7 +1330,7 @@ impl CompositeVariant {
 /// pipeline constants. Call it once a frame with what is about to be written; it does nothing when nothing
 /// changed, and nothing on the desktop.
 pub fn sync_composite(renderer: &mut crate::Renderer, uniforms: &PostProcessUniforms) {
-    let wanted = CompositeVariant::of(uniforms);
+    let wanted = CompositeVariant::of(uniforms, renderer.forward_only_bloom);
     if !cfg!(gizmo_forward_only) || wanted == renderer.post.composite_variant {
         return;
     }
@@ -1328,7 +1340,8 @@ pub fn sync_composite(renderer: &mut crate::Renderer, uniforms: &PostProcessUnif
 }
 
 /// The source of the post shader: `display.wgsl` (the tone curves), `post_common.wgsl` (the parameters, the
-/// vignette and the dither, which both composites share) and then `main`, the composite itself.
+/// vignette and the dither, which both composites share), `post_bloom.wgsl` (the bloom's and the lens flare's
+/// passes) and then `main`, the composite itself.
 pub(crate) fn post_shader_source(common: &str, main: &str) -> String {
     // The height fog first (`fog.wgsl`, the scene's own function: the composite mixes a fog in the display
     // encoding) and the way to the display, without their import paths, which are the composer's and not WGSL.
@@ -1341,7 +1354,8 @@ pub(crate) fn post_shader_source(common: &str, main: &str) -> String {
     };
     let fog = plain(crate::pipeline::shaders::FOG_WGSL);
     let display = plain(crate::pipeline::shaders::DISPLAY_WGSL);
-    format!("{fog}\n{display}\n{common}\n{main}")
+    let bloom = include_str!("shaders/post_bloom.wgsl");
+    format!("{fog}\n{display}\n{common}\n{bloom}\n{main}")
 }
 
 /// The post shader this path draws with: the desktop's composite, read from disk first so it hot-reloads,
@@ -1476,7 +1490,7 @@ pub(crate) fn fow_texture(
 }
 
 /// The composite's group 1: the bloom, its sampler, the depth (depth of field on the desktop, the fog of
-/// war on both), the colour look-up table, the lens flare (the desktop's) and the fog of war's cells. Built on a resize and when a table is set.
+/// war on both), the colour look-up table, the lens flare and the fog of war's cells. Built on a resize and when a table is set.
 pub(crate) fn composite_bloom_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
@@ -1486,7 +1500,7 @@ pub(crate) fn composite_bloom_group(
     lut: &wgpu::TextureView,
     fow: &wgpu::TextureView,
 ) -> wgpu::BindGroup {
-    let shared = [
+    let entries = [
         wgpu::BindGroupEntry {
             binding: 0,
             resource: wgpu::BindingResource::TextureView(&bloom.view),
@@ -1507,18 +1521,11 @@ pub(crate) fn composite_bloom_group(
             binding: 5,
             resource: wgpu::BindingResource::TextureView(fow),
         },
-    ];
-    #[cfg(not(gizmo_forward_only))]
-    let entries = [
-        &shared[..],
-        &[wgpu::BindGroupEntry {
+        wgpu::BindGroupEntry {
             binding: 4,
             resource: wgpu::BindingResource::TextureView(&bloom.flare),
-        }],
-    ]
-    .concat();
-    #[cfg(gizmo_forward_only)]
-    let entries = shared.to_vec();
+        },
+    ];
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("composite_bloom_bind_group"),
         layout,
@@ -1546,14 +1553,14 @@ fn bloom_needed(intensity: f32, flare: &LensFlare) -> bool {
 }
 
 /// The bloom ([`PostProcessState::record_bloom`]), spread as [`Renderer::bloom_scatter`](crate::Renderer::bloom_scatter)
-/// says. The forward-only path has none, and a frame it would add nothing to — a bloom of 0 and no lens
+/// says. The forward-only path has none unless a game asks for it there, and a frame it would add nothing to — a bloom of 0 and no lens
 /// flare — skips it ([`PostProcessState::clear_bloom`] instead).
 pub fn run_bloom(renderer: &crate::Renderer, encoder: &mut wgpu::CommandEncoder) {
     // A bloom the composite multiplies by 0, and no flare: the chain would be drawn for nothing — 0.35
     // ms a frame at 1080p on a laptop's integrated GPU, measured 2026-11-24. What the composite reads
     // is cleared instead, so a level left from a frame that bloomed is not multiplied (`0 × ∞`).
     if renderer.post.bloom_pipelines.is_none() {
-        return; // The forward-only path has no bloom; its composite never samples the texel it binds.
+        return; // The forward-only path without a bloom: its composite never samples the texel it binds.
     }
     let written = f32::from_bits(
         renderer
@@ -1571,6 +1578,34 @@ pub fn run_bloom(renderer: &crate::Renderer, encoder: &mut wgpu::CommandEncoder)
         renderer.bloom_scatter,
         renderer.lens_flare,
     );
+}
+
+/// Makes the bloom's levels for the frame's size where the forward-only path draws one and has none of that
+/// size: the targets are made without them there ([`BloomChain::new`]).
+pub(crate) fn ensure_forward_bloom(renderer: &mut crate::Renderer) {
+    if !cfg!(gizmo_forward_only) || renderer.post.bloom_pipelines.is_none() {
+        return;
+    }
+    let frame = renderer.post.hdr_texture.size();
+    let ((w, h), _) = bloom_levels(frame.width, frame.height);
+    let held = renderer.post.bloom.texture.size();
+    if (held.width, held.height) == (w, h) {
+        return;
+    }
+    let device = &renderer.device;
+    let sampler = create_post_sampler(device);
+    let layout = &renderer.post.post_bind_group_layout;
+    let bloom = BloomChain::sized(device, layout, &sampler, frame.width, frame.height);
+    renderer.post.composite_bloom_bind_group = composite_bloom_group(
+        device,
+        &renderer.post.composite_bloom_bind_group_layout,
+        &bloom,
+        &sampler,
+        &renderer.depth_texture_view,
+        &renderer.post.lut_view,
+        &renderer.post.fow_view,
+    );
+    renderer.post.bloom = bloom;
 }
 
 /// How a final pass begins on `output`: cleared, unless it draws into a `region` that leaves some of
@@ -1712,6 +1747,7 @@ fn composite_constants(
         ("VIGNETTE", f64::from(u8::from(variant.vignette))),
         ("FILM_GRAIN", f64::from(u8::from(variant.film_grain))),
         ("COLOR_LUT", f64::from(variant.color_lut)),
+        ("BLOOM", f64::from(u8::from(variant.bloom))),
     ]
 }
 
@@ -1808,6 +1844,7 @@ mod srgb_tests {
             "VIGNETTE",
             "FILM_GRAIN",
             "COLOR_LUT",
+            "BLOOM",
         ] {
             assert!(
                 module

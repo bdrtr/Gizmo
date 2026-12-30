@@ -391,17 +391,21 @@ pub struct Renderer {
     pub bloom_intensity: f32,
     /// The luminance above which a texel blooms.
     pub bloom_threshold: f32,
+    /// Whether the bloom and the lens flare are drawn on the forward-only path — a browser's, a phone's.
+    /// Off by default: it is a dozen passes more, which a phone's GPU feels where a desktop's does not. On,
+    /// a frame there glows as the desktop's does, by the same settings. The desktop always draws them.
+    pub forward_only_bloom: bool,
     /// How far the bloom spreads, 0–1 ([`DEFAULT_BLOOM_SCATTER`](crate::post_process::DEFAULT_BLOOM_SCATTER)
     /// by default): the share each of its levels takes of the wider one below it, coming back up the
     /// chain ([`PostProcessState::record_bloom`](crate::post_process::PostProcessState::record_bloom)). 0 keeps
     /// the glow to the first level, a few pixels round a light; towards 1 it reaches across the frame. The
-    /// light it spreads is the same at any scatter. Native only, as is bloom.
+    /// light it spreads is the same at any scatter.
     pub bloom_scatter: f32,
     /// The lens flare ([`LensFlare`](crate::post_process::LensFlare)): ghosts and a halo of the frame's
-    /// brightest lights. None by default. Native only, as is bloom.
+    /// brightest lights. None by default. On the forward-only path, with its bloom.
     pub lens_flare: crate::post_process::LensFlare,
     /// How far below `bloom_threshold` bloom starts, as a share of it: 0 is a hard edge, 1 starts from
-    /// black. 0.3 is the curve this engine always had. Native only, as is bloom.
+    /// black. 0.3 is the curve this engine always had.
     pub bloom_softness: f32,
     /// Whether bloom replaces light rather than adding to it: the glow comes out of the light that made it,
     /// so a bright thing dims as it spreads and the total holds, where added it can only brighten.
@@ -2175,6 +2179,7 @@ impl Renderer {
         // The GPU timer's marks between the stages: `gpu.exposure`, `gpu.bloom`, `gpu.composite`; what
         // follows — the edge filters and the overlay — is the caller's to mark.
         self.gpu_mark(encoder, "gpu.exposure");
+        crate::post_process::ensure_forward_bloom(self);
         crate::post_process::run_bloom(self, encoder);
         self.gpu_mark(encoder, "gpu.bloom");
         {
