@@ -753,6 +753,8 @@ impl MinimapCanvas {
             (low & PAIR) | (high & !PAIR)
         };
         let radius = size.min_element() * 0.5;
+        let step = [along.x, along.y].map(|v| (f64::from(v) * 65_536.0) as i64);
+        let limit = [w, h].map(|n| (n as i64) << 16);
         for (y, row) in out.chunks_exact_mut(w * 4).enumerate() {
             // The columns the picture has: all of them, or the disc's, its soft edge with it.
             let (from, to) = if view.round {
@@ -766,25 +768,31 @@ impl MinimapCanvas {
             } else {
                 (0, w)
             };
-            let start = first + down * y as f32;
-            for (x, px) in row.as_chunks_mut::<4>().0[from..to].iter_mut().enumerate() {
-                let p = start + along * (from + x) as f32;
-                if !(p.x >= 0.0 && p.y >= 0.0 && p.x < size.x && p.y < size.y) {
+            // In 65 536ths of a canvas pixel, stepped in whole numbers along the row.
+            let fixed = |p: Vec2| [p.x, p.y].map(|v| (f64::from(v) * 65_536.0) as i64);
+            let [mut px, mut py] = fixed(first + down * y as f32 + along * from as f32);
+            for pixel in &mut row.as_chunks_mut::<4>().0[from..to] {
+                let (x, y) = (px, py);
+                (px, py) = (px.saturating_add(step[0]), py.saturating_add(step[1]));
+                if x < 0 || y < 0 || x >= limit[0] || y >= limit[1] {
                     continue;
                 }
-                // In 256ths of a pixel from the first one's middle.
-                let (qx, qy) = (
-                    ((p.x - 0.5).max(0.0) * 256.0) as i32 as usize,
-                    ((p.y - 0.5).max(0.0) * 256.0) as i32 as usize,
-                );
-                let at = (qy >> 8) * w + (qx >> 8);
-                let (fx, fy) = ((qx & 255) as u32, (qy & 255) as u32);
-                let right = usize::from((qx >> 8) + 1 < w);
-                let below = if (qy >> 8) + 1 < h { w } else { 0 };
-                let read = |at: usize| u32::from_le_bytes(texels[at]);
-                let top = mix(read(at), read(at + right), fx);
-                let bottom = mix(read(at + below), read(at + below + right), fx);
-                *px = mix(top, bottom, fy).to_le_bytes();
+                // From the first pixel's middle.
+                let (x, y) = ((x - 32_768).max(0) as usize, (y - 32_768).max(0) as usize);
+                let (column, line) = (x >> 16, y >> 16);
+                let (fx, fy) = ((x >> 8 & 255) as u32, (y >> 8 & 255) as u32);
+                let right = usize::from(column + 1 < w);
+                let above = &texels[line * w..][..w];
+                let below = if line + 1 < h {
+                    &texels[(line + 1) * w..][..w]
+                } else {
+                    above
+                };
+                let read = |line: &[[u8; 4]]| {
+                    let [a, b] = [line[column], line[column + right]];
+                    mix(u32::from_le_bytes(a), u32::from_le_bytes(b), fx)
+                };
+                *pixel = mix(read(above), read(below), fy).to_le_bytes();
             }
         }
         if let Some((corners, colour)) = outline {
@@ -796,13 +804,27 @@ impl MinimapCanvas {
         }
         if view.round {
             for (y, row) in out.chunks_exact_mut(w * 4).enumerate() {
-                for (x, px) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-                    let from = Vec2::new(x as f32 + 0.5, y as f32 + 0.5) - size * 0.5;
-                    let share = (radius - from.length() + 0.5).clamp(0.0, 1.0);
-                    if share < 1.0 {
-                        px[3] = (f32::from(px[3]) * share).round() as u8;
+                let dy = y as f32 + 0.5 - size.y * 0.5;
+                let row = row.as_chunks_mut::<4>().0;
+                let mut soften = |columns: std::ops::Range<usize>| {
+                    for x in columns {
+                        let from = Vec2::new(x as f32 + 0.5 - size.x * 0.5, dy);
+                        let share = (radius - from.length() + 0.5).clamp(0.0, 1.0);
+                        let alpha = &mut row[x][3];
+                        *alpha = (f32::from(*alpha) * share).round() as u8;
                     }
-                }
+                };
+                // The columns whole inside the disc, a pixel short of its edge, are as they are.
+                let within = (radius - 1.0).max(0.0).powi(2) - dy * dy;
+                let half = within.max(0.0).sqrt();
+                let middle = size.x * 0.5;
+                let (from, to) = if within > 0.0 {
+                    ((middle - half).ceil() as usize, (middle + half) as usize)
+                } else {
+                    (w, w)
+                };
+                soften(0..from.min(w));
+                soften(to.max(from).min(w)..w);
             }
         }
     }
@@ -1281,6 +1303,29 @@ mod tests {
             MinimapView::new(Vec2::ZERO, 1.0, Vec2::ZERO),
         ] {
             assert_eq!(bad, None);
+        }
+    }
+
+    /// A round view is the square one with each pixel's alpha its share of the disc, at every size.
+    #[test]
+    fn a_round_view_is_the_square_one_cut_to_a_disc() {
+        for (w, h) in [(1, 1), (2, 3), (7, 7), (64, 40), (63, 101)] {
+            let area = MinimapArea::centred(Vec2::splat(100.0), w, h).unwrap();
+            let mut c = MinimapCanvas::new(area);
+            c.set_base(|p| [p.x as u8, p.y as u8, 9, 200]);
+            let view = MinimapView::new(Vec2::ZERO, 20.0, Vec2::new(0.6, 0.8)).unwrap();
+            let (mut square, mut round) = (Vec::new(), Vec::new());
+            c.write_view(&view, None, &mut square);
+            c.write_view(&view.round(), None, &mut round);
+            let size = Vec2::new(w as f32, h as f32);
+            for (i, (a, b)) in square.chunks(4).zip(round.chunks(4)).enumerate() {
+                let (x, y) = (i as u32 % w, i as u32 / w);
+                let from = Vec2::new(x as f32 + 0.5, y as f32 + 0.5) - size * 0.5;
+                let share = (size.min_element() * 0.5 - from.length() + 0.5).clamp(0.0, 1.0);
+                let alpha = (f32::from(a[3]) * share).round() as u8;
+                assert_eq!(b[3], alpha, "{w} x {h}: ({x}, {y})");
+                assert!(alpha == 0 || a[..3] == b[..3]);
+            }
         }
     }
 

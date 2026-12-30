@@ -55,7 +55,8 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   0, so only the exception is marked. To a camera that does not see it, it is hidden as `IsHidden` hides: not drawn, no
   shadow, no light, no sprite, no decal (on the forward-only path decals are every camera's). Saved with the scene.
 - **`minimap_add_pane`: the minimap once for each player.** A `MinimapPane` shows the same painting through an image and a
-  `MinimapView` of its own; `minimap_place_pane` moves it. There was one minimap a world.
+  `MinimapView` of its own; `minimap_place_pane` moves it. There was one minimap a world. A turned view is written in
+  0.40 ms where it took 0.64 (256 × 256, on a busy laptop core).
 - **`ParticleEmitter::glow`**: how much of its light a particle gives off itself where the system's particles are lit
   (`GpuParticleSystem::lit`), so that sparks are bright beside shaded smoke. `GpuParticle::glow` takes the place of its
   `_padding`: a game that fills the record itself renames the field, `0.0` as it was.
