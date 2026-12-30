@@ -210,10 +210,10 @@ pub struct RollbackSession<T: Transport, S = ()> {
     /// *predicted* frontier and can change retroactively once the remote input for that
     /// tick lands.
     ///
-    /// The body set must stay fixed for the life of the session. Rollback restores
-    /// transforms/velocities/bodies/contacts/joints **by array index** and assumes
-    /// `entities` and `colliders` are untouched, so adding or removing a body mid-session
-    /// misaligns the SoA arrays and corrupts every subsequent restore.
+    /// Bodies may be added and removed from the input and the rule callbacks: a rollback over a
+    /// throw takes the body away again. Rows move when one is removed, so look a body up by its
+    /// handle, and keep the counter new handles are made from in [`state`](Self::state), where it
+    /// is rolled back too.
     pub world: PhysicsWorld,
 
     /// The game's own state, snapshotted with the world at the start of every tick and restored
@@ -554,6 +554,9 @@ impl<T: Transport, S: Clone> RollbackSession<T, S> {
         } else {
             ((self.remote_id, remote), (self.local_id, local))
         };
+        // What a query finds is part of the state both peers must share: asked of the bodies as they
+        // are, not of boxes that hold where this peer's rolled-back guesses took them.
+        self.world.refresh_queries();
         apply(&mut self.world, &mut self.state, first.0, first.1);
         apply(&mut self.world, &mut self.state, second.0, second.1);
         // `.ok()` fizik adımı hatasını (NaN/Inf) sessizce yutuyordu; davranışı koruyup (kareyi
@@ -561,6 +564,7 @@ impl<T: Transport, S: Clone> RollbackSession<T, S> {
         if let Err(e) = self.world.step(self.fixed_dt) {
             tracing::warn!(tick, error = ?e, "Fizik adımı başarısız");
         }
+        self.world.refresh_queries();
         rule(&mut self.world, &mut self.state);
     }
 
