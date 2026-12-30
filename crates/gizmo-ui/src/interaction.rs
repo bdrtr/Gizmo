@@ -58,6 +58,7 @@ pub fn ui_layer(world: &gizmo_core::World, entity: Entity) -> i32 {
 ///   the first element.
 /// - **Enter / Space / the south face button** click the focused element — its
 ///   [`Clicked`] is set for that frame, exactly as a mouse click would.
+/// - Any connected gamepad does this, not only the first: a menu two players share answers both.
 /// - The mouse moving over an element focuses it, so the two never disagree about which one is
 ///   current.
 /// - The focused element reads as [`Interaction::Hovered`] when the mouse is not pressing it, so
@@ -397,18 +398,20 @@ fn navigate(
         }
     }
 
-    let pad = input.gamepad();
-    let pad_just = |b: GamepadButton| pad.is_some_and(|p| p.is_just_pressed(b));
+    // Whichever pad: a second player's moves the menu too. An unplugged one's last frame is only
+    // releases, which nothing here reads.
+    let pads = || input.gamepads().iter();
+    let pad_just = |b: GamepadButton| pads().any(|p| p.is_just_pressed(b));
     let shift = input.is_key_pressed(key("lshift")) || input.is_key_pressed(key("rshift"));
     let tab = input.is_key_just_pressed(key("tab"));
     // Each direction held repeats (`HoldRepeat`): the key, the d-pad or the left stick pushed
     // past half its travel — a stick is what most hands are on, and a menu that only the d-pad
     // moved looked dead to them.
-    let pad_held = |b: GamepadButton| pad.is_some_and(|p| p.is_pressed(b));
+    let pad_held = |b: GamepadButton| pads().any(|p| p.is_pressed(b));
     let stick_held =
-        |a: GamepadAxis, d: AxisDirection| pad.is_some_and(|p| p.is_axis_beyond(a, d, STICK));
+        |a: GamepadAxis, d: AxisDirection| pads().any(|p| p.is_axis_beyond(a, d, STICK));
     let stick_just =
-        |a: GamepadAxis, d: AxisDirection| pad.is_some_and(|p| p.is_axis_just_beyond(a, d, STICK));
+        |a: GamepadAxis, d: AxisDirection| pads().any(|p| p.is_axis_just_beyond(a, d, STICK));
     const STICK: f32 = 0.5;
     const TOWARD: [(GamepadAxis, AxisDirection); 4] = [
         (GamepadAxis::LeftStickY, AxisDirection::Positive),
@@ -1189,6 +1192,49 @@ mod tests {
             "the stick stepped it to {value}"
         );
         assert_eq!(focused(&world), Some(low));
+    }
+
+    /// **The second player's pad works the menu as the first one's does.** Only the first connected
+    /// pad was read, so with two plugged in one of them could neither move the focus nor press.
+    #[test]
+    fn every_pad_walks_and_presses_the_menu() {
+        use gizmo_core::input::{GamepadAxis, GamepadButton, GamepadId};
+        let (mut world, [top, mid, _]) = menu();
+        let (first, second) = (GamepadId::new(0), GamepadId::new(1));
+        let with = |w: &mut gizmo_core::World, act: &dyn Fn(&mut Input)| {
+            {
+                let mut input = w.get_resource_mut::<Input>().unwrap();
+                input.begin_frame();
+                input.set_mouse_position(500.0, 500.0);
+                act(&mut input);
+            }
+            use gizmo_core::system::{IntoSystemConfig, Schedule};
+            let mut s = Schedule::new();
+            s.add_di_system(ui_interaction_system.into_config());
+            s.build();
+            s.run(w, 0.0);
+        };
+        with(&mut world, &|i| {
+            i.on_gamepad_connected(first, "one");
+            i.on_gamepad_connected(second, "two");
+            i.on_gamepad_button_pressed(second, GamepadButton::DPadDown);
+        });
+        assert_eq!(focused(&world), Some(top), "the second pad's d-pad");
+        with(&mut world, &|i| {
+            i.on_gamepad_button_released(second, GamepadButton::DPadDown);
+            i.on_gamepad_axis(second, GamepadAxis::LeftStickY, -1.0);
+        });
+        assert_eq!(focused(&world), Some(mid), "and its stick");
+        with(&mut world, &|i| {
+            i.on_gamepad_axis(second, GamepadAxis::LeftStickY, 0.0);
+            i.on_gamepad_button_pressed(second, GamepadButton::South);
+        });
+        assert!(clicked(&world, mid), "and its button");
+        with(&mut world, &|i| {
+            i.on_gamepad_button_released(second, GamepadButton::South);
+            i.on_gamepad_button_pressed(first, GamepadButton::DPadUp);
+        });
+        assert_eq!(focused(&world), Some(top), "the first pad still does");
     }
 
     /// Enter clicks the focused button for one frame and no other; the focused one reads Hovered.

@@ -300,15 +300,18 @@ impl InputBinding {
                 return Some(Self::MouseButton(button));
             }
         }
-        let pad = input.gamepad()?;
+        // Whichever pad was used; every pad's buttons before any pad's axes.
+        let pads = || input.gamepads().iter();
         for (_, button) in NAMED_GAMEPAD_BUTTONS {
-            if pad.is_just_pressed(*button) {
+            if pads().any(|p| p.is_just_pressed(*button)) {
                 return Some(Self::GamepadButton(*button));
             }
         }
         for (_, axis) in NAMED_GAMEPAD_AXES {
-            let value = pad.axis(*axis);
-            if value.abs() >= AXIS_CAPTURE_PUSH {
+            let value = pads()
+                .map(|p| p.axis(*axis))
+                .find(|v| v.abs() >= AXIS_CAPTURE_PUSH);
+            if let Some(value) = value {
                 return Some(Self::GamepadAxis {
                     axis: *axis,
                     direction: if value > 0.0 {
@@ -327,7 +330,7 @@ impl InputBinding {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::input::{GamepadAxis, GamepadButton, Input};
+    use crate::input::{GamepadAxis, GamepadButton, GamepadId, Input};
 
     fn round_trip(binding: InputBinding) {
         let name = binding_to_name(&binding).expect("nameable");
@@ -510,6 +513,32 @@ mod tests {
             None,
             "a held button must not keep re-capturing"
         );
+    }
+
+    /// **"Press a control" hears the second player's pad.** Only the first pad was read, though
+    /// `ActionMap` listens to any: their press was never captured.
+    #[test]
+    fn a_control_is_captured_from_whichever_pad() {
+        let (first, second) = (GamepadId::new(0), GamepadId::new(1));
+        let mut input = Input::new();
+        input.on_gamepad_connected(first, "one");
+        input.on_gamepad_connected(second, "two");
+        input.on_gamepad_button_pressed(second, GamepadButton::West);
+        assert_eq!(
+            InputBinding::captured_from(&input),
+            Some(InputBinding::GamepadButton(GamepadButton::West))
+        );
+        input.begin_frame();
+        input.on_gamepad_button_released(second, GamepadButton::West);
+        input.on_gamepad_axis(second, GamepadAxis::RightStickX, -1.0);
+        assert!(matches!(
+            InputBinding::captured_from(&input),
+            Some(InputBinding::GamepadAxis {
+                axis: GamepadAxis::RightStickX,
+                direction: AxisDirection::Negative,
+                ..
+            })
+        ));
     }
 
     /// A stick captured at 0.83 of travel must not bind an action that fires only past 0.83.
