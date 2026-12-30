@@ -2458,8 +2458,17 @@ a click in the world still selects.
 Not done / seen in the render: the minimap is a 256 × 256 canvas drawn at 240 px and sampled
 linearly, so the one-pixel outline and 3-pixel icons are a little soft (a canvas the size it is
 shown, or nearest sampling, is the game's choice); the fog's edge is the sight cells' staircase
-(3 pixels a 2 m cell); a minimap that turns with the camera is not offered (Sovereignty's north is
-always up).
+(3 pixels a 2 m cell); ~~a minimap that turns with the camera is not offered (Sovereignty's north is
+always up)~~.
+
+**One that follows and turns, 2026-12-30:** `Minimap::view` takes a `MinimapView` — a centre, the metres
+across, which world direction is up, and `round()` for a disc — and `camera_heading(world)` is the
+direction to give it, right at every pitch (from the camera's right, which stays level when it looks
+straight down). The canvas is painted north up as ever; `MinimapCanvas::write_view` reads it turned,
+filtered, clear past the map's edge, with the view outline drawn a pixel wide on the result, and a click
+or a drag goes through the same view, kept to the map. A new view is resampled and sent, 256 × 256 in
+0.6 ms (release, a loaded desktop), so a camera that turns pays it every frame and one that stands still
+nothing. Icons turn with the ground. Not measured on a phone.
 
 ### C16bh. What each player sees (2026-12-06, Sovereignty's roadmap [MOTOR #6]; `sis`)
 

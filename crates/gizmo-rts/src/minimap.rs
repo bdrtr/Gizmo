@@ -24,6 +24,9 @@
 //! 5. the **camera's view**: [`outline`](MinimapCanvas::outline) of the four ground points the
 //!    window's corners look at.
 //!
+//! A [`MinimapView`] shows a part of the canvas instead of all of it, turned as the game likes — round
+//! the player, the way the camera looks up the picture: [`MinimapCanvas::write_view`].
+//!
 //! No window, no GPU: the facade's `gizmo::rts` minimap widget puts the canvas on the screen and
 //! turns clicks on it into world points.
 //!
@@ -169,6 +172,115 @@ impl MinimapArea {
 
     fn pixels(&self) -> Vec2 {
         Vec2::new(self.width as f32, self.height as f32)
+    }
+}
+
+/// The part of a minimap that is shown, and which way is up: the ground round a point, turned — a
+/// minimap that follows the player and turns with the camera. The canvas stays north up and is painted
+/// as ever; this is how its pixels are read ([`MinimapCanvas::write_view`]), into a picture of the
+/// canvas's own size, and how a click on that picture is a world point
+/// ([`fraction_to_world`](Self::fraction_to_world)).
+///
+/// ```
+/// use gizmo_math::Vec2;
+/// use gizmo_rts::minimap::{MinimapArea, MinimapView};
+///
+/// let area = MinimapArea::centred(Vec2::splat(400.0), 200, 200).unwrap();
+/// // 100 m of ground round a player at (30, 10) who looks east (+X).
+/// let view = MinimapView::new(Vec2::new(30.0, 10.0), 100.0, Vec2::X).unwrap();
+/// // The middle of the picture's top edge is 50 m ahead, its right edge 50 m to the south (+Z).
+/// assert!(view.fraction_to_world(&area, Vec2::new(0.5, 0.0)).distance(Vec2::new(80.0, 10.0)) < 1e-3);
+/// assert!(view.fraction_to_world(&area, Vec2::new(1.0, 0.5)).distance(Vec2::new(30.0, 60.0)) < 1e-3);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MinimapView {
+    centre: Vec2,
+    across: f32,
+    up: Vec2,
+    round: bool,
+}
+
+impl MinimapView {
+    /// The ground round world `centre` (`x`, `z`), `across` metres from the picture's left edge to its
+    /// right, with the world direction `up` (`x`, `z`, of any length) up the picture: `(0, -1)` is
+    /// north up, a player's or a camera's heading turns the map with it. `None` when a number is not
+    /// finite, `across` is not above zero, or `up` has no direction.
+    #[must_use]
+    pub fn new(centre: Vec2, across: f32, up: Vec2) -> Option<Self> {
+        let up = up.try_normalize()?;
+        (centre.is_finite() && across.is_finite() && across > 0.0).then_some(Self {
+            centre,
+            across,
+            up,
+            round: false,
+        })
+    }
+
+    /// Cut to a disc, the largest the picture holds; outside it the picture is clear.
+    #[must_use]
+    pub fn round(mut self) -> Self {
+        self.round = true;
+        self
+    }
+
+    /// The world point in the middle.
+    #[must_use]
+    pub fn centre(&self) -> Vec2 {
+        self.centre
+    }
+
+    /// Metres from the left edge to the right.
+    #[must_use]
+    pub fn across(&self) -> f32 {
+        self.across
+    }
+
+    /// The world direction (`x`, `z`) up the picture, one long.
+    #[must_use]
+    pub fn up(&self) -> Vec2 {
+        self.up
+    }
+
+    /// Whether it is cut to a disc.
+    #[must_use]
+    pub fn is_round(&self) -> bool {
+        self.round
+    }
+
+    /// The world direction to the picture's right.
+    fn right(&self) -> Vec2 {
+        Vec2::new(-self.up.y, self.up.x)
+    }
+
+    /// The world point at a place on the picture, in pixels of `area`'s canvas (as
+    /// [`MinimapArea::pixel_to_world`] counts them).
+    #[must_use]
+    pub fn pixel_to_world(&self, area: &MinimapArea, pixel: Vec2) -> Vec2 {
+        let d = (pixel - area.pixels() * 0.5) * (self.across / area.width as f32);
+        self.centre + self.right() * d.x - self.up * d.y
+    }
+
+    /// Where a world point is on the picture, in pixels. Off the picture for a point out of view.
+    #[must_use]
+    pub fn world_to_pixel(&self, area: &MinimapArea, at: Vec2) -> Vec2 {
+        let d = (at - self.centre) * (area.width as f32 / self.across);
+        area.pixels() * 0.5 + Vec2::new(d.dot(self.right()), -d.dot(self.up))
+    }
+
+    /// The world point at a fraction of the picture, `(0, 0)` its top-left corner and `(1, 1)` its
+    /// bottom-right: what a click on it asks. Off the map where the view reaches past it.
+    #[must_use]
+    pub fn fraction_to_world(&self, area: &MinimapArea, fraction: Vec2) -> Vec2 {
+        self.pixel_to_world(area, fraction * area.pixels())
+    }
+
+    /// Whether the picture has anything at a fraction of it: everywhere inside it, or inside the disc
+    /// of a [`round`](Self::round) one.
+    #[must_use]
+    pub fn covers(&self, area: &MinimapArea, fraction: Vec2) -> bool {
+        let inside = fraction.cmpge(Vec2::ZERO).all() && fraction.cmplt(Vec2::ONE).all();
+        let from_middle = (fraction - 0.5) * area.pixels();
+        inside && (!self.round || from_middle.length() <= area.pixels().min_element() * 0.5)
     }
 }
 
@@ -609,6 +721,92 @@ impl MinimapCanvas {
         }
     }
 
+    /// The picture as `view` shows it, written to `out`: a picture of the canvas's size, each pixel
+    /// read from the canvas between its four nearest, clear (alpha 0) where the view reaches past the
+    /// map and outside a round view's disc. With an `outline`, its four world corners are joined by
+    /// lines in its colour, drawn on the picture and so a pixel wide however far it is zoomed in. The
+    /// canvas is left as it was.
+    ///
+    /// Icons are part of the canvas, so they turn and grow with the ground.
+    pub fn write_view(
+        &self,
+        view: &MinimapView,
+        outline: Option<([Vec2; 4], [u8; 4])>,
+        out: &mut Vec<u8>,
+    ) {
+        let area = &self.area;
+        let (w, h) = (area.width as usize, area.height as usize);
+        out.clear();
+        out.resize(w * h * 4, 0);
+        // The canvas pixel under the picture's: a step along X and along Y, from the first's middle.
+        let source = |p: Vec2| area.world_to_pixel(view.pixel_to_world(area, p));
+        let first = source(Vec2::splat(0.5));
+        let along = source(Vec2::new(1.5, 0.5)) - first;
+        let down = source(Vec2::new(0.5, 1.5)) - first;
+        let size = area.pixels();
+        let (texels, _) = self.pixels.as_chunks::<4>();
+        // Two channels at a time in one number, 16 bits apart: `a` to `b` by `f` 256ths.
+        const PAIR: u32 = 0x00ff_00ff;
+        let mix = |a: u32, b: u32, f: u32| {
+            let low = ((a & PAIR) * (256 - f) + (b & PAIR) * f) >> 8;
+            let high = ((a >> 8) & PAIR) * (256 - f) + ((b >> 8) & PAIR) * f;
+            (low & PAIR) | (high & !PAIR)
+        };
+        let radius = size.min_element() * 0.5;
+        for (y, row) in out.chunks_exact_mut(w * 4).enumerate() {
+            // The columns the picture has: all of them, or the disc's, its soft edge with it.
+            let (from, to) = if view.round {
+                let dy = y as f32 + 0.5 - size.y * 0.5;
+                let half = ((radius + 1.0).powi(2) - dy * dy).max(0.0).sqrt();
+                let middle = size.x * 0.5;
+                (
+                    (middle - half) as usize,
+                    ((middle + half) as usize + 1).min(w),
+                )
+            } else {
+                (0, w)
+            };
+            let start = first + down * y as f32;
+            for (x, px) in row.as_chunks_mut::<4>().0[from..to].iter_mut().enumerate() {
+                let p = start + along * (from + x) as f32;
+                if !(p.x >= 0.0 && p.y >= 0.0 && p.x < size.x && p.y < size.y) {
+                    continue;
+                }
+                // In 256ths of a pixel from the first one's middle.
+                let (qx, qy) = (
+                    ((p.x - 0.5).max(0.0) * 256.0) as i32 as usize,
+                    ((p.y - 0.5).max(0.0) * 256.0) as i32 as usize,
+                );
+                let at = (qy >> 8) * w + (qx >> 8);
+                let (fx, fy) = ((qx & 255) as u32, (qy & 255) as u32);
+                let right = usize::from((qx >> 8) + 1 < w);
+                let below = if (qy >> 8) + 1 < h { w } else { 0 };
+                let read = |at: usize| u32::from_le_bytes(texels[at]);
+                let top = mix(read(at), read(at + right), fx);
+                let bottom = mix(read(at + below), read(at + below + right), fx);
+                *px = mix(top, bottom, fy).to_le_bytes();
+            }
+        }
+        if let Some((corners, colour)) = outline {
+            let pixel = corners.map(|c| view.world_to_pixel(area, c));
+            for i in 0..4 {
+                let (from, to) = (pixel[i], pixel[(i + 1) % 4]);
+                draw_line(out, area.width, area.height, from, to, colour);
+            }
+        }
+        if view.round {
+            for (y, row) in out.chunks_exact_mut(w * 4).enumerate() {
+                for (x, px) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                    let from = Vec2::new(x as f32 + 0.5, y as f32 + 0.5) - size * 0.5;
+                    let share = (radius - from.length() + 0.5).clamp(0.0, 1.0);
+                    if share < 1.0 {
+                        px[3] = (f32::from(px[3]) * share).round() as u8;
+                    }
+                }
+            }
+        }
+    }
+
     /// The picture: RGBA8, top row first, `width × height × 4` bytes.
     #[must_use]
     pub fn pixels(&self) -> &[u8] {
@@ -1006,5 +1204,99 @@ mod tests {
             "wholly off the map: nothing"
         );
         c.outline([Vec2::NAN; 4], white);
+    }
+
+    /// North up, over the whole map, a view is the canvas itself.
+    #[test]
+    fn a_view_of_the_whole_map_north_up_is_the_canvas() {
+        let mut c = MinimapCanvas::new(area());
+        c.set_base(|p| [(p.x + 50.0) as u8, (p.y + 25.0) as u8, 7, 255]);
+        c.clear();
+        let view = MinimapView::new(Vec2::ZERO, 100.0, Vec2::new(0.0, -3.0)).unwrap();
+        let mut out = Vec::new();
+        c.write_view(&view, None, &mut out);
+        assert!(out == c.pixels());
+    }
+
+    /// Every way it is turned: what is ahead is up, what is to the right is right, as a player who
+    /// looks that way sees the ground; and the icon is where the mapping says, both ways.
+    #[test]
+    fn a_turned_view_has_ahead_up_and_right_right() {
+        let a = area();
+        let red = [255, 0, 0, 255];
+        for k in 0..16 {
+            let angle = k as f32 * std::f32::consts::TAU / 16.0;
+            let up = Vec2::from_angle(angle);
+            // Facing north (−Z), east (+X) is on the right.
+            let right = Vec2::new(-up.y, up.x);
+            let centre = Vec2::new(5.0, -3.0);
+            let view = MinimapView::new(centre, 40.0, up).unwrap();
+            // 40 m on 200 pixels: five pixels a metre.
+            for (at, pixel) in [
+                (centre + up * 8.0, Vec2::new(100.0, 10.0)),
+                (centre + right * 8.0, Vec2::new(140.0, 50.0)),
+            ] {
+                assert!(
+                    view.world_to_pixel(&a, at).distance(pixel) < 1e-3,
+                    "{angle}"
+                );
+                assert!(
+                    view.pixel_to_world(&a, pixel).distance(at) < 1e-4,
+                    "{angle}"
+                );
+                let mut c = MinimapCanvas::new(a);
+                c.icon(at, 3, red);
+                let mut out = Vec::new();
+                c.write_view(&view, None, &mut out);
+                let i = (pixel.y as usize * 200 + pixel.x as usize) * 4;
+                assert_eq!(out[i..i + 4], red, "{angle}: {at}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_view_is_clear_off_the_map_and_outside_its_disc() {
+        let a = area();
+        let c = MinimapCanvas::new(a);
+        let alpha = |out: &[u8], x: usize, y: usize| out[(y * 200 + x) * 4 + 3];
+        let mut out = Vec::new();
+        // The map's north-west corner in the middle: only the south-east quarter has ground.
+        let view = MinimapView::new(Vec2::new(-50.0, -25.0), 40.0, Vec2::NEG_Y).unwrap();
+        let far = [Vec2::splat(-1e6), Vec2::splat(1e6), Vec2::NAN, Vec2::ZERO];
+        c.write_view(&view, Some((far, [0; 4])), &mut out);
+        assert_eq!(
+            [(50, 25), (150, 25), (50, 75), (150, 75)].map(|(x, y)| alpha(&out, x, y)),
+            [0, 0, 0, 255]
+        );
+        let round = MinimapView::new(Vec2::ZERO, 40.0, Vec2::X).unwrap().round();
+        c.write_view(&round, None, &mut out);
+        assert_eq!(
+            [(100, 50), (100, 1), (148, 50), (152, 50), (51, 1)].map(|(x, y)| alpha(&out, x, y)),
+            [255, 255, 255, 0, 0]
+        );
+        assert!(round.covers(&a, Vec2::splat(0.5)) && !round.covers(&a, Vec2::new(0.1, 0.5)));
+        for bad in [
+            MinimapView::new(Vec2::NAN, 1.0, Vec2::X),
+            MinimapView::new(Vec2::ZERO, 0.0, Vec2::X),
+            MinimapView::new(Vec2::ZERO, 1.0, Vec2::ZERO),
+        ] {
+            assert_eq!(bad, None);
+        }
+    }
+
+    /// What a turning minimap costs a frame: `cargo test --release -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "a measurement"]
+    fn what_a_turned_view_costs() {
+        let c = MinimapCanvas::new(MinimapArea::centred(Vec2::splat(256.0), 256, 256).unwrap());
+        let view = MinimapView::new(Vec2::ZERO, 120.0, Vec2::new(0.6, 0.8)).unwrap();
+        let mut out = Vec::new();
+        for (what, view) in [("square", view), ("round", view.round())] {
+            let start = std::time::Instant::now();
+            for _ in 0..500 {
+                c.write_view(std::hint::black_box(&view), None, &mut out);
+            }
+            println!("{what}: {:?} a frame", start.elapsed() / 500);
+        }
     }
 }
