@@ -533,9 +533,9 @@ fn split_audio_actions(
     (actions, rest)
 }
 
-/// The ears a script-placed 3D sound is measured against.
+/// The ears a script-placed 3D sound at `at` is measured against.
 ///
-/// The same listener the spatial system uses, so a sound placed by `audio::play_3d` does not jump
+/// The same listeners the spatial system uses, so a sound placed by `audio::play_3d` does not jump
 /// on the frame after it starts.
 #[cfg(all(
     feature = "scripting",
@@ -543,8 +543,8 @@ fn split_audio_actions(
     feature = "render",
     feature = "physics"
 ))]
-fn script_listener_ears(world: &World) -> ([f32; 3], [f32; 3]) {
-    crate::systems::audio::listener(world).ears()
+fn script_listener_ears(world: &World, at: crate::math::Vec3) -> ([f32; 3], [f32; 3]) {
+    crate::systems::audio::ears_toward(world, at)
 }
 
 /// Without a renderer there is no camera to listen from, and without physics no `Transform` to
@@ -555,7 +555,7 @@ fn script_listener_ears(world: &World) -> ([f32; 3], [f32; 3]) {
     feature = "audio",
     not(all(feature = "render", feature = "physics"))
 ))]
-fn script_listener_ears(_world: &World) -> ([f32; 3], [f32; 3]) {
+fn script_listener_ears(_world: &World, _at: crate::math::Vec3) -> ([f32; 3], [f32; 3]) {
     ([-0.1, 0.0, 0.0], [0.1, 0.0, 0.0])
 }
 
@@ -593,9 +593,6 @@ fn apply_script_audio(
         .collect();
     gizmo_audio::host::load_named_sounds(world, &wanted);
 
-    // Read the listener before taking the manager: both borrow the world.
-    let (left_ear, right_ear) = script_listener_ears(world);
-
     let Some(mut manager) = world.get_resource_mut::<gizmo_audio::AudioManager>() else {
         // A game built without an audio device — or one whose `AudioManager::new` failed, which is
         // a `Result` the demos handle by continuing silently. Say it at debug level: a script
@@ -615,6 +612,7 @@ fn apply_script_audio(
                 }
             }
             AudioAction::Play3d(name, pos) => {
+                let (left_ear, right_ear) = script_listener_ears(world, pos);
                 if let Err(e) = manager.play_3d(&name, [pos.x, pos.y, pos.z], left_ear, right_ear) {
                     tracing::warn!(sound = %name, error = %e, "[Scripting] audio::play_3d başarısız");
                 }

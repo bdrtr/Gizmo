@@ -1812,8 +1812,11 @@ gizmo_core::impl_component!(AudioSource);
 /// A third-person camera stands metres behind the character: heard from there, a fire at the
 /// character's feet is as far away as the camera is, and a guard's footsteps behind the character
 /// sound in front of the camera's ears. Put this on the character (or on a child at its head) and
-/// the distance is measured from it. With no camera at all the ears turn as this entity does. One
-/// listener: if several entities carry it, the one spawned first is heard from.
+/// the distance is measured from it. With no camera at all the ears turn as this entity does.
+///
+/// Several of them are a split screen's players: a sound is as loud as for the nearest one, and each
+/// one's ears are turned as the view nearest to it is. A split screen's cameras do not hear by
+/// themselves; without this component everything is heard from the primary one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct AudioListener;
 
