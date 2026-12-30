@@ -11683,7 +11683,6 @@ fn cas_sharpens_the_frame_and_changes_nothing_while_off() {
     });
 }
 
-#[cfg(not(gizmo_forward_only))] // The forward-only path has no auto exposure.
 /// **Auto exposure closes the loop**: the same sunlit floor under a sun ten times brighter.
 /// Measured mean brightness: 232 against 119 without it (1.95×, the bright one held down only
 /// by tone mapping), 171 against 135 with it (1.27× — the rest is light that does not scale
@@ -11707,7 +11706,7 @@ fn auto_exposure_evens_out_a_bright_and_a_dark_scene() {
             / px.len() as f64
     }
     pollster::block_on(async {
-        // mode 0: no auto exposure at all · 1: present, disabled · 2: enabled.
+        // mode 0: no auto exposure at all · 1: present, turned off again · 2: enabled.
         let mut means = [[0.0f64; 2]; 3];
         let mut frames: Vec<Vec<u8>> = Vec::new();
         for (mode, mode_means) in means.iter_mut().enumerate() {
@@ -11717,11 +11716,12 @@ fn auto_exposure_evens_out_a_bright_and_a_dark_scene() {
                 renderer.ssgi = None;
                 match mode {
                     0 => renderer.auto_exposure = None,
-                    1 => {}
+                    1 => {
+                        assert!(renderer.set_auto_exposure(Some(Default::default())));
+                        assert!(renderer.set_auto_exposure(None));
+                    }
                     _ => {
-                        if let Some(ae) = renderer.auto_exposure.as_mut() {
-                            ae.enabled = true;
-                        }
+                        assert!(renderer.set_auto_exposure(Some(Default::default())));
                     }
                 }
                 // A sunlit floor filling the frame, no sky in view: the sun is what the frame's

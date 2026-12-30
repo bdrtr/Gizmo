@@ -262,8 +262,8 @@ pub struct Renderer {
     /// Contrast-adaptive sharpening, after FXAA — the very last pass. Present but **disabled** by
     /// default; see [`crate::cas`].
     pub cas: Option<crate::cas::CasState>,
-    /// Auto exposure — present but **disabled** by default on native, `None` in the browser. See
-    /// [`crate::auto_exposure`].
+    /// Auto exposure — present but **disabled** by default on the desktop, and `None` on the forward-only path (a
+    /// browser's, a phone's) until [`Self::set_auto_exposure`] asks for it. See [`crate::auto_exposure`].
     pub auto_exposure: Option<crate::auto_exposure::AutoExposureState>,
     /// Local exposure — present but **disabled** by default on native, `None` in the browser: each
     /// pixel exposed for its own neighbourhood. See [`crate::local_exposure`].
@@ -1567,6 +1567,46 @@ impl Renderer {
                 self.smaa = Some(smaa);
             }
         }
+    }
+
+    /// Auto exposure by `settings` from the next frame, or the camera's own exposure again with `None`: the one
+    /// way to turn it on that works on every path. The forward-only path has none built
+    /// ([`auto_exposure`](Self::auto_exposure) is `None` there), and this builds it the first time. `false` where
+    /// the device cannot run it: a browser with WebGL alone, which has no compute shaders.
+    pub fn set_auto_exposure(
+        &mut self,
+        settings: Option<crate::auto_exposure::AutoExposureSettings>,
+    ) -> bool {
+        let Some(settings) = settings else {
+            if let Some(ae) = self.auto_exposure.as_mut() {
+                ae.enabled = false;
+            }
+            return true;
+        };
+        let limits = self.device.limits();
+        if limits.max_compute_workgroups_per_dimension == 0
+            || limits.max_storage_buffers_per_shader_stage == 0
+        {
+            return false;
+        }
+        crate::post_process::ensure_exposure(self);
+        if self.auto_exposure.is_none() {
+            let frame = self.post.hdr_texture.size();
+            self.auto_exposure = self.post.exposure.as_ref().map(|binding| {
+                crate::auto_exposure::AutoExposureState::new(
+                    &self.device,
+                    &self.post.hdr_texture_view,
+                    frame.width,
+                    frame.height,
+                    &binding.layout,
+                )
+            });
+        }
+        if let Some(ae) = self.auto_exposure.as_mut() {
+            ae.settings = settings;
+            ae.enabled = true;
+        }
+        true
     }
 
     /// A colour look-up table for every frame from the next on, or none. A [`LutDomain::Grade`] is applied

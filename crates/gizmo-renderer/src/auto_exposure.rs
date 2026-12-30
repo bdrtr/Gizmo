@@ -19,15 +19,15 @@
 //! Off by default; a scene keeps its authored exposure until it asks:
 //!
 //! ```ignore
-//! if let Some(ae) = renderer.auto_exposure.as_mut() {
-//!     ae.enabled = true;
-//!     ae.settings.adapt_to_dark = 0.5; // slower into the dark, as eyes are
-//! }
+//! let mut settings = AutoExposureSettings::default();
+//! settings.adapt_to_dark = 0.5; // slower into the dark, as eyes are
+//! renderer.set_auto_exposure(Some(settings));
 //! ```
 //!
 //! While disabled, the composite pass binds a buffer holding exactly `1.0`, so a frame is
-//! bit-identical to one rendered without this module. Native only: the browser's reduced post
-//! shader has no exposure stage to feed, and WebGL2 has no storage buffers in fragment shaders.
+//! bit-identical to one rendered without this module. On the forward-only path (a browser's, a phone's) nothing of
+//! it is built until [`Renderer::set_auto_exposure`](crate::Renderer::set_auto_exposure) asks; under WebGL, which
+//! has no compute shaders, it cannot be.
 
 use crate::luminance::{LuminanceReduce, Metering};
 use wgpu::util::DeviceExt;
