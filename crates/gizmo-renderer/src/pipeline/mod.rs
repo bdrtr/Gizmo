@@ -102,6 +102,9 @@ pub struct SceneState {
     /// The kinds of local light the forward-only path's lit pipelines are built for
     /// ([`set_forward_lights`](Self::set_forward_lights)).
     pub(crate) forward_lights: LightShape,
+    /// What the last frame's views asked of the lit pipelines, and what this frame's have so far
+    /// ([`need_forward`](Self::need_forward)).
+    forward_needs: [ForwardNeeds; 2],
     /// Whether the forward-only path's lit shaders carry the rain: the wetness, the puddles' ripples, the
     /// rain-map lookup ([`set_forward_rain`](Self::set_forward_rain)).
     pub(crate) forward_rain: bool,
@@ -699,6 +702,21 @@ impl SceneState {
         self.set_behind_view(device, Some((&behind.0, &behind.1)));
     }
 
+    /// Starts a frame's account of what its views need ([`need_forward`](Self::need_forward)).
+    pub fn begin_forward_needs(&mut self) {
+        self.forward_needs = [self.forward_needs[1], ForwardNeeds::default()];
+    }
+
+    /// What the forward-only path's lit pipelines are built for, with a view that needs `view`: all that
+    /// any view of this frame or the last one needed. One set of pipelines draws every view, so what goes
+    /// is dropped a frame after the last view needed it, and two views that differ — a split screen with a
+    /// lamp in one half — do not build them again in turn, which left the lamp dark for as long as it went on.
+    #[must_use]
+    pub fn need_forward(&mut self, view: ForwardNeeds) -> ForwardNeeds {
+        self.forward_needs[1] = self.forward_needs[1].and(view);
+        self.forward_needs[0].and(self.forward_needs[1])
+    }
+
     /// The kinds of local light the forward-only path's lit pipelines read — `shape`: this frame's
     /// ([`LightShape::of`]). True when that changed, and the caller builds the pipelines again
     /// ([`rebuild_pipelines`]): a scene pays per fragment only for the kinds of light it has.
@@ -905,6 +923,33 @@ impl ProbeShape {
             ),
             ("ROOMS", naga_oil::compose::ShaderDefValue::Bool(self.rooms)),
         ]
+    }
+}
+
+/// What a view reads that the forward-only path's lit pipelines are built with or without
+/// ([`SceneState::need_forward`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ForwardNeeds {
+    /// The sun's shadow ([`SceneState::set_forward_sun_shadows`]).
+    pub sun_shadows: bool,
+    /// The local lights' shadow layers and cookies ([`SceneState::set_forward_local_light_maps`]).
+    pub local_light_maps: bool,
+    /// The kinds of local light ([`SceneState::set_forward_lights`]).
+    pub lights: LightShape,
+}
+
+impl ForwardNeeds {
+    /// Both's.
+    fn and(self, other: Self) -> Self {
+        Self {
+            sun_shadows: self.sun_shadows || other.sun_shadows,
+            local_light_maps: self.local_light_maps || other.local_light_maps,
+            lights: LightShape {
+                local: self.lights.local || other.lights.local,
+                sized: self.lights.sized || other.lights.sized,
+                rect: self.lights.rect || other.lights.rect,
+            },
+        }
     }
 }
 
@@ -1718,6 +1763,7 @@ pub fn build_scene_pipelines(device: &wgpu::Device, queue: &wgpu::Queue) -> Scen
         forward_sun_shadows: false,
         forward_local_light_maps: false,
         forward_lights: LightShape::default(),
+        forward_needs: Default::default(),
         forward_rain: false,
         forward_irradiance: false,
         forward_decals_drawn: false,

@@ -360,6 +360,10 @@ the first write (Unity's material instance — a hidden un-sharing).
 >    hiding is (`hidden::of_view`), so meshes, shadows, lights, sprites, mirrors and decals agree. The same gate now
 >    measures a `DrawDistance` from each view's own camera and leaves out hidden decals.
 > 22. ~~**One minimap a world.**~~ `minimap_add_pane`: the same painting through a view and an image of its own.
+> 23. ~~**A root node's margins were ignored.**~~ An absolute root keeps them now, `Auto` ones too.
+> 24. ~~**A lamp in one view of a split screen was dark on the forward-only path.**~~ The lit pipelines were rebuilt
+>    for each view in turn; `SceneState::need_forward` builds them for every view of the frame. 21–24 *found and
+>    closed 2026-12-30*, writing `dugum`.
 
 > **2026-11-22 — five open items, each a piece of work of its own** *(all closed by 2026-11-23, with the three added after them)*. Found while splitting the
 > god functions and building `misket` and `rampa`; written down here so they are not lost, not as

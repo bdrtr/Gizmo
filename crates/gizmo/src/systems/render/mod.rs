@@ -1838,6 +1838,7 @@ pub fn prepare_frame(world: &mut World, renderer: &mut Renderer) {
     // in the decal array, the decals where that shader reads them (`decals`). The desktop draws its
     // own over the G-buffer, view by view.
     if cfg!(gizmo_forward_only) {
+        renderer.scene.begin_forward_needs();
         decals::prepare_forward_decals(world, renderer);
     }
 

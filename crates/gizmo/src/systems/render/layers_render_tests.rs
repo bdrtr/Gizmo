@@ -9,7 +9,7 @@ use crate::math::{Quat, Vec3, Vec4};
 use crate::physics::components::{GlobalTransform, Transform};
 use crate::renderer::asset::AssetManager;
 use crate::renderer::components::{
-    Camera, Decal, DrawDistance, Material, MeshRenderer, RenderLayers, Viewport,
+    Camera, CameraDetail, Decal, DrawDistance, Material, MeshRenderer, RenderLayers, Viewport,
 };
 use crate::renderer::Renderer;
 
@@ -93,6 +93,8 @@ fn a_layer_is_seen_by_its_camera_alone() {
     let mut draw = |mark: &dyn Fn(&mut World, Entity, [Entity; 2])| {
         let (mut world, model, cameras) = split(&renderer, [Vec3::ZERO; 2]);
         mark(&mut world, model, cameras);
+        // The second frame of a still scene, when a view could go by what the other's drew.
+        picture(&mut renderer, &mut world);
         picture(&mut renderer, &mut world)
     };
     let shown = draw(&|_, _, _| {});
@@ -120,6 +122,32 @@ fn a_layer_is_seen_by_its_camera_alone() {
     }
 }
 
+/// **A view without shadows beside one with them is lit as it is alone**, and so is the one with them:
+/// on the forward-only path one set of pipelines draws both.
+#[test]
+fn a_simple_view_beside_a_whole_one_is_each_as_it_is_alone() {
+    let _gpu = crate::test_gpu::gpu_lock();
+    let Some(mut renderer) = renderer() else {
+        return;
+    };
+    let mut draw = |simple: [bool; 2]| {
+        let (mut world, _, cameras) = split(&renderer, [Vec3::ZERO; 2]);
+        for (camera, simple) in cameras.into_iter().zip(simple) {
+            if let Some(mut c) = world.query_mut::<&mut Camera>().get_mut(camera) {
+                c.detail = [CameraDetail::Full, CameraDetail::Simple][usize::from(simple)];
+            }
+        }
+        picture(&mut renderer, &mut world);
+        picture(&mut renderer, &mut world)
+    };
+    let (whole, simple, mixed) = (draw([false; 2]), draw([true; 2]), draw([false, true]));
+    let apart = halves(&whole, &simple);
+    let off = [halves(&mixed, &whole)[0], halves(&mixed, &simple)[1]];
+    println!("{apart:?} between the two, {off:?} off");
+    assert!(apart[1] > 100, "the simple one has no shadows: {apart:?}");
+    assert!(off[0] <= 2 && off[1] <= 2, "{off:?} pixels off");
+}
+
 /// **A `DrawDistance` in a split screen is each camera's own.** The first camera stands far from a
 /// model drawn within ten metres, the second beside it: the second must see it. The frame's marks are
 /// the first camera's, and both halves went by them.
@@ -134,6 +162,7 @@ fn a_draw_distance_is_each_cameras_own() {
         if let Some(range) = range {
             world.add_component(model, range);
         }
+        picture(&mut renderer, &mut world);
         picture(&mut renderer, &mut world)
     };
     let within = Some(DrawDistance::within(10.0));
