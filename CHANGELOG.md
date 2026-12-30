@@ -64,6 +64,14 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   After a `restore_snapshot` they looked in the boxes of the future rolled back, and a fist that had landed hit nothing: the
   restore calls it, and a `RollbackSession` before each tick's inputs and its rule. Queries go through their candidates by id,
   so what they return no longer depends on the tree's history.
+- **`rollback::Cues` and `CueListener`**: what a rule says happened (a hit, a crate broken), kept in the state that is rolled
+  back, and a listener outside it that says which are new and which were taken back. A hit re-simulated eight times is
+  heard once, one a correction moved by a tick is the same hit, and one that never happened is `withdrawn`.
+- **`RollbackSession::corrections`** and `rolled_back`: how far the last advance's late input moved each body, and how many
+  ticks it re-simulated, so that a view can start from where the body was seen and let the difference fade. In Çatı at
+  133 ms with a packet in five lost, the opponent's longest step in one frame: 1.40 m as it comes, 0.31 m on screen.
+- **`AnimationStateMachine::follow`**: a state, and the time into it, by the game's own clock. A trigger is a moment, and a
+  punch that a correction took back went on being thrown.
 - **Writing a loaded image's pixels costs a fraction of what it did**: its mips are made with tables in place of a power per
   channel, and four texels alike are copied. 256 × 256 of painted flat colour, 1.72 → 0.11 ms; of noise, 1.36 → 0.40.
 - **`ParticleEmitter::glow`**: how much of its light a particle gives off itself where the system's particles are lit

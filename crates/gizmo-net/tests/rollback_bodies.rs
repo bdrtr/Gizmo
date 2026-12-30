@@ -174,3 +174,54 @@ fn bodies_and_blows_come_out_the_same_on_both_peers() {
         }
     }
 }
+
+/// **A rollback says how far it moved what it moved**: the other player set off four ticks before it
+/// was known, and is that much further on; nothing else is mentioned, nor on a tick with no rollback.
+#[test]
+fn a_correction_is_what_the_late_input_moved() {
+    const SPEED: f32 = 6.0;
+    let world = || {
+        let mut w = PhysicsWorld::new().with_gravity(Vec3::ZERO);
+        for p in 0..2 {
+            let at = Vec3::new(0.0, 0.0, p as f32 * 5.0);
+            add(
+                &mut w,
+                BodyHandle::from_id(1 + p),
+                Collider::sphere(0.5),
+                at,
+                Vec3::ZERO,
+            );
+        }
+        w
+    };
+    let go = |w: &mut PhysicsWorld, player: u32, input: &PlayerInput| {
+        let i = player as usize;
+        w.rigid_bodies[i].wake_up();
+        w.velocities[i].linear = Vec3::X * SPEED * f32::from(input.joystick_x) / 127.0;
+    };
+    let (a, b) = LoopbackTransport::pair(4, 0);
+    let mut a = RollbackSession::new(world(), a, 0, 1, 60, DT);
+    let mut b = RollbackSession::new(world(), b, 1, 0, 60, DT);
+    let mut told = Vec::new();
+    for _ in 0..60 {
+        a.try_advance(PlayerInput::empty(a.tick), &go, 12);
+        if a.rolled_back() > 0 {
+            told.push((a.rolled_back(), a.corrections().to_vec()));
+        } else {
+            assert!(a.corrections().is_empty());
+        }
+        let mut input = PlayerInput::empty(b.tick);
+        input.joystick_x = if b.tick >= 20 { 127 } else { 0 };
+        b.try_advance(input, &go, 12);
+    }
+    let [(ticks, moved)] = &told[..] else {
+        panic!("one rollback: {told:?}");
+    };
+    assert_eq!(moved.len(), 1, "{moved:?}");
+    assert_eq!(moved[0].body, BodyHandle::from_id(2));
+    let far = SPEED * DT * *ticks as f32;
+    assert!(
+        *ticks >= 4 && (moved[0].position - Vec3::X * far).length() < far * 0.1,
+        "{ticks} ticks, {moved:?}"
+    );
+}

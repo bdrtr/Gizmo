@@ -44,12 +44,15 @@ pub mod snapshot;
 /// the first datagram that arrives (a stand-in for NAT hole punching).
 pub mod transport;
 
+mod cues;
+
+pub use cues::{CueListener, Cues, Heard};
 pub use input_buffer::{InputBuffer, PlayerInput};
 pub use manager::RollbackManager;
 pub use packet::{NetworkPacket, ROLLBACK_PROTOCOL};
 pub use session::{
-    ApplyInput, ApplyInputWith, Handshake, LoopbackTransport, Mismatch, RollbackSession, StepRule,
-    Transport,
+    ApplyInput, ApplyInputWith, Correction, Handshake, LoopbackTransport, Mismatch,
+    RollbackSession, StepRule, Transport,
 };
 pub use snapshot::{EntityState, PhysicsStateSnapshot, RollbackBuffer};
 pub use transport::UdpTransport;
