@@ -38,6 +38,8 @@ pub struct RenderCache {
     /// batch's own six vectors: in a scene where every object is its own batch (merged, unique
     /// meshes), that was a handful of scattered heap buffers touched per object, every frame.
     records: Vec<Record>,
+    /// Which record each instance is, index for index (`lay_out_instances`).
+    order: Vec<u32>,
     /// Scratch: per slot, the two counts, then the two write cursors.
     cursors: Vec<[u32; 2]>,
     /// Per-instance data for every batch, in the order the draw items index it and the GPU
@@ -107,6 +109,42 @@ struct Record {
     range: MeshRange,
 }
 
+/// The coarsest of a mesh's `levels` (`Mesh::coarser`) that is nowhere off by more than half a pixel, for an
+/// instance whose box's radius is `pixels` on screen; `None` where the mesh itself is to be drawn.
+fn coarsest_unseen(
+    levels: &[crate::renderer::components::CoarserLevel],
+    pixels: f32,
+) -> Option<crate::renderer::components::CoarserLevel> {
+    let fine = levels.partition_point(|level| level.error * pixels <= 0.5);
+    fine.checked_sub(1).map(|at| levels[at])
+}
+
+/// In place of a [`Record`]'s slot, what has no place among the instances: left out of this view, off every
+/// screen, hidden behind an occluder, and drawn but by a record of its own, its batch not known yet.
+const MISSING: u32 = u32::MAX;
+const CULLED: u32 = u32::MAX - 1;
+const HIDDEN: u32 = u32::MAX - 2;
+const UNPLACED: u32 = u32::MAX - 3;
+
+impl Record {
+    /// One that is no instance, and why ([`MISSING`] and on).
+    fn nothing(why: u32) -> Self {
+        Self {
+            slot: why,
+            camera: false,
+            instance: bytemuck::Zeroable::zeroed(),
+            previous: [[0.0; 4]; 4],
+            bounds: crate::math::Aabb::empty(),
+            range: MeshRange::default(),
+        }
+    }
+
+    /// Whether it is an instance of a batch.
+    fn placed(&self) -> bool {
+        self.slot < UNPLACED
+    }
+}
+
 /// Which part of its batch's buffers one instance draws: `first..first + count` of the index buffer
 /// (with `base_vertex`) when the batch is indexed, of the vertex buffer when it is not.
 ///
@@ -134,18 +172,6 @@ fn run((start, len): (u32, u32)) -> std::ops::Range<usize> {
 fn shadow_chunk_size(ranges: &[MeshRange]) -> usize {
     let corners: usize = ranges.iter().map(|r| r.count as usize).sum();
     gizmo_renderer::shadow_culling::chunk_size(corners / 3 / ranges.len().max(1))
-}
-
-/// Reorders `data[range]` by `order` (indices into the range), through `scratch`.
-fn permute<T: Copy>(
-    data: &mut [T],
-    range: std::ops::Range<usize>,
-    order: &[u32],
-    scratch: &mut Vec<T>,
-) {
-    scratch.clear();
-    scratch.extend(order.iter().map(|&i| data[range.start + i as usize]));
-    data[range].copy_from_slice(scratch);
 }
 
 /// Compresses anisotropy/clear_coat/subsurface into a single f32 with decimal-digit packing
@@ -780,8 +806,10 @@ pub(crate) struct BatchKey {
     /// The index buffer, if the draw is indexed. Not where the mesh lies in either buffer: that is
     /// each instance's own (`MeshRange`), so meshes sharing a `MeshArena` buffer share a batch.
     ibuf_id: Option<usize>,
-    /// Where it lies in them, for a blended draw alone: batches are what is put in order by distance
-    /// among everything blended, so different meshes sharing a buffer are different batches there.
+    /// Where it lies in them, for a blended draw: batches are what is put in order by distance among
+    /// everything blended, so different meshes sharing a buffer are different batches there. And for one of
+    /// a mesh's coarser levels (`Mesh::coarser`): a crowd's near and far ones, in one batch, would be a
+    /// draw each where their ranges alternate.
     piece: Option<(u32, i32)>,
     mat_id: usize,
     skeleton_id: Option<usize>,
@@ -928,6 +956,9 @@ impl RenderCache {
 }
 
 const IDLE_COLLECTIONS: u32 = 8;
+
+/// Fewer of a crowd's meshes than this are walked one by one with the rest ([`Walk::crowd`]).
+const A_CROWD: usize = 256;
 
 /// This view's occlusion buffer: every solid [`Occluder`](crate::renderer::components::Occluder)'s
 /// box, rasterised. `None` when none draws, which is every scene that never asked for this.
@@ -1190,8 +1221,40 @@ pub(super) fn collect_draw_items(
                     walk.component_entity(cache, renderer, walked);
                 }
             } else {
+                // A crowd's meshes are worked out together, by every core (`Walk::crowd`).
+                // (Of what has a skeleton: a city's walls are not gone over for it.)
+                use crate::renderer::components::{MeshInstances, Skeleton};
+                let skinned = world.query_filtered::<(
+                    Entity,
+                    &Mesh,
+                    &gizmo_physics_core::components::GlobalTransform,
+                    &Material,
+                    &MeshRenderer,
+                    &Skeleton,
+                    Option<&crate::renderer::components::LodGroup>,
+                    Option<&crate::renderer::components::PlanarReflection>,
+                    Option<&gizmo_core::pool::Pooled>,
+                    Option<&crate::core::component::EditorOnly>,
+                    Option<&crate::renderer::components::Occluder>,
+                ), gizmo_core::query::Without<MeshInstances>>();
+                let mut crowd: Vec<Walked<'_>> = Vec::new();
+                if skinned.entity_count() >= A_CROWD {
+                    let all =
+                        skinned
+                            .iter()
+                            .map(|(e, mesh, at, mat, shown, skeleton, a, b, c, d, f)| {
+                                (e, mesh, at, mat, shown, Some(skeleton), a, b, c, d, f)
+                            });
+                    crowd.extend(all.filter(|walked| walk.of_crowd(walked)));
+                }
+                if crowd.len() < A_CROWD {
+                    crowd.clear();
+                }
+                walk.crowd(cache, renderer, &crowd);
                 for walked in q.iter() {
-                    walk.component_entity(cache, renderer, walked);
+                    if crowd.is_empty() || !walk.of_crowd(&walked) {
+                        walk.component_entity(cache, renderer, walked);
+                    }
                 }
             }
         }
@@ -1249,16 +1312,9 @@ pub(super) fn collect_draw_items(
         renderer.occluded_objects = walk.occluded_objects;
         test_hooks::records(&cache.records, &cache.batches);
 
-        let region_b = lay_out_instances(cache, velocity_read);
+        let shadows = !shadow_vp.is_empty();
+        let region_b = lay_out_instances(cache, velocity_read, cam_pos, shadows);
         renderer.scene_extent.absorb(walk.drawn_extent);
-        sort_blended_back_to_front(cache, cam_pos, velocity_read);
-        // A batch that casts into a shadow map this frame draws, in spatial order, so that its runs
-        // of neighbours are compact and a shadow pass can draw the runs its frustum meets
-        // (`gizmo_renderer::shadow_culling`). Opaque only: a transparent or backdrop batch casts
-        // nothing, and its order is its paint order.
-        if !shadow_vp.is_empty() {
-            order_casters_spatially(cache, region_b, velocity_read);
-        }
         cache.draw_items = build_draw_items(cache, region_b, cam_pos, !shadow_vp.is_empty(), sets);
         upload_instances(renderer, cache, velocity_read)
     })
@@ -1334,6 +1390,8 @@ struct KeyOf<'o> {
     ibuf: Option<&'o std::sync::Arc<wgpu::Buffer>>,
     /// Which part of them it draws.
     range: MeshRange,
+    /// Whether that is one of `Mesh::coarser`.
+    coarser: bool,
     /// `Mesh::closed`.
     closed: bool,
     mat: &'o Material,
@@ -1343,6 +1401,39 @@ struct KeyOf<'o> {
     /// A crossfading detail level: it cuts, so its prepass discards.
     fades: bool,
     mirror: Option<Entity>,
+}
+
+impl<'o> KeyOf<'o> {
+    /// The draw of `obj`'s own triangles, or of a coarser list of them, as it was `looked` at.
+    fn whole(obj: &Object<'o>, looked: &Looked) -> Self {
+        Self {
+            e: obj.e,
+            vbuf: &obj.mesh.vbuf,
+            ibuf: obj.mesh.ibuf.as_ref(),
+            range: looked.range,
+            coarser: looked.coarser,
+            closed: obj.mesh.closed,
+            mat: obj.mat,
+            mesh_renderer: obj.mesh_renderer,
+            routing: looked.prepared.routing,
+            skeleton: obj.skeleton.map(|s| &s.bind_group),
+            fades: obj.fade.is_some(),
+            mirror: obj.reflection.map(|_| obj.e),
+        }
+    }
+}
+
+/// What an object is, and what the view makes of it ([`Walk::look`]).
+struct Looked {
+    prepared: kept::Prepared,
+    seen: Seen,
+    /// How tall its skeleton is drawn, in pixels.
+    tall: f32,
+    /// The detail level, and what it draws of the mesh's buffers.
+    lod: usize,
+    range: MeshRange,
+    /// Whether that is one of `Mesh::coarser`.
+    coarser: bool,
 }
 
 type Walked<'q> = (
@@ -1452,6 +1543,134 @@ impl Walk<'_> {
         }
     }
 
+    /// Whether an entity is one of a crowd's meshes, with nothing about it that only the walk of one
+    /// entity decides: several meshes (`LodGroup`), a crossfade, lines.
+    fn of_crowd(&self, walked: &Walked<'_>) -> bool {
+        let &(.., skeleton, lod_group, reflection, pooled, editor_only, _) = walked;
+        skeleton.is_some_and(|s| s.crowd_frame != [0.0; 4])
+            && lod_group.is_none()
+            && reflection.is_none()
+            && pooled.is_none()
+            && editor_only.is_none()
+            && self.dissolving.is_empty()
+            && !self.wire_any
+    }
+
+    /// Every one of a `crowd`'s meshes ([`of_crowd`](Self::of_crowd)), as
+    /// [`component_entity`](Self::component_entity) would do them one by one: what each is, what the view
+    /// makes of it and its record are worked out by all the cores, each record where it stays. Ten
+    /// thousand fish of five pieces each were 14 ms of one core. Called with no record made yet.
+    fn crowd(&mut self, cache: &mut RenderCache, renderer: &mut Renderer, crowd: &[Walked<'_>]) {
+        fn object<'o>(walked: &Walked<'o>) -> Object<'o> {
+            let &(e, mesh, trans, mat, mesh_renderer, skeleton, .., occluder) = walked;
+            Object {
+                e,
+                mesh,
+                trans,
+                mat,
+                mesh_renderer,
+                reflection: None,
+                is_occluder: occluder.is_some(),
+                skeleton,
+                fade: None,
+            }
+        }
+        debug_assert!(cache.records.is_empty());
+        let (height, shading_mode) = (renderer.size.height as f32, renderer.shading_mode);
+        let (walk, hints, batches) = (&*self, &cache.hints, &cache.batches);
+        // One for each, in order: of what is not drawn, or has no batch yet, one in no slot.
+        let order: Vec<u32> = (0..crowd.len() as u32).collect();
+        gather(&mut cache.records, &order, |i| {
+            let obj = object(&crowd[i]);
+            let Some(looked) = walk.look(&obj, height) else {
+                return Record::nothing(MISSING);
+            };
+            let Seen::Drawn { camera, occluded } = looked.seen else {
+                // (the scene's box takes it in all the same)
+                return Record {
+                    bounds: looked.prepared.aabb,
+                    ..Record::nothing(match looked.seen {
+                        Seen::Occluded => HIDDEN,
+                        _ => CULLED,
+                    })
+                };
+            };
+            // The batch it went to last time, if it goes there again: nearly every one does.
+            let plain = looked.lod == 0 && !looked.prepared.mirrored && !occluded;
+            let slot = hints
+                .get(obj.e.id() as usize)
+                .copied()
+                .filter(|&slot| {
+                    let batch = batches.get(slot as usize).filter(|_| plain);
+                    batch.is_some_and(|batch| {
+                        batch.key == Self::key_of(shading_mode, &KeyOf::whole(&obj, &looked), None)
+                    })
+                })
+                .unwrap_or(UNPLACED);
+            let mut instance = looked.prepared.instance;
+            instance.skin = obj.skeleton.map_or([0.0; 4], |s| s.crowd_frame);
+            Record {
+                slot,
+                camera,
+                instance,
+                // How tall it is, until the next loop takes it out.
+                previous: [[looked.tall; 4]; 4],
+                bounds: looked.prepared.aabb,
+                range: looked.range,
+            }
+        });
+        // What the cores cannot share: last frame's places, and how tall each bake was drawn — one
+        // skeleton to all that are drawn from it.
+        let mut tallest: Vec<(&crate::renderer::components::Skeleton, f32)> = Vec::new();
+        for (i, walked) in crowd.iter().enumerate() {
+            let record = &mut cache.records[i];
+            if record.slot == MISSING {
+                continue;
+            }
+            if record.slot != UNPLACED
+                && crate::renderer::SceneExtent::takes(walked.3.material_type)
+            {
+                self.drawn_extent.include(record.bounds);
+            }
+            match record.slot {
+                CULLED => continue,
+                HIDDEN => {
+                    self.occluded_objects += 1;
+                    continue;
+                }
+                UNPLACED => {
+                    let obj = object(walked);
+                    if let Some(looked) = self.look(&obj, height) {
+                        self.place(cache, renderer, obj, looked, false);
+                    }
+                    continue;
+                }
+                _ => {}
+            }
+            if let Some(skeleton) = walked.5 {
+                let tall = record.previous[0][0];
+                let same = |s: &&mut (&crate::renderer::components::Skeleton, f32)| {
+                    std::sync::Arc::ptr_eq(&s.0.bind_group, &skeleton.bind_group)
+                };
+                match tallest.iter_mut().rev().find(same) {
+                    Some(known) => known.1 = known.1.max(tall),
+                    None => tallest.push((skeleton, tall)),
+                }
+            }
+            record.previous = match self.velocity_read {
+                true => renderer.motion_history.previous(
+                    walked.0.id(),
+                    walked.0.generation(),
+                    record.instance.model,
+                ),
+                false => [[0.0; 4]; 4],
+            };
+        }
+        for (skeleton, tall) in tallest {
+            renderer.skeletons_seen.record(skeleton, tall);
+        }
+    }
+
     /// The kept way for one entity: its entry (`kept`), decided for this view, with nothing read
     /// from its components. Returns whether the entity is done with; `false` leaves it to the whole
     /// way, when it has no entry, or when it is drawn at a detail level whose batch it has not been
@@ -1497,6 +1716,7 @@ impl Walk<'_> {
                 .get(slot as usize)
                 .is_some_and(|b| b.serial == serial)
         });
+        self.include(p);
         let (camera_visible, occluded) = match self.seen(p, is_occluder) {
             Seen::Culled => return true,
             Seen::Occluded => {
@@ -1540,65 +1760,116 @@ impl Walk<'_> {
         obj: Object<'_>,
         keep: bool,
     ) {
-        let Walk {
-            hidden,
-            hidden_any,
-            unjittered_view_proj,
-            vertical_scale,
-            cam_pos,
-            velocity_read,
-            skip_mirrors,
-            skip_sky,
-            hides_grid,
-            ..
-        } = *self;
-        let mesh_renderer: &MeshRenderer = obj.mesh_renderer;
+        if let Some(looked) = self.look(&obj, renderer.size.height as f32) {
+            self.place(cache, renderer, obj, looked, keep);
+        }
+    }
 
+    /// The half of [`process_mesh`](Self::process_mesh) that writes nothing, and so runs for many
+    /// objects at once ([`Walk::crowd`]): what `obj` is and what this view, `height` pixels tall, makes
+    /// of it. `None` for what this view leaves out whatever it is.
+    fn look(&self, obj: &Object<'_>, height: f32) -> Option<Looked> {
         // Gizlenmiş nesneleri render etme — editörün 👁 düğmesi ve H kısayolu bu.
-        if hidden_any && hidden.contains(&obj.e) {
-            return;
+        if self.hidden_any && self.hidden.contains(&obj.e) {
+            return None;
         }
         // A mirror is not in a capture, its own or another's.
-        let mirror = obj.reflection.map(|_| obj.e);
-        if mirror.is_some() && skip_mirrors {
-            return;
+        if obj.reflection.is_some() && self.skip_mirrors {
+            return None;
         }
-
-        let mut prepared = kept::prepare(
+        let prepared = kept::prepare(
             obj.mesh,
             obj.trans,
             obj.mat,
-            mesh_renderer,
+            obj.mesh_renderer,
             obj.reflection,
-            cam_pos,
+            self.cam_pos,
         );
         let routing = prepared.routing;
         // An irradiance volume's capture is the light bounced off the scene, not the sky's.
-        if skip_sky && (routing.is_skybox || routing.is_backdrop) {
-            return;
+        if self.skip_sky && (routing.is_skybox || routing.is_backdrop) {
+            return None;
         }
         // An editor whose grid preference is off (`Renderer::hides_grid`).
-        if hides_grid && routing.is_grid {
-            return;
+        if self.hides_grid && routing.is_grid {
+            return None;
         }
+        let seen = self.seen(&prepared, obj.is_occluder);
+
+        // How tall a skeleton was drawn, for how often it is posed (`gizmo_renderer::animation_lod`):
+        // its box's radius over the clip-space `w` (the depth, or 1 for an orthographic view)
+        // times the projection's vertical scale and the view's height in pixels. `|w|`: a
+        // shadow caster behind the camera has a negative one, and is as far as it is.
+        let (mut tall, mut coarser) = (0.0, None);
+        if obj.skeleton.is_some() && matches!(seen, Seen::Drawn { .. }) {
+            let radius = prepared.radius;
+            let w = (self.unjittered_view_proj * prepared.centre.extend(1.0))
+                .w
+                .abs();
+            tall = radius * self.vertical_scale * height / w.max(1.0e-3);
+            // Small enough that a coarser list of its triangles looks the same: drawn from that one. By
+            // its nearest point, and the whole mesh where the camera is among it.
+            if !prepared.mirrored && w > radius {
+                let pixels = radius * self.vertical_scale * height * 0.5 / (w - radius);
+                coarser = coarsest_unseen(&obj.mesh.coarser, pixels);
+            }
+        }
+        // Auto-LOD (Level of Detail) Seçimi. The per-object bias means the same thing
+        // here as in the editor even though the mechanism differs (flattened `lod_vbufs`
+        // rather than a `LodGroup`) — that is what the shared helper is for.
+        let lod = match coarser {
+            Some(_) => 0,
+            None => prepared.lod_for(self.cam_pos),
+        };
+        let range = match coarser {
+            Some(level) => MeshRange {
+                first: level.first_index,
+                count: level.index_count,
+                base_vertex: obj.mesh.first_vertex as i32,
+                shadow_first: level.first_index,
+            },
+            None => prepared.ranges[lod],
+        };
+        Some(Looked {
+            prepared,
+            seen,
+            tall,
+            lod,
+            range,
+            coarser: coarser.is_some(),
+        })
+    }
+
+    /// The other half: writes down what was [looked](Self::look) at — what is kept of it, and its record
+    /// in its batch.
+    fn place(
+        &mut self,
+        cache: &mut RenderCache,
+        renderer: &mut Renderer,
+        obj: Object<'_>,
+        looked: Looked,
+        keep: bool,
+    ) {
+        let velocity_read = self.velocity_read;
+        let mesh_renderer: &MeshRenderer = obj.mesh_renderer;
+        let mirror = obj.reflection.map(|_| obj.e);
+        let Looked {
+            mut prepared,
+            seen,
+            tall,
+            lod,
+            range,
+            coarser,
+        } = looked;
+        let routing = prepared.routing;
         // Kept unless part of it follows the camera or the frame: a backdrop's box and model,
         // a crossfading level's fade.
         let keep = keep && obj.fade.is_none() && !routing.is_backdrop;
         if keep {
             cache.kept.store(obj.e, mirror.is_some(), &prepared);
         }
-        // A crossfading level's share of the pixels, in the cut-out's slot (never kept).
-        prepared.instance = prepared.instance.with_lod_fade(obj.fade);
-        // A crowd model's mesh: which of its model's baked poses it shows (`gizmo_renderer::crowd`).
-        // Skinned objects are never kept, so this is this frame's.
-        if let Some(skeleton) = obj.skeleton {
-            prepared.instance.skin = skeleton.crowd_frame;
-        }
-        let world_c = prepared.centre;
-        let world_r = prepared.radius;
-        let drawn_world_aabb = prepared.aabb;
-
-        let camera_visible = match self.seen(&prepared, obj.is_occluder) {
+        self.include(&prepared);
+        let camera_visible = match seen {
             Seen::Culled => return,
             Seen::Occluded => {
                 self.occluded_objects += 1;
@@ -1611,24 +1882,25 @@ impl Walk<'_> {
                 camera
             }
         };
-
-        // How tall a skeleton was drawn, for how often it is posed (`gizmo_renderer::animation_lod`):
-        // its box's radius over the clip-space `w` (the depth, or 1 for an orthographic view)
-        // times the projection's vertical scale and the view's height in pixels. `|w|`: a
-        // shadow caster behind the camera has a negative one, and is as far as it is.
+        // A crossfading level's share of the pixels, in the cut-out's slot (never kept).
+        prepared.instance = prepared.instance.with_lod_fade(obj.fade);
+        // A crowd model's mesh: which of its model's baked poses it shows (`gizmo_renderer::crowd`).
+        // Skinned objects are never kept, so this is this frame's.
         if let Some(skeleton) = obj.skeleton {
-            let w = (unjittered_view_proj * world_c.extend(1.0))
-                .w
-                .abs()
-                .max(1.0e-3);
-            let pixels = world_r * vertical_scale * renderer.size.height as f32 / w;
-            renderer.skeletons_seen.record(skeleton, pixels);
+            prepared.instance.skin = skeleton.crowd_frame;
+            renderer.skeletons_seen.record(skeleton, tall);
         }
-
-        // Auto-LOD (Level of Detail) Seçimi. The per-object bias means the same thing
-        // here as in the editor even though the mechanism differs (flattened `lod_vbufs`
-        // rather than a `LodGroup`) — that is what the shared helper is for.
-        let lod = prepared.lod_for(cam_pos);
+        let drawn_world_aabb = prepared.aabb;
+        // Where this entity was drawn last frame — the object half of its velocity.
+        let previous_model = if velocity_read {
+            renderer.motion_history.previous(
+                obj.e.id(),
+                obj.e.generation(),
+                prepared.instance.model,
+            )
+        } else {
+            [[0.0; 4]; 4]
+        };
         let use_lod1 = lod == 1;
 
         // Borrowed, not cloned: an `Arc` clone is an atomic increment and decrement per
@@ -1655,16 +1927,6 @@ impl Walk<'_> {
             None => (active_ibuf, active_index_format),
         };
 
-        // Where this entity was drawn last frame — the object half of its velocity.
-        let previous_model = if velocity_read {
-            renderer.motion_history.previous(
-                obj.e.id(),
-                obj.e.generation(),
-                prepared.instance.model,
-            )
-        } else {
-            [[0.0; 4]; 4]
-        };
         let skel_bg = obj
             .skeleton
             .map(|s: &crate::renderer::components::Skeleton| &s.bind_group);
@@ -1675,7 +1937,8 @@ impl Walk<'_> {
                 e: obj.e,
                 vbuf: active_vbuf,
                 ibuf: active_ibuf,
-                range: prepared.ranges[lod],
+                range,
+                coarser,
                 closed: obj.mesh.closed,
                 mat: obj.mat,
                 mesh_renderer,
@@ -1711,7 +1974,7 @@ impl Walk<'_> {
             instance: prepared.instance,
             previous: previous_model,
             bounds: drawn_world_aabb,
-            range: prepared.ranges[lod],
+            range,
         });
     }
 
@@ -1732,6 +1995,24 @@ impl Walk<'_> {
             wire_colors,
             ..
         } = *self;
+        let wire = (wire_any
+            && crate::renderer::components::draws_wireframe(
+                wire_global,
+                wire_on.get(of.e).is_some(),
+                wire_off.get(of.e).is_some(),
+            ))
+        .then(|| {
+            let color = wire_colors.get(of.e).map(|c| c.0);
+            renderer.scene.wire_color_group(&renderer.device, color)
+        });
+
+        let id = wire.as_ref().map(|w| std::sync::Arc::as_ptr(w) as usize);
+        (Self::key_of(renderer.shading_mode, &of, id), wire)
+    }
+
+    /// [`batch_key`](Self::batch_key), its wireframe's colour group (`wire`, by address) decided: nothing
+    /// but what it is handed.
+    fn key_of(shading_mode: u32, of: &KeyOf<'_>, wire: Option<usize>) -> BatchKey {
         // Compute the pass-routing flags up front so they can be part of the
         // batch key (see BatchKey docs) — not just read from the first material.
         //
@@ -1779,17 +2060,6 @@ impl Walk<'_> {
         let casts_shadows = shadows.casts();
         let visible_in_camera = shadows.visible();
 
-        let wire = (wire_any
-            && crate::renderer::components::draws_wireframe(
-                wire_global,
-                wire_on.get(of.e).is_some(),
-                wire_off.get(of.e).is_some(),
-            ))
-        .then(|| {
-            let color = wire_colors.get(of.e).map(|c| c.0);
-            renderer.scene.wire_color_group(&renderer.device, color)
-        });
-
         let discards = of.mat.alpha_cutoff > 0.0 || of.fades || clipped;
         let details = cfg!(gizmo_forward_only)
             && crate::renderer::routing::needs_details(
@@ -1797,7 +2067,7 @@ impl Walk<'_> {
                 of.fades,
                 of.mat.reflectance,
                 of.mat.specular_tint.to_array(),
-                renderer.shading_mode,
+                shading_mode,
             );
 
         // The nearest layer alone (`Material::single_layer`): a lit draw's that blends by alpha. Not one
@@ -1814,16 +2084,16 @@ impl Walk<'_> {
         let drawn_once =
             of.mat.drawn_once && !is_transparent && !unlit && !baked_lit && of.mirror.is_none();
 
-        let key = BatchKey {
+        BatchKey {
             vbuf_id: std::sync::Arc::as_ptr(of.vbuf) as usize,
             ibuf_id: of.ibuf.map(|b| std::sync::Arc::as_ptr(b) as usize),
-            piece: (is_transparent || is_backdrop)
+            piece: (is_transparent || is_backdrop || of.coarser)
                 .then_some((of.range.first, of.range.base_vertex)),
             mat_id: std::sync::Arc::as_ptr(&of.mat.bind_group) as usize,
             skeleton_id: of.skeleton.map(|bg| std::sync::Arc::as_ptr(bg) as usize),
             is_transparent,
             is_transmissive,
-            wire: wire.as_ref().map(|w| std::sync::Arc::as_ptr(w) as usize),
+            wire,
             discards,
             blend_mode,
             on_top,
@@ -1850,8 +2120,14 @@ impl Walk<'_> {
             is_water,
             mirror: of.mirror,
             is_grid,
-        };
-        (key, wire)
+        }
+    }
+
+    /// Takes an object into the scene's box, whether or not this view sees it: the next frame's view may.
+    fn include(&mut self, p: &kept::Prepared) {
+        if crate::renderer::SceneExtent::takes(p.material_type) {
+            self.drawn_extent.include(p.aabb);
+        }
     }
 
     /// What this view makes of an object, from what is worked out of it apart from the view
@@ -1862,11 +2138,7 @@ impl Walk<'_> {
     /// → shadow maps only (main passes use `camera_count`, shadow passes the full range); otherwise
     /// skip. Shared with the studio path (`classify_visibility_world`) so the cull test + caster
     /// predicate can't drift — now the tighter AABB test (was a bounding sphere here).
-    fn seen(&mut self, p: &kept::Prepared, is_occluder: bool) -> Seen {
-        // In the scene's box whether or not this view sees it: the next frame's view may.
-        if crate::renderer::SceneExtent::takes(p.material_type) {
-            self.drawn_extent.include(p.aabb);
-        }
+    fn seen(&self, p: &kept::Prepared, is_occluder: bool) -> Seen {
         let camera = match crate::renderer::classify_visibility_world(
             &self.frustum,
             self.shadow_frusta,
@@ -1971,14 +2243,23 @@ fn age_batches(cache: &mut RenderCache) {
     cache.draw_items.clear();
 }
 
-/// Deal the records out into each batch's runs: count, place the runs batch after batch,
-/// then copy every record to its batch's next index — walk order kept within a batch.
+/// Deal the records out into each batch's runs: count, place the runs batch after batch, then say
+/// which record goes to each place — walk order within a batch, but for the batches whose order matters
+/// ([`order_blended`], and [`order_casters`] on a frame that draws shadow maps (`shadows`)) — and only
+/// then move them there, once, by as many threads as there are. Until 2027-01-01 they were moved into
+/// walk order first and again into each other order: for the 50 000 pieces of a school of ten thousand
+/// fish that was 7 ms of a frame.
 /// Returns `region_b`: where the off-screen casters start, after every camera-visible instance.
-fn lay_out_instances(cache: &mut RenderCache, velocity_read: bool) -> usize {
+fn lay_out_instances(
+    cache: &mut RenderCache,
+    velocity_read: bool,
+    cam_pos: Vec3,
+    shadows: bool,
+) -> usize {
     let n = cache.batches.len();
     cache.cursors.clear();
     cache.cursors.resize(n, [0, 0]);
-    for record in &cache.records {
+    for record in cache.records.iter().filter(|r| r.placed()) {
         cache.cursors[record.slot as usize][usize::from(!record.camera)] += 1;
     }
     let (mut camera_at, mut shadow_at) = (0u32, 0u32);
@@ -1989,17 +2270,14 @@ fn lay_out_instances(cache: &mut RenderCache, velocity_read: bool) -> usize {
         camera_at += batch.camera.1;
         shadow_at += batch.shadow.1;
     }
-    // Straight into the final layout: region A, then region B after it.
-    let zero = <crate::renderer::gpu_types::InstanceRaw as bytemuck::Zeroable>::zeroed();
+    // Region A, then region B after it.
     let (camera_n, total) = (camera_at as usize, (camera_at + shadow_at) as usize);
-    cache.instances.resize(total, zero);
-    cache.bounds.resize(total, crate::math::Aabb::empty());
-    cache.ranges.resize(total, MeshRange::default());
-    cache.previous.clear();
-    if velocity_read {
-        cache.previous.resize(total, [[0.0; 4]; 4]);
-    }
-    for record in &cache.records {
+    cache.order.clear();
+    cache.order.resize(total, 0);
+    for (i, record) in cache.records.iter().enumerate() {
+        if !record.placed() {
+            continue;
+        }
         let cursor = &mut cache.cursors[record.slot as usize];
         let at = if record.camera {
             cursor[0] += 1;
@@ -2008,14 +2286,45 @@ fn lay_out_instances(cache: &mut RenderCache, velocity_read: bool) -> usize {
             cursor[1] += 1;
             camera_n + cursor[1] as usize - 1
         };
-        cache.instances[at] = record.instance;
-        cache.bounds[at] = record.bounds;
-        cache.ranges[at] = record.range;
-        if velocity_read {
-            cache.previous[at] = record.previous;
-        }
+        cache.order[at] = i as u32;
+    }
+    order_blended(cache, cam_pos);
+    if shadows {
+        order_casters(cache, camera_n);
+    }
+
+    let (records, batches) = (&cache.records, &cache.batches);
+    gather(&mut cache.instances, &cache.order, |i| records[i].instance);
+    gather(&mut cache.bounds, &cache.order, |i| records[i].bounds);
+    gather(&mut cache.ranges, &cache.order, |i| records[i].range);
+    cache.previous.clear();
+    if velocity_read {
+        gather(&mut cache.previous, &cache.order, |i| {
+            // A blended layer is not drawn into the G-buffer: its velocity is never read.
+            let key = &batches[records[i].slot as usize].key;
+            match key.is_transparent || key.is_backdrop {
+                true => records[i].instance.model,
+                false => records[i].previous,
+            }
+        });
     }
     camera_n
+}
+
+/// Fills `out` with `of` each of `order`, in its order: by every thread where there are many.
+fn gather<T: Send>(out: &mut Vec<T>, order: &[u32], of: impl Fn(usize) -> T + Sync + Send) {
+    /// How many a thread takes at a time, and how many are not worth handing out.
+    #[cfg(not(target_arch = "wasm32"))]
+    const SOME: usize = 2048;
+    #[cfg(not(target_arch = "wasm32"))]
+    if order.len() > 2 * SOME {
+        use rayon::prelude::*;
+        let each = order.par_iter().with_min_len(SOME);
+        each.map(|&i| of(i as usize)).collect_into_vec(out);
+        return;
+    }
+    out.clear();
+    out.extend(order.iter().map(|&i| of(i as usize)));
 }
 
 /// Where a batch's off-screen casters are: its run in region B, which starts at `region_b`.
@@ -2027,97 +2336,57 @@ fn shadow_run(region_b: usize, (start, len): (u32, u32)) -> std::ops::Range<usiz
 /// batch's instances have to be far-to-near too, not just the batches relative to each
 /// other. Only the editor did this; the engine appended them in collection order, so two
 /// overlapping panes of the SAME material composited by ECS iteration order.
-fn sort_blended_back_to_front(cache: &mut RenderCache, cam_pos: Vec3, velocity_read: bool) {
-    // The scratch the reorder needs, made once for every batch rather than per batch.
-    let (mut order, mut scratch_instances, mut scratch_ranges) =
-        (Vec::new(), Vec::new(), Vec::new());
+fn order_blended(cache: &mut RenderCache, cam_pos: Vec3) {
+    let records = &cache.records;
+    let depth = |i: u32| {
+        let at = records[i as usize].instance.model[3];
+        cam_pos.distance_squared(Vec3::new(at[0], at[1], at[2]))
+    };
     for batch in &cache.batches {
         if batch.key.is_transparent || batch.key.is_backdrop {
-            let range = run(batch.camera);
-            // Far to near, as `sort_back_to_front` orders them (stably), with each instance's
-            // range moved along with it.
-            let depth = |i: &crate::renderer::gpu_types::InstanceRaw| {
-                cam_pos.distance_squared(Vec3::new(i.model[3][0], i.model[3][1], i.model[3][2]))
-            };
-            order.clear();
-            order.extend(0..range.len() as u32);
-            order.sort_by(|&a, &b| {
-                let (a, b) = (
-                    &cache.instances[range.start + a as usize],
-                    &cache.instances[range.start + b as usize],
-                );
+            // Far to near, as `sort_back_to_front` orders them (stably).
+            cache.order[run(batch.camera)].sort_by(|&a, &b| {
                 depth(b)
                     .partial_cmp(&depth(a))
                     .unwrap_or(std::cmp::Ordering::Equal)
             });
-            permute(
-                &mut cache.instances,
-                range.clone(),
-                &order,
-                &mut scratch_instances,
-            );
-            permute(
-                &mut cache.ranges,
-                range.clone(),
-                &order,
-                &mut scratch_ranges,
-            );
-            // The sort reorders the instances but not their previous models. Neither layer is
-            // drawn into the G-buffer, so their velocity is never read — give them none rather
-            // than another instance's history.
-            if velocity_read {
-                for i in range {
-                    cache.previous[i] = cache.instances[i].model;
-                }
-            }
         }
     }
 }
 
-/// The spatial order of every casting batch's runs, on a frame that draws a shadow map (see the
-/// caller).
-fn order_casters_spatially(cache: &mut RenderCache, region_b: usize, velocity_read: bool) {
-    let mut scratch_instances = Vec::new();
-    let mut scratch_models = Vec::new();
-    let mut scratch_bounds = Vec::new();
-    let mut scratch_ranges = Vec::new();
-    // Only an order that is not already the identity is applied — a batch of one or of a
-    // single chunk keeps its own (one batch per object in a scene of merged, unique meshes).
-    let identity = |order: &[u32]| order.iter().enumerate().all(|(i, &o)| i as u32 == o);
-    for batch in &cache.batches {
-        if !batch.key.casts_shadows || batch.key.is_transparent || batch.key.is_backdrop {
-            continue;
-        }
-        for range in [run(batch.camera), shadow_run(region_b, batch.shadow)] {
-            let order = gizmo_renderer::shadow_culling::spatial_order_for(
-                &cache.bounds[range.clone()],
-                shadow_chunk_size(&cache.ranges[range.clone()]),
-            );
-            if identity(&order) {
-                continue;
-            }
-            permute(
-                &mut cache.instances,
-                range.clone(),
-                &order,
-                &mut scratch_instances,
-            );
-            if velocity_read {
-                permute(
-                    &mut cache.previous,
-                    range.clone(),
-                    &order,
-                    &mut scratch_models,
-                );
-            }
-            permute(
-                &mut cache.bounds,
-                range.clone(),
-                &order,
-                &mut scratch_bounds,
-            );
-            permute(&mut cache.ranges, range, &order, &mut scratch_ranges);
-        }
+/// The spatial order of every casting batch's runs, on a frame that draws a shadow map: its runs of
+/// neighbours are then compact, and a shadow pass can draw the runs its frustum meets
+/// (`gizmo_renderer::shadow_culling`). Opaque only: a transparent or backdrop batch casts nothing, and
+/// its order is its paint order.
+fn order_casters(cache: &mut RenderCache, region_b: usize) {
+    /// A run this short is one chunk whatever its mesh, and keeps its order (one batch per object in a
+    /// scene of merged, unique meshes).
+    const ONE: usize = 4;
+    /// A run this long is worth a thread; a city's thousands of short ones are not.
+    const LONG: usize = 512;
+    let (long, short): (Vec<_>, Vec<_>) = cache
+        .batches
+        .iter()
+        .filter(|b| b.key.casts_shadows && !b.key.is_transparent && !b.key.is_backdrop)
+        .flat_map(|b| [run(b.camera), shadow_run(region_b, b.shadow)])
+        .filter(|run| run.len() > ONE)
+        .partition(|run| run.len() > LONG);
+    let (records, order) = (&cache.records, &cache.order);
+    let ordered = |run: &std::ops::Range<usize>| -> Vec<u32> {
+        let of_run = &order[run.clone()];
+        let ranges: Vec<MeshRange> = of_run.iter().map(|&i| records[i as usize].range).collect();
+        let bounds: Vec<_> = of_run.iter().map(|&i| records[i as usize].bounds).collect();
+        let by =
+            gizmo_renderer::shadow_culling::spatial_order_for(&bounds, shadow_chunk_size(&ranges));
+        by.iter().map(|&i| of_run[i as usize]).collect()
+    };
+    let orders = instance_sets::each(long.len(), 1, |i| ordered(&long[i]));
+    let orders: Vec<_> = orders
+        .into_iter()
+        .chain(short.iter().map(ordered))
+        .collect();
+    for (run, ordered) in long.into_iter().chain(short).zip(orders) {
+        cache.order[run].copy_from_slice(&ordered);
     }
 }
 
@@ -2952,6 +3221,7 @@ mod test_hooks {
         LAST_RECORDS.with(|r| {
             *r.borrow_mut() = records
                 .iter()
+                .filter(|record| record.placed())
                 .map(|record| RecordSnapshot {
                     key: batches[record.slot as usize].key.clone(),
                     camera: record.camera,

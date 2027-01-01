@@ -105,6 +105,19 @@ fn arm_box() -> Vec<Vertex> {
 /// A world with the camera, a sun, and the arm box drawn `count` times side by side at time 0.5 s of
 /// the clip: posed live, or as a crowd.
 fn scene(renderer: &Renderer, crowd: bool, count: usize) -> World {
+    let vertices = arm_box();
+    let mesh = Mesh::new(
+        &renderer.device,
+        Arc::new(renderer.create_mesh(&vertices)),
+        &vertices,
+        Vec3::ZERO,
+        "crowd_test_arm".into(),
+    );
+    scene_of(renderer, crowd, count, mesh, 6.0)
+}
+
+/// [`scene`] with any `mesh` skinned to the arm, `far` ahead of the camera.
+fn scene_of(renderer: &Renderer, crowd: bool, count: usize, mesh: Mesh, far: f32) -> World {
     let mut world = World::new();
     let mut time = crate::core::time::Time::new();
     time.update(1.0 / 60.0);
@@ -114,14 +127,6 @@ fn scene(renderer: &Renderer, crowd: bool, count: usize) -> World {
         &renderer.device,
         &renderer.queue,
         &renderer.scene.texture_bind_group_layout,
-    );
-    let vertices = arm_box();
-    let mesh = Mesh::new(
-        &renderer.device,
-        Arc::new(renderer.create_mesh(&vertices)),
-        &vertices,
-        Vec3::ZERO,
-        "crowd_test_arm".into(),
     );
     let clips: Arc<[AnimationClip]> = Arc::from(vec![bend()]);
     let bake = Arc::new(upload(renderer, &bake(&arm(), &clips, BAKE_FPS)));
@@ -134,7 +139,10 @@ fn scene(renderer: &Renderer, crowd: bool, count: usize) -> World {
         ..Default::default()
     };
     for i in 0..count {
-        let at = Vec3::new(i as f32 * 1.5 - (count as f32 - 1.0) * 0.75, -1.0, -6.0);
+        // (Twenty abreast, row behind row.)
+        let (abreast, row) = (count.min(20), i / 20);
+        let x = (i % 20) as f32 * 1.5 - (abreast as f32 - 1.0) * 0.75;
+        let at = Vec3::new(x, -1.0, -far - row as f32 * 1.5);
         let body = world.spawn();
         world.add_component(body, Transform::new(at));
         world.add_component(body, GlobalTransform::default());
@@ -297,4 +305,96 @@ fn a_crowd_model_draws_as_it_would_live_in_one_draw() {
         "three crowd instances of one model: one draw"
     );
     assert_eq!(calls(false), (3, 3), "three posed live: a draw each");
+}
+
+/// A finely cut ball of radius 1 standing on the origin, all of it skinned to the shoulder.
+#[cfg(not(target_arch = "wasm32"))]
+fn ball() -> Vec<Vertex> {
+    const RINGS: u32 = 40;
+    let at = |ring: u32, side: u32| {
+        let down = std::f32::consts::PI * ring as f32 / RINGS as f32;
+        let round = std::f32::consts::TAU * (side % RINGS) as f32 / RINGS as f32;
+        let (x, y, z) = (
+            down.sin() * round.sin(),
+            down.cos(),
+            down.sin() * round.cos(),
+        );
+        Vertex {
+            position: [x, y + 1.0, z],
+            normal: [x, y, z],
+            joint_weights: [1.0, 0.0, 0.0, 0.0],
+            ..Default::default()
+        }
+    };
+    let mut out = Vec::new();
+    for ring in 0..RINGS {
+        for side in 0..RINGS {
+            let (a, b) = (at(ring, side), at(ring + 1, side));
+            let (c, d) = (at(ring + 1, side + 1), at(ring, side + 1));
+            if ring + 1 < RINGS {
+                out.extend([a, b, c]);
+            }
+            if ring > 0 {
+                out.extend([a, c, d]);
+            }
+        }
+    }
+    out
+}
+
+/// **A skinned model far off is drawn by fewer triangles, and looks the same** (`Mesh::coarser`): a crowd of
+/// fine balls where each is a few pixels is drawn by less than a quarter of their triangles, into the picture
+/// the whole of them make; one that fills the view is drawn whole. And what a collection works out of a
+/// crowd by every thread, its batches known, is what it works out one by one, the first time it sees it.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_far_crowd_is_drawn_by_fewer_triangles_that_look_the_same() {
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    let drawn = |far: f32, count: usize, coarser: bool| {
+        let mut renderer = pollster::block_on(crate::test_gpu::headless_renderer(SIZE, SIZE));
+        let mut mesh = Mesh::new_indexed(&renderer.device, &ball(), Vec3::ZERO, "ball".into());
+        assert!(!mesh.coarser.is_empty(), "a skinned mesh has coarser lists");
+        if !coarser {
+            mesh.coarser = Arc::default();
+        }
+        let mut world = scene_of(&renderer, true, count, mesh, far);
+        draw(&mut renderer, &mut world);
+        let one_by_one = super::batching::last_records();
+        draw(&mut renderer, &mut world);
+        let picture = draw(&mut renderer, &mut world);
+        assert_eq!(one_by_one.len(), count);
+        assert!(
+            one_by_one == super::batching::last_records(),
+            "worked out together, a crowd's instances are others"
+        );
+        let stats = world.get_resource::<RenderStats>().map(|s| s.triangles);
+        (picture, stats.expect("the game path publishes RenderStats"))
+    };
+    let (coarse, few) = drawn(60.0, 300, true);
+    let (whole, many) = drawn(60.0, 300, false);
+    assert!(few * 4 < many, "{few} triangles of {many}");
+    let pairs = || coarse.iter().zip(&whole);
+    let off = pairs().filter(|(a, b)| a.abs_diff(**b) > 24).count();
+    let lit = whole
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|p| **p != whole[..4])
+        .count();
+    assert!(lit > 100, "{lit} pixels of balls: nothing is in view");
+    assert!(
+        off * 20 < lit,
+        "{off} values differ over {lit} pixels of balls"
+    );
+
+    let (near, all) = drawn(2.6, 1, true);
+    let (whole, many) = drawn(2.6, 1, false);
+    assert_eq!(all, many, "a ball that fills the view is drawn whole");
+    assert!(near == whole);
 }

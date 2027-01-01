@@ -169,7 +169,11 @@ const SOME: usize = 4096;
 
 /// `make` of each of `0..count`, in order, shared among the threads where there are some, each taking a
 /// `few` or more: a set of a few thousand copies is worked out by one.
-fn each<T: Send>(count: usize, few: usize, make: impl Fn(usize) -> T + Sync + Send) -> Vec<T> {
+pub(super) fn each<T: Send>(
+    count: usize,
+    few: usize,
+    make: impl Fn(usize) -> T + Sync + Send,
+) -> Vec<T> {
     #[cfg(not(target_arch = "wasm32"))]
     {
         use rayon::prelude::*;
@@ -462,6 +466,7 @@ impl Walk<'_> {
                         vbuf: &mesh.vbuf,
                         ibuf,
                         range: prepared.ranges[0],
+                        coarser: false,
                         closed: mesh.closed,
                         mat,
                         mesh_renderer,
