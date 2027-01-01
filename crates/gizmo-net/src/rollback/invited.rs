@@ -5,7 +5,7 @@ use super::session::Transport;
 use super::transport::{decode_packet, encode_packet};
 use crate::client_server::error::NetError;
 use crate::client_server::invite::{free_port, HostingOptions, Invite, Reach, Ways};
-use crate::client_server::relay::Knock;
+use crate::client_server::relay::{Knock, Room};
 use crate::client_server::session::JoinCode;
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
@@ -70,6 +70,19 @@ enum Side {
     },
 }
 
+/// What a host holds its room at the relay with: the same for the same invite. The relay sees it, so it
+/// is not the code nor anything the code can be had from.
+fn relay_key(code: &JoinCode) -> [u8; 8] {
+    let cipher = XChaCha20Poly1305::new(&code.key_for(b"gizmo-net relay key/").into());
+    let sealed = cipher.encrypt(XNonce::from_slice(&[0; NONCE]), &b""[..]);
+    let mut key = [0; 8];
+    // (Sealing nothing leaves its tag, sixteen bytes; it does not fail.)
+    for (to, from) in key.iter_mut().zip(sealed.unwrap_or_default()) {
+        *to = from;
+    }
+    key
+}
+
 impl InvitedTransport {
     /// Waits for a friend on UDP `port` (0: one the system picks), open every way `options` has
     /// ([`max_clients`](HostingOptions::max_clients) aside: there is one friend).
@@ -79,10 +92,34 @@ impl InvitedTransport {
     /// When the port is taken. A router or a relay that does not answer is no error: see
     /// [`reach`](Self::reach).
     pub fn host(port: u16, options: HostingOptions) -> Result<Self, NetError> {
-        let socket = UdpSocket::bind(("0.0.0.0", free_port(port)?))?;
-        let port = socket.local_addr()?.port();
-        let code = JoinCode::random();
-        let ways = Ways::to(port, code.clone(), options.ask_router, options.relay);
+        Self::open(free_port(port)?, JoinCode::random(), None, options)
+    }
+
+    /// Waits for the same friend by the `invite` they already have: the one who invited, their game
+    /// started again in the middle of a match. The friend's side finds it by itself within seconds
+    /// ([`RollbackSession::allow_rejoin`](super::RollbackSession::allow_rejoin) lets the match go on).
+    ///
+    /// # Errors
+    ///
+    /// When the port is taken, or the invite names no address of this machine's.
+    pub fn host_again(invite: &Invite, options: HostingOptions) -> Result<Self, NetError> {
+        let port = invite.port().ok_or_else(|| {
+            let why = "the invite does not say which port it was";
+            std::io::Error::new(ErrorKind::AddrNotAvailable, why)
+        })?;
+        let room = invite.relay().map(|(_, room)| room);
+        Self::open(port, invite.code().clone(), room, options)
+    }
+
+    fn open(
+        port: u16,
+        code: JoinCode,
+        room: Option<Room>,
+        options: HostingOptions,
+    ) -> Result<Self, NetError> {
+        let socket = UdpSocket::bind(("0.0.0.0", port))?;
+        let (ask, relay) = (options.ask_router, options.relay);
+        let ways = Ways::held(port, code.clone(), ask, relay, (room, relay_key(&code)));
         Self::over(socket, &code, Side::Host(Box::new(ways)))
     }
 

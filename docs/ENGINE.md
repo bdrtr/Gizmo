@@ -383,6 +383,10 @@ the first write (Unity's material instance — a hidden un-sharing).
 > 29. ~~**A covered window stopped the game.**~~ The display gives an unseen window no image, the draw waits for it and
 >     the loop waited for the draw. `gizmo-app/src/windowed/unseen.rs`: such a frame is played undrawn. Measured on
 >     Wayland; a minimized window on Windows takes the same path and has not been seen to.
+> 30. ~~**A closed game ended a rollback match for both.**~~ A peer started again was another match's.
+>     `RollbackSession::allow_rejoin` sends it the inputs it missed, which it replays; `InvitedTransport::host_again` lets
+>     the one who invited be found again. A match costs its length in ticks to come back to, not a state's size.
+>     (`gizmo-net/tests/rollback_rejoin.rs`.)
 
 > **2026-11-22 — five open items, each a piece of work of its own** *(all closed by 2026-11-23, with the three added after them)*. Found while splitting the
 > god functions and building `misket` and `rampa`; written down here so they are not lost, not as

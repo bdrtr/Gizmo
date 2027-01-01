@@ -169,3 +169,66 @@ fn a_port_that_is_taken_is_said() {
     let port = taken.local_addr().unwrap().port();
     assert!(InvitedTransport::host(port, at_home()).is_err());
 }
+
+/// The one who invited comes back with the invite the friend already has: straight, and through a
+/// relay, where the room is theirs by the invite and nobody else's.
+#[test]
+fn the_host_comes_back_by_the_same_invite() {
+    let mut relay = Relay::open("127.0.0.1:0", RelayLimits::default()).unwrap();
+    let at = relay.address().unwrap().to_string();
+    let (stop, stopped) = std::sync::mpsc::channel::<()>();
+    let thread = std::thread::spawn(move || {
+        while stopped.try_recv() != Err(TryRecvError::Disconnected) {
+            relay.serve(Duration::from_millis(20)).unwrap();
+        }
+    });
+    let options = at_home().with_relay(&at);
+    let mut host = InvitedTransport::host(0, options.clone()).unwrap();
+    let invite = invited(&mut host);
+    if invite.addresses().len() < 2 {
+        eprintln!("skipping: this machine is on no network");
+        return;
+    }
+    let far = invite.through_the_relay_only().expect("a relay");
+    let make = |wire, me: u32| {
+        let mut s = RollbackSession::new(world(), wire, me, 1 - me, 60, DT);
+        s.allow_rejoin();
+        s
+    };
+    for way in [&invite, &far] {
+        let friend = InvitedTransport::join(&way.to_string().parse().unwrap()).unwrap();
+        let mut a = Some(make(host, 0));
+        let mut b = make(friend, 1);
+        let start = Instant::now();
+        let mut closed = false;
+        let mut after = 0;
+        while after < 60 {
+            assert!(
+                start.elapsed().as_secs() < 40,
+                "stands at {:?} and {}",
+                a.map(|a| a.tick),
+                b.tick
+            );
+            if !closed && a.as_ref().is_some_and(|a| a.tick > 150) {
+                closed = true;
+                a = None;
+                let again = InvitedTransport::host_again(&invite, options.clone()).unwrap();
+                a.replace(make(again, 0));
+            }
+            let a = a.as_mut().unwrap();
+            frame(a, 0);
+            frame(&mut b, 1);
+            after += u32::from(a.tick >= END && b.tick >= END);
+            a_moment();
+        }
+        let a = a.unwrap();
+        assert_eq!((a.desync(), b.desync()), (None, None));
+        assert_eq!(a.state_hash(), b.state_hash());
+        drop((a, b));
+        host = InvitedTransport::host_again(&invite, options.clone()).unwrap();
+        assert_eq!(invited(&mut host).code(), invite.code());
+    }
+    drop(host);
+    drop(stop);
+    thread.join().unwrap();
+}
