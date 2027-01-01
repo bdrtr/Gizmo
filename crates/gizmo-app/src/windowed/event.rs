@@ -389,10 +389,8 @@ impl<State: 'static> App<State> {
                                 target_os = "ios"
                             )))]
                             {
-                                let now = super::FrameInstant::now();
-                                let late =
-                                    *self.asked_at.get_or_insert(now) + super::unseen::PATIENCE;
-                                unasked = now >= late;
+                                let late = self.asked_until();
+                                unasked = super::FrameInstant::now() >= late;
                                 current_window.set_control_flow(ControlFlow::WaitUntil(late));
                             }
                         }
@@ -418,11 +416,16 @@ impl<State: 'static> App<State> {
                 &mut last_frame_time,
                 &mut light_time,
             );
-            // The loop is about to wait: something has to end that wait.
-            match self.next_frame_at {
-                Some(at) => current_window.set_control_flow(ControlFlow::WaitUntil(at)),
-                None => window.request_redraw(),
-            }
+            // The loop is about to wait: something has to end that wait. Not the redraw alone — a window
+            // that is back on a display which gives it no frame never gets the one it asks for.
+            let until = match self.next_frame_at {
+                Some(at) => at,
+                None => {
+                    window.request_redraw();
+                    self.asked_until()
+                }
+            };
+            current_window.set_control_flow(ControlFlow::WaitUntil(until));
         }
 
         // Put the runtime back for the next event.
@@ -433,6 +436,12 @@ impl<State: 'static> App<State> {
         self.app_state = Some(state);
         self.last_frame_time = Some(last_frame_time);
         self.light_time = light_time;
+    }
+
+    /// When the frame that was asked for is late, and is run without being given.
+    fn asked_until(&mut self) -> FrameInstant {
+        let asked = *self.asked_at.get_or_insert_with(FrameInstant::now);
+        asked + super::unseen::PATIENCE
     }
 
     /// A key that went down, came up or is repeated by the platform, with the text it wrote.
