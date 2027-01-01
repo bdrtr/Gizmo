@@ -417,6 +417,14 @@ the first write (Unity's material instance — a hidden un-sharing).
 >     relief would stand in its own shadow map); the sun's share rides RT4. 0.6–0.8 ms in Köşe. (`relief_render_tests.rs`.)
 >     Open: the outline is flat; only the sun is shaded; a map that repeats the mesh's own shape sinks it twice — take
 >     out of it what the mesh holds.
+> 38. ~~**Bounced light was baked, or the screen's own.**~~ A live `IrradianceVolume` (`live_irradiance.rs`): each probe's
+>     surroundings are drawn once through the G-buffer's passes and kept as 6 × 16² surfaces (colour, normal, distance, own
+>     light); a quarter of the probes a frame, 64 at least, is lit again from them by the sun (a map of the volume's own), by
+>     every lamp, by the sky and by the probes themselves. Drawing a face every frame instead was 5–7 ms of the GPU. In
+>     Köşe, 256 probes: 0.5 ms GPU, 1.6 ms CPU. (`live_irradiance_render_tests.rs`, held to a bake and to the sum worked out
+>     by hand.) Open: a camera that goes brings in a whole probe a frame, six views and some 3 ms of the CPU; SSGI counts a
+>     little of the same light again (beside a red wall +3 of 255 over the volume, +7 alone); unlit and transparent
+>     surfaces send none; a lamp without a shadow map of its own shines through walls here too.
 
 > **2026-11-22 — five open items, each a piece of work of its own** *(all closed by 2026-11-23, with the three added after them)*. Found while splitting the
 > god functions and building `misket` and `rampa`; written down here so they are not lost, not as

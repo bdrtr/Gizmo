@@ -70,6 +70,14 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   outline and the shadow it casts stay flat, and the relief fades where it is a pixel or so. In the reef corner, its sand
   and two of its rocks: 0.6 to 0.8 ms of a 1080p frame; a material without one pays nothing measurable. `Surface` has two
   more fields (`sun_shade`, `beyond`) and `SurfaceInput` `to_viewer` and `to_sun`; `MaterialParams` is 64 bytes, was 48.
+- **A live `IrradianceVolume`: bounced light that follows the lights, and comes from what is off the screen too.**
+  `with_live()` lights a volume's probes again every frame, where a bake held what the light was; `around_camera(size,
+  probes)` makes one that goes with the camera. What each probe sees is drawn once and kept as surfaces, which the frame's
+  sun, lights and sky then light, and each other. `captures_per_frame` small pictures a frame see what moves. The reef
+  corner at 1080p, 256 probes: some 0.5 ms of the GPU and 1.6 of the CPU a frame. What is unlit or transparent sends it no
+  light. Not on the forward-only path (a browser's and a phone's), where a live volume is baked and one that goes with the
+  camera is left out. **Breaking:** `IrradianceVolume` has three more fields, and `IrradianceState::end_bake` takes the
+  device. `gizmo_math` exports `IVec3`.
 - **A baked irradiance volume is drawn small**: 256 pixels a side a face, in place of the window's size, for the 32 its
   light is worked out from. The reef corner's 105 probes add 8 s to its start and added 12.
 - **An exported game ships its lightmaps and its surfaces' own textures**: the exporter listed four of a material's maps and

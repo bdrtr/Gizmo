@@ -424,6 +424,8 @@ pub fn draw_ahead_of_views(world: &World, renderer: &mut Renderer, detail: Simul
     renderer.scene_extent.begin_frame();
     renderer.scene.clouds.begin_frame();
     capture_irradiance_volume(world, renderer);
+    #[cfg(not(gizmo_forward_only))]
+    live::refresh(world, renderer);
     capture_reflection_probes(world, renderer);
     renderer.planar.begin_frame();
     renderer.retain_view_histories(|camera| world.get::<Camera>(camera).is_some());
@@ -1042,7 +1044,7 @@ pub fn capture_reflection_probes(world: &World, renderer: &mut Renderer) {
                 far: probe.far.max(probe.near + 0.1),
                 projection: None,
                 aspect: 1.0,
-                bounce: false,
+                shows: Shows::Picture,
                 floor: None,
             };
             // The HDR target stands in for the output view: a capture stops before the post
@@ -1164,7 +1166,11 @@ pub fn capture_reflection_probes(world: &World, renderer: &mut Renderer) {
 /// [`IrradianceVolume::request_capture`]: crate::renderer::irradiance::IrradianceVolume::request_capture
 pub fn capture_irradiance_volume(world: &World, renderer: &mut Renderer) {
     use crate::renderer::irradiance::{IrradianceState, IrradianceVolume, MAX_VOLUMES};
-    let found: Vec<IrradianceVolume> = world.query::<&IrradianceVolume>().iter().copied().collect();
+    let volumes = world.query::<&IrradianceVolume>();
+    // (one that goes with the camera has no place to be baked at)
+    let found: Vec<IrradianceVolume> = (volumes.iter().copied())
+        .filter(|v| v.is_live() || !v.follows_camera)
+        .collect();
     // On the forward-only path the probes are on group 0, and the lit pipelines read them while there are any.
     #[cfg(gizmo_forward_only)]
     {
@@ -1221,7 +1227,7 @@ pub fn capture_irradiance_volume(world: &World, renderer: &mut Renderer) {
         }
     });
     if let Some(irradiance) = renderer.irradiance_mut() {
-        irradiance.end_bake(&queue);
+        irradiance.end_bake(&device, &queue);
     }
     // A reflection probe captured while the bake waited for its pipelines shows the scene without it.
     #[cfg(gizmo_forward_only)]
@@ -1310,7 +1316,7 @@ fn draw_bounce_face(
         far: 1000.0,
         projection: None,
         aspect: 1.0,
-        bounce: true,
+        shows: Shows::Bounce,
         floor: None,
     };
     // The HDR target stands in for the output view: a capture stops before the post chain.
@@ -1488,7 +1494,7 @@ fn capture_planar_reflections(
             far: cam.far,
             projection: Some((oblique, cam.fov)),
             aspect,
-            bounce: false,
+            shows: Shows::Picture,
             floor: (normal.y > 0.99).then_some(-plane.w / normal.y),
         };
         let mut encoder = renderer
@@ -2106,6 +2112,44 @@ pub fn apply_root_motion(world: &mut World) {
     }
 }
 
+/// What a [`FixedView`] is drawn for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shows {
+    /// The scene as it is seen from there.
+    Picture,
+    /// An irradiance volume's capture: the light bounced off the scene alone, the sky left out —
+    /// the background black, no environment map, skybox or backdrop (`Renderer::skip_sky`).
+    Bounce,
+    /// A live volume's: the G-buffer, and the depth with the backs of things in it, and no light at all.
+    #[cfg(not(gizmo_forward_only))]
+    Surfaces,
+    /// The depth of what casts a shadow, into the live volumes' map of the sun.
+    #[cfg(not(gizmo_forward_only))]
+    Sun,
+}
+
+impl Shows {
+    /// Whether it stops at what the G-buffer holds.
+    fn unlit(self) -> bool {
+        !matches!(self, Shows::Picture | Shows::Bounce)
+    }
+
+    /// How many pixels off a mesh's coarser triangles may be in it, and the nearest anything counts as, metres: of
+    /// a live volume's, what one surface is, and as near as would be finer than its probes can tell.
+    fn unseen(self) -> (f32, f32) {
+        match self {
+            Shows::Picture | Shows::Bounce => (batching::UNSEEN, 0.0),
+            #[cfg(not(gizmo_forward_only))]
+            Shows::Surfaces => {
+                use crate::renderer::live_irradiance::{FACE, VIEW};
+                ((VIEW / FACE) as f32, 1.0)
+            }
+            #[cfg(not(gizmo_forward_only))]
+            Shows::Sun => (4.0, 0.0),
+        }
+    }
+}
+
 /// A view that is not a camera entity: a reflection probe's cube face (square, 90°), or a camera
 /// reflected in a mirror (its own `projection`). Looks along `forward` with `up`; drawn into the HDR
 /// target and stopped there — no post chain, no HUD.
@@ -2122,9 +2166,7 @@ struct FixedView {
     /// else the view fits to its shape — the shadow cascades — takes it from here, so it cannot
     /// disagree with `projection`.
     aspect: f32,
-    /// An irradiance volume's capture: the light bounced off the scene alone, the sky left out —
-    /// the background black, no environment map, skybox or backdrop (`Renderer::skip_sky`).
-    bounce: bool,
+    shows: Shows,
     /// A level mirror's height, for its capture: the fog starts there (`EnvironmentFrame::fog_floor`).
     floor: Option<f32>,
 }
@@ -2224,6 +2266,8 @@ pub use text::{
 };
 
 mod hidden;
+#[cfg(not(gizmo_forward_only))]
+mod live;
 pub use hidden::{collect_hidden, keep_draw_distances};
 
 mod parts;
@@ -2266,6 +2310,9 @@ mod layers_render_tests;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod shadow_indices_render_tests;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod live_irradiance_render_tests;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod relief_render_tests;

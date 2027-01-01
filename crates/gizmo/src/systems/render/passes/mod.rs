@@ -13,6 +13,8 @@ mod taa;
 
 pub(super) use self::forward::record_forward_and_fluid;
 pub(super) use self::geometry::{record_backs, record_deferred_geometry};
+#[cfg(not(gizmo_forward_only))]
+pub(super) use self::geometry::{record_live_sun, record_surfaces};
 pub(super) use self::screen_space::record_screen_space_effects;
 pub(super) use self::shadow::{record_rain_map, record_shadow_passes};
 pub(super) use self::ssao::record_ssao;

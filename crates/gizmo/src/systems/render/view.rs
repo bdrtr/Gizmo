@@ -113,7 +113,9 @@ fn draw_camera_view_with(
     renderer.gpu_mark(encoder, crate::renderer::gpu_timer::GAP);
     renderer.skip_mirrors = capture.is_some() || simple;
     renderer.view_camera = camera;
-    renderer.skip_sky = capture.as_ref().is_some_and(|fixed| fixed.bounce);
+    let shows = capture.as_ref().map_or(Shows::Picture, |fixed| fixed.shows);
+    renderer.skip_sky = shows != Shows::Picture;
+    let simple = simple || shows.unlit();
     // Post-process params are written AFTER the active camera is resolved (below), so the
     // single exposure knob can be the camera's exposure — see the update_post_process call
     // after camera selection. Exposure is applied ONCE here, over the whole composited HDR
@@ -302,13 +304,12 @@ fn draw_camera_view_with(
                 ),
             )
         });
-        batching::collect_draw_items(
+        batching::collect_draw_items_to(
             world,
             renderer,
-            unjittered_view_proj,
+            (unjittered_view_proj, cam_pos, shows.unseen()),
             &casters,
             sun.as_ref().map(|(n, r)| (*n, r)),
-            cam_pos,
             velocity_read,
         )
     };
@@ -323,6 +324,17 @@ fn draw_camera_view_with(
 
     resize_view_targets(renderer);
 
+    #[cfg(not(gizmo_forward_only))]
+    if shows.unlit() {
+        match shows {
+            Shows::Sun => {
+                passes::record_live_sun(encoder, renderer, &draw_items, uploaded_instances, baked);
+            }
+            _ => passes::record_surfaces(encoder, renderer, draw_items, uploaded_instances, baked),
+        }
+        renderer.gpu_mark(encoder, "gpu.irradiance.draw");
+        return;
+    }
     // The sun's cascades on every path; the local lights' layers where they were planned (not on the
     // forward-only path).
     record_shadows(
@@ -347,7 +359,7 @@ fn draw_camera_view_with(
         cam_pos,
         baked,
     );
-    if capture.as_ref().is_some_and(|fixed| fixed.bounce) {
+    if shows == Shows::Bounce {
         passes::record_backs(encoder, renderer, &draw_items, uploaded_instances, baked);
     }
     // The decals and the lighting pass; the depth prepass and the G-buffer are marked inside

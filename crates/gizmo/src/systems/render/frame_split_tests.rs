@@ -1821,7 +1821,7 @@ fn a_view_is_fitted_to_its_own_shape() {
         far: 100.0,
         projection: None,
         aspect: 3.5,
-        bounce: false,
+        shows: super::Shows::Picture,
         floor: None,
     };
     assert_eq!(

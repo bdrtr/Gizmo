@@ -1497,6 +1497,34 @@ impl DeferredState {
         })
     }
 
+    /// Records putting `face` of a live volume's probe, just drawn into the G-buffer, among its surfaces
+    /// ([`live_irradiance`](crate::live_irradiance)).
+    #[cfg(not(gizmo_forward_only))]
+    pub fn record_live_face(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        capture: &crate::live_irradiance::LiveCapture,
+        face: usize,
+    ) {
+        let Some(backs) = self.irradiance.bake_backs().cloned() else {
+            return;
+        };
+        let views = crate::live_irradiance::FaceViews {
+            albedo: &self.albedo_metallic_view,
+            normal: &self.normal_roughness_view,
+            position: &self.world_position_view,
+            tangent: &self.world_tangent_view,
+            emissive: &self.emissive_view,
+            depth: &self.depth_view,
+            backs: &backs,
+        };
+        self.irradiance
+            .live
+            .record_face(device, queue, encoder, &views, capture, face);
+    }
+
     fn create_lighting_pipeline(
         device: &wgpu::Device,
         scene: &SceneState,

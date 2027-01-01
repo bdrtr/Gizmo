@@ -97,7 +97,7 @@ pub mod spatial;
 /// (see the crate-level "Public dependency" note). This is the single source of
 /// truth: `gizmo-math` does not depend on `bevy_math` for these types, so no
 /// `bevy_reflect` is pulled into the Stage A production dependency tree.
-pub use glam::{EulerRot, Mat3, Mat4, Quat, Vec2, Vec3, Vec3A, Vec4};
+pub use glam::{EulerRot, IVec3, Mat3, Mat4, Quat, Vec2, Vec3, Vec3A, Vec4};
 
 pub use aabb::Aabb;
 pub use ease::Ease;

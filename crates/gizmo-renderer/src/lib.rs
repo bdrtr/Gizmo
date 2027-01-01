@@ -161,6 +161,8 @@ pub mod irradiance;
 mod irradiance_bake;
 pub mod lightmap_bake;
 pub mod lightmap_uv;
+#[cfg(not(gizmo_forward_only))]
+pub mod live_irradiance;
 pub mod local_exposure;
 /// The shadow maps point, spot and rectangle lights cast through: one array, layers by rank.
 pub mod local_shadows;

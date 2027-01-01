@@ -66,7 +66,7 @@ kurar.
 | Ampul, spot, yüzey ışığı | `PointLight`, `SpotLight`, `RectLight` | Gölgeli olabilirler |
 | Işığın önüne desen | `LightCookies` | |
 | Pişmiş ışık | `Lightmap`, `LightmapBake`, `LightmapReceiver` | |
-| Dolaylı ışık noktaları | `IrradianceVolume`, `ProbeGrid` | |
+| Dolaylı ışık noktaları | `IrradianceVolume`, `ProbeGrid` | Pişmiş; `with_live` ile her kare ışıklara uyar, `around_camera` ile kamerayla gider (canlısı masaüstü) |
 | Yansıma noktaları | `ReflectionProbe` | |
 | Ortam haritası (HDR gök) | `Renderer::set_environment_map`, `EnvironmentMap` | |
 | Ayna, düz yansıma | `PlanarReflection` | |

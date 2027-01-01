@@ -186,6 +186,22 @@ pub(super) type Unseen = (
     std::collections::HashMap<Entity, crate::renderer::components::LodFade>,
 );
 
+/// The way the scene's sun shines, seen from `eye` (what is hidden there does not); `None` without one.
+#[cfg(not(gizmo_forward_only))]
+pub(super) fn sun_of(world: &World, eye: Vec3) -> Option<Vec3> {
+    let (hidden, dissolving) = super::hidden::of_view(world, None, None, eye);
+    let view = LightView {
+        frustum: gizmo_math::Frustum::from_matrix(&gizmo_math::Mat4::IDENTITY),
+        cam_pos: eye,
+        globals: world.query::<&GlobalTransform>(),
+        locals: world.query::<&Transform>(),
+        hidden,
+        dissolving,
+    };
+    let sun = find_sun(world, &view);
+    (sun.present && sun.col.w > 0.0).then_some(sun.dir)
+}
+
 /// [`collect_scene_lights`] for a view with its own hidden set.
 fn collect_view_lights(
     world: &World,

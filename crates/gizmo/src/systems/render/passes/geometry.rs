@@ -103,10 +103,81 @@ pub fn record_deferred_geometry(
         renderer.gpu_mark(encoder, "gpu.ssao");
     }
 
+    // The live irradiance volumes' probes, lit by the lights the view is about to be.
+    #[cfg(not(gizmo_forward_only))]
+    if let Some(def) = renderer.deferred.as_mut() {
+        let (device, queue) = (&renderer.device, &renderer.queue);
+        (def.irradiance).record_live_light(device, queue, encoder, &renderer.scene);
+        renderer.gpu_mark(encoder, "gpu.irradiance");
+    }
+
     // ── Deferred lighting pass (G-buffers → HDR) ──────────────────────────
     if let Some(ref def) = renderer.deferred {
         lighting_pass(encoder, renderer, def);
     }
+}
+
+/// What a live irradiance volume's probe sees (`gizmo_renderer::live_irradiance`): the G-buffer and its depth,
+/// and the depth with every surface's back faces drawn too.
+#[cfg(not(gizmo_forward_only))]
+pub(in crate::systems::render) fn record_surfaces(
+    encoder: &mut wgpu::CommandEncoder,
+    renderer: &Renderer,
+    mut draw_items: Vec<DrawItem>,
+    uploaded_instances: u32,
+    baked: BakedRoute,
+) {
+    let Some(def) = renderer.deferred.as_ref() else {
+        return;
+    };
+    record_backs(encoder, renderer, &draw_items, uploaded_instances, baked);
+    // So few pixels are shaded that laying the depth first costs more than it saves.
+    for item in &mut draw_items {
+        item.drawn_once |= item.in_gbuffer(baked) && !item.baked_lit && item.surface.is_none();
+    }
+    let depth = &renderer.depth_texture_view;
+    z_prepass(
+        encoder,
+        renderer,
+        def,
+        &draw_items,
+        uploaded_instances,
+        baked,
+        depth,
+        false,
+    );
+    let drawn = (&draw_items[..], uploaded_instances);
+    gbuffer_pass(encoder, renderer, def, drawn, baked, None);
+}
+
+/// The live irradiance volumes' map of the sun: what casts a shadow, by both faces, as the view — the sun's —
+/// has it.
+#[cfg(not(gizmo_forward_only))]
+pub(in crate::systems::render) fn record_live_sun(
+    encoder: &mut wgpu::CommandEncoder,
+    renderer: &Renderer,
+    draw_items: &[DrawItem],
+    uploaded_instances: u32,
+    baked: BakedRoute,
+) {
+    let target = renderer.irradiance().and_then(|i| i.live_sun_target());
+    let (Some(target), Some(def)) = (target, renderer.deferred.as_ref()) else {
+        return;
+    };
+    let casters: Vec<DrawItem> = (draw_items.iter())
+        .filter(|item| item.casts_shadows)
+        .cloned()
+        .collect();
+    z_prepass(
+        encoder,
+        renderer,
+        def,
+        &casters,
+        uploaded_instances,
+        baked,
+        target,
+        true,
+    );
 }
 
 /// The depth-only prepass: the opaque G-buffer surfaces, and the solid baked-lit ones the forward

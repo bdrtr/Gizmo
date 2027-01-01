@@ -291,6 +291,12 @@ impl ProbeBake {
         });
     }
 
+    /// Ends it with nothing baked: only its [`backs`](Self::backs) were wanted.
+    #[cfg(not(gizmo_forward_only))]
+    pub(crate) fn cancel(&mut self) {
+        self.pending = None;
+    }
+
     /// Where [`record_face`](Self::record_face) reads the depth with every back face drawn, while a bake goes on.
     pub(crate) fn backs(&self) -> Option<&wgpu::TextureView> {
         self.pending.as_ref().and(self.backs.as_ref())

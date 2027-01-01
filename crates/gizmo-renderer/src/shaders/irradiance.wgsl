@@ -18,9 +18,10 @@ struct GiVolume {
     low_blend: vec4<f32>,
     // xyz = its maximum corner, w unused.
     high: vec4<f32>,
-    // xyz = cell size, w unused.
+    // xyz = cell size, w = 1 for one that goes with the camera, and lights nothing past its faces.
     cell_size: vec4<f32>,
-    // xyz = resolution, w = its first probe.
+    // xyz = resolution, and in the high halves how far the probes' slots are turned along each axis
+    // (`live_irradiance`); w = its first probe.
     resolution: vec4<u32>,
 };
 
@@ -83,9 +84,11 @@ fn gi_evaluate(i: u32, y: GiBasis) -> vec4<f32> {
     return vec4<f32>(max(r, vec3<f32>(0.0)), 1.0 - p6.w);
 }
 
-fn gi_index(size: vec4<u32>, x: u32, y: u32, z: u32) -> u32 {
-    let i = z * size.y * size.x + y * size.x + x;
-    return size.w + min(i, size.x * size.y * size.z - 1u);
+fn gi_index(packed: vec4<u32>, at: vec3<u32>) -> u32 {
+    let size = packed.xyz & vec3<u32>(0xffffu);
+    let turned = at + (packed.xyz >> vec3<u32>(16u));
+    let p = turned - select(vec3<u32>(0u), size, turned >= size);
+    return packed.w + (p.z * size.y + p.y) * size.x + p.x;
 }
 
 // Trilinear blend of the eight surrounding probes, evaluated in `normal`.
@@ -100,19 +103,19 @@ fn gi_volume(v: u32, world_pos: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
 
     // `resolution - 2` is the last cell's low corner. `max(res, 2) - 2` rather than a saturating
     // subtract: a one-probe axis would wrap to a huge u32 and index out of the buffer.
-    let hi = max(size.xyz, vec3<u32>(2u)) - vec3<u32>(2u);
+    let hi = max(size.xyz & vec3<u32>(0xffffu), vec3<u32>(2u)) - vec3<u32>(2u);
     let i0 = min(vec3<u32>(u32(f.x), u32(f.y), u32(f.z)), hi);
     let t = clamp(f - vec3<f32>(f32(i0.x), f32(i0.y), f32(i0.z)), vec3<f32>(0.0), vec3<f32>(1.0));
 
     let y = gi_basis(normal);
-    let c000 = gi_evaluate(gi_index(size, i0.x, i0.y, i0.z), y);
-    let c100 = gi_evaluate(gi_index(size, i0.x + 1u, i0.y, i0.z), y);
-    let c010 = gi_evaluate(gi_index(size, i0.x, i0.y + 1u, i0.z), y);
-    let c110 = gi_evaluate(gi_index(size, i0.x + 1u, i0.y + 1u, i0.z), y);
-    let c001 = gi_evaluate(gi_index(size, i0.x, i0.y, i0.z + 1u), y);
-    let c101 = gi_evaluate(gi_index(size, i0.x + 1u, i0.y, i0.z + 1u), y);
-    let c011 = gi_evaluate(gi_index(size, i0.x, i0.y + 1u, i0.z + 1u), y);
-    let c111 = gi_evaluate(gi_index(size, i0.x + 1u, i0.y + 1u, i0.z + 1u), y);
+    let c000 = gi_evaluate(gi_index(size, i0), y);
+    let c100 = gi_evaluate(gi_index(size, i0 + vec3<u32>(1u, 0u, 0u)), y);
+    let c010 = gi_evaluate(gi_index(size, i0 + vec3<u32>(0u, 1u, 0u)), y);
+    let c110 = gi_evaluate(gi_index(size, i0 + vec3<u32>(1u, 1u, 0u)), y);
+    let c001 = gi_evaluate(gi_index(size, i0 + vec3<u32>(0u, 0u, 1u)), y);
+    let c101 = gi_evaluate(gi_index(size, i0 + vec3<u32>(1u, 0u, 1u)), y);
+    let c011 = gi_evaluate(gi_index(size, i0 + vec3<u32>(0u, 1u, 1u)), y);
+    let c111 = gi_evaluate(gi_index(size, i0 + vec3<u32>(1u, 1u, 1u)), y);
 
     // With a corner in a wall, the blend of the others by what each had; of a cell all in one, as it is.
     let all_open = c000.w + c100.w + c010.w + c110.w + c001.w + c101.w + c011.w + c111.w;
@@ -150,9 +153,10 @@ fn gi_sample(world_pos: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
     if (count == 0u) {
         return vec3<f32>(0.0);
     }
-    if (count == 1u) {
+    if (count == 1u && gi_meta.volumes[0].cell_size.w == 0.0) {
         return gi_volume(0u, world_pos, normal);
     }
+    var moving = false;
     var light = vec3<f32>(0.0);
     var left = 1.0;
     var nearest = 1e30;
@@ -173,13 +177,23 @@ fn gi_sample(world_pos: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
                 return light;
             }
         }
+        if (gi_meta.volumes[v].cell_size.w > 0.0) {
+            moving = true;
+            continue;
+        }
         nearest = min(nearest, length(max(-depth, vec3<f32>(0.0))));
     }
-    if (left < 1.0) {
+    if (left < 1.0 && !moving) {
         return light / (1.0 - left);
     }
+    // (What one that goes with the camera leaves is the others', as where it is not; with no others, nobody's.)
+    let inside_light = light;
+    light = vec3<f32>(0.0);
     var total = 0.0;
     for (var v = 0u; v < count; v++) {
+        if (gi_meta.volumes[v].cell_size.w > 0.0) {
+            continue;
+        }
         let blend = gi_meta.volumes[v].low_blend.w;
         let place = world_pos + normal * blend;
         let depth = min(place - gi_meta.volumes[v].low_blend.xyz, gi_meta.volumes[v].high.xyz - place);
@@ -189,5 +203,5 @@ fn gi_sample(world_pos: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
             total += weight;
         }
     }
-    return light / max(total, 1e-4);
+    return inside_light + left * light / max(total, 1e-4);
 }

@@ -38,6 +38,13 @@ use wgpu::util::DeviceExt;
 /// Floats per probe — `SHCoeffs::to_gpu_data`'s width.
 const PROBE_FLOATS: usize = 28;
 
+/// A probe with no light yet, which those beside it stand in for: as one inside something solid.
+const UNLIT: [f32; PROBE_FLOATS] = {
+    let mut probe = [0.0; PROBE_FLOATS];
+    probe[PROBE_FLOATS - 1] = 1.0;
+    probe
+};
+
 /// How many [`IrradianceVolume`]s a scene is lit by; of more, the smallest.
 pub const MAX_VOLUMES: usize = 16;
 
@@ -50,9 +57,10 @@ struct VolumeMeta {
     low_blend: [f32; 4],
     /// `xyz` = its maximum corner.
     high: [f32; 4],
-    /// `xyz` = cell size.
+    /// `xyz` = cell size, `w` = 1 for a volume that goes with the camera.
     cell_size: [f32; 4],
-    /// `xyz` = resolution, `w` = its first probe in the buffer.
+    /// `xyz` = resolution, and in the high halves how far its probes' slots are turned
+    /// (`live_irradiance`); `w` = its first probe in the buffer.
     resolution: [u32; 4],
 }
 
@@ -68,6 +76,18 @@ impl VolumeMeta {
             cell_size: grid.cell_size.extend(0.0).to_array(),
             resolution: [x, y, z, first as u32],
         }
+    }
+
+    /// The same for a volume that goes with the camera, its low corner at `low` and its slots turned by `turned`.
+    #[cfg(not(gizmo_forward_only))]
+    fn moved(mut self, low: gizmo_math::Vec3, turned: gizmo_math::IVec3) -> Self {
+        for axis in 0..3 {
+            let size = self.high[axis] - self.low_blend[axis];
+            self.low_blend[axis] = low[axis];
+            self.high[axis] = low[axis] + size;
+            self.resolution[axis] = self.resolution[axis] & 0xffff | (turned[axis] as u32) << 16;
+        }
+        self
     }
 }
 
@@ -239,6 +259,15 @@ impl<'a> ReflectionSet<'a> {
 /// A grid uploaded by hand (`IrradianceState::upload`) is
 /// left alone while no volume exists; a volume's bake goes when the volume does.
 ///
+/// **A live one** ([`with_live`](Self::with_live)) is lit again every frame: its probes' surroundings are drawn
+/// once, when it appears, and kept as surfaces, which the frame's sun, lights and sky then light, and each other —
+/// so the light it holds follows a sun that moves and a lamp that is put out, and bounces as often as it can.
+/// [`around_camera`](Self::around_camera) makes one that goes with the camera, for a world no box can hold. What
+/// moves is drawn again in turn, [`captures_per_frame`](Self::captures_per_frame) small pictures at a time. It sees the
+/// scene's lit opaque surfaces; what is unlit or transparent sends it no light. On the forward-only path, which
+/// has no G-buffer to take the surfaces from, a live volume is baked like any other and one that goes with the
+/// camera is not there.
+///
 /// On the forward-only path (a browser's, a phone's) the lit pipelines are built for volumes when the first
 /// one comes, and it is baked and lights the scene once they are ready: some frames later, in a browser at once.
 #[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
@@ -257,6 +286,18 @@ pub struct IrradianceVolume {
     /// more than half the box's smallest side.
     #[serde(default = "default_blend")]
     pub blend_distance: f32,
+    /// Lit again every frame by the frame's own lights, rather than baked once.
+    #[serde(default)]
+    pub live: bool,
+    /// Its middle stays at the camera, and `min` and `max` say how large it is. Live, whatever
+    /// [`live`](Self::live) says; past its faces it lights nothing.
+    #[serde(default)]
+    pub follows_camera: bool,
+    /// How many small pictures of the scene a live volume has drawn each frame, to see what moves: six make a probe,
+    /// and those near the camera come round sooner. 2 by default; with 0 nothing is drawn twice. What the camera's
+    /// going brings in comes first, at least a whole probe a frame.
+    #[serde(default = "default_captures")]
+    pub captures_per_frame: u32,
     /// Which bake this volume asks for — bumped by [`request_capture`](Self::request_capture). Every
     /// new volume starts at a value no other has had, as a reflection probe does (see
     /// `ReflectionProbe`'s field of the same name). Not saved: a loaded volume is a new one.
@@ -268,6 +309,10 @@ fn default_blend() -> f32 {
     0.5
 }
 
+fn default_captures() -> u32 {
+    2
+}
+
 /// What the game authors, compared: the bake request is the renderer's business.
 impl PartialEq for IrradianceVolume {
     fn eq(&self, other: &Self) -> bool {
@@ -276,6 +321,9 @@ impl PartialEq for IrradianceVolume {
             && self.resolution == other.resolution
             && self.ambient == other.ambient
             && self.blend_distance == other.blend_distance
+            && self.live == other.live
+            && self.follows_camera == other.follows_camera
+            && self.captures_per_frame == other.captures_per_frame
     }
 }
 
@@ -288,8 +336,41 @@ impl IrradianceVolume {
             resolution: resolution.map(|r| r.max(2)),
             ambient: gizmo_math::Vec3::ZERO,
             blend_distance: default_blend(),
+            live: false,
+            follows_camera: false,
+            captures_per_frame: default_captures(),
             capture_request: crate::components::reflection_probe::fresh_request(),
         }
+    }
+
+    /// A live volume `size` metres each way that goes with the camera, `resolution` probes along it. It fades out
+    /// over its outermost probes, and lights nothing beyond.
+    pub fn around_camera(size: gizmo_math::Vec3, resolution: [u32; 3]) -> Self {
+        let mut volume = Self::new(size * -0.5, size * 0.5, resolution);
+        let [x, y, z] = volume.resolution.map(|r| r as f32);
+        let cell = (volume.max - volume.min) / gizmo_math::Vec3::new(x, y, z);
+        volume.follows_camera = true;
+        volume.live = true;
+        volume.blend_distance = cell.max_element();
+        volume
+    }
+
+    /// The same volume lit again every frame.
+    pub fn with_live(mut self) -> Self {
+        self.live = true;
+        self
+    }
+
+    /// The same volume with `pictures` drawn for it each frame, while it is live.
+    pub fn with_captures_per_frame(mut self, pictures: u32) -> Self {
+        self.captures_per_frame = pictures;
+        self
+    }
+
+    /// Whether the renderer lights it every frame rather than baking it.
+    #[must_use]
+    pub fn is_live(&self) -> bool {
+        cfg!(not(gizmo_forward_only)) && (self.live || self.follows_camera)
     }
 
     /// The same volume with `ambient` added to every probe.
@@ -318,6 +399,7 @@ impl IrradianceVolume {
             v.to_array().map(f32::to_bits).hash(&mut hasher);
         }
         self.resolution.hash(&mut hasher);
+        (self.is_live(), self.follows_camera, self.captures_per_frame).hash(&mut hasher);
         self.capture_request.hash(&mut hasher);
         hasher.finish()
     }
@@ -370,6 +452,11 @@ pub struct IrradianceState {
     looked: bool,
     /// The bake's pipelines, built the first time a volume is baked.
     bake: Option<crate::irradiance_bake::ProbeBake>,
+    /// Each volume's metadata as the lighting pass has it.
+    #[cfg(not(gizmo_forward_only))]
+    metas: Vec<VolumeMeta>,
+    #[cfg(not(gizmo_forward_only))]
+    pub(crate) live: crate::live_irradiance::LiveIrradiance,
 }
 
 impl IrradianceState {
@@ -511,6 +598,10 @@ impl IrradianceState {
             capacity: 1,
             looked: false,
             bake: None,
+            #[cfg(not(gizmo_forward_only))]
+            metas: Vec::new(),
+            #[cfg(not(gizmo_forward_only))]
+            live: crate::live_irradiance::LiveIrradiance::new(device),
         }
     }
 
@@ -616,6 +707,11 @@ impl IrradianceState {
         let meta = GridMeta::new(if count == 0 { &[] } else { &meta });
         queue.write_buffer(&self.meta_buffer, 0, bytemuck::bytes_of(&meta));
         self.baked.clear();
+        #[cfg(not(gizmo_forward_only))]
+        {
+            self.metas.clear();
+            self.live.set(device, std::iter::empty());
+        }
         self.probe_count = count;
     }
 
@@ -656,7 +752,8 @@ impl IrradianceState {
     }
 
     /// Starts putting `volumes` ([`in_order`](Self::in_order)) in the buffer, and gives back which of them, by
-    /// index, are to be baked: the others' probes are kept. No volume lights anything until
+    /// index, are to be baked: the others' probes are kept, and a live one's are lit as the frames go by
+    /// ([`begin_live_frame`](Self::begin_live_frame)). No volume lights anything until
     /// [`end_bake`](Self::end_bake), so none is in another's captures. For each to bake:
     /// [`begin_volume`](Self::begin_volume); then for each probe of its [`grid`](IrradianceVolume::grid), in order,
     /// its six faces drawn and handed to [`record_bake_face`](Self::record_bake_face) and
@@ -674,7 +771,10 @@ impl IrradianceState {
             .take(MAX_VOLUMES)
             .map(|v| {
                 let grid = v.grid();
-                let meta = VolumeMeta::new(&grid, v.blend_distance, first);
+                let mut meta = VolumeMeta::new(&grid, v.blend_distance, first);
+                if v.is_live() && v.follows_camera {
+                    meta.cell_size[3] = 1.0;
+                }
                 first += grid.probes.len();
                 (*v, meta)
             })
@@ -694,7 +794,14 @@ impl IrradianceState {
         for (i, (volume, meta)) in self.next.iter().enumerate() {
             let key = volume.bake_key();
             let Some(kept) = self.baked.iter().find(|b| b.key == key) else {
-                to_bake.push(i);
+                if volume.is_live() {
+                    let count = volume.grid().probes.len();
+                    let dark = UNLIT.repeat(count);
+                    let at = floats(meta.resolution[3] as usize);
+                    queue.write_buffer(&buffer, at, bytemuck::cast_slice(&dark));
+                } else {
+                    to_bake.push(i);
+                }
                 continue;
             };
             encoder.copy_buffer_to_buffer(
@@ -733,7 +840,7 @@ impl IrradianceState {
     }
 
     /// The volumes light the scene from now on.
-    pub fn end_bake(&mut self, queue: &wgpu::Queue) {
+    pub fn end_bake(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
         let next = std::mem::take(&mut self.next);
         let (volumes, metas): (Vec<_>, Vec<_>) = next.into_iter().unzip();
         self.baked = volumes
@@ -745,10 +852,113 @@ impl IrradianceState {
                 count: m.resolution[..3].iter().product::<u32>() as usize,
             })
             .collect();
+        #[cfg(not(gizmo_forward_only))]
+        {
+            let live = volumes.iter().zip(&metas).enumerate();
+            let live = live.filter(|(_, (v, _))| v.is_live());
+            self.live.set(
+                device,
+                live.map(|(i, (v, m))| (*v, v.bake_key(), i, m.resolution[3] as usize)),
+            );
+        }
+        #[cfg(gizmo_forward_only)]
+        let _ = device;
         let meta = GridMeta::new(&metas);
         queue.write_buffer(&self.meta_buffer, 0, bytemuck::bytes_of(&meta));
+        #[cfg(not(gizmo_forward_only))]
+        {
+            self.metas = metas;
+        }
         self.baked_from = Some(Self::key(&volumes));
         self.looked = false;
+    }
+
+    /// Starts a frame for the live volumes, seen from `eye` with the sun shining along `sun` (if there is one):
+    /// moves those that go with the camera, and says what is to be drawn for them.
+    #[cfg(not(gizmo_forward_only))]
+    pub fn begin_live_frame(
+        &mut self,
+        queue: &wgpu::Queue,
+        eye: gizmo_math::Vec3,
+        sun: Option<gizmo_math::Vec3>,
+    ) -> crate::live_irradiance::LiveWork {
+        if self.live.is_empty() {
+            return Default::default();
+        }
+        let (metas, probes) = (&mut self.metas, &self.probes_buffer);
+        let mut any = false;
+        let work = self.live.begin_frame(
+            eye,
+            sun,
+            |index, low, turned| {
+                metas[index] = metas[index].moved(low, turned);
+                any = true;
+            },
+            |probe| {
+                let at = (probe * PROBE_FLOATS * 4) as u64;
+                queue.write_buffer(probes, at, bytemuck::cast_slice(&UNLIT));
+            },
+        );
+        if any {
+            let meta = GridMeta::new(&self.metas);
+            queue.write_buffer(&self.meta_buffer, 0, bytemuck::bytes_of(&meta));
+        }
+        if sun.is_none() || work.sun.is_some() {
+            self.live.write_sun(queue, work.sun);
+        }
+        work
+    }
+
+    /// Whether any volume is live, and where the map of the sun is drawn that its surfaces are lit through.
+    #[cfg(not(gizmo_forward_only))]
+    #[must_use]
+    pub fn live_sun_target(&self) -> Option<&wgpu::TextureView> {
+        (!self.live.is_empty()).then(|| self.live.sun_target())
+    }
+
+    /// Starts drawing live probes' faces at `frame`'s size: [`bake_backs`](Self::bake_backs) is there until
+    /// [`end_live_faces`](Self::end_live_faces).
+    #[cfg(not(gizmo_forward_only))]
+    pub fn begin_live_faces(&mut self, device: &wgpu::Device, frame: wgpu::Extent3d) {
+        self.bake
+            .get_or_insert_with(|| crate::irradiance_bake::ProbeBake::new(device))
+            .begin(device, 1, gizmo_math::Vec3::ZERO, frame);
+    }
+
+    /// The live probes' faces are drawn.
+    #[cfg(not(gizmo_forward_only))]
+    pub fn end_live_faces(&mut self) {
+        if let Some(bake) = self.bake.as_mut() {
+            bake.cancel();
+        }
+    }
+
+    /// Records lighting this frame's share of the live volumes' probes, the first time in a frame it is called:
+    /// with the scene's and the shadows' groups of the view about to be lit, whose lights they are.
+    #[cfg(not(gizmo_forward_only))]
+    pub fn record_live_light(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        scene: &crate::pipeline::SceneState,
+    ) {
+        self.live.record_light(
+            device,
+            queue,
+            encoder,
+            [
+                &scene.global_bind_group_layout,
+                &scene.shadow_bind_group_layout,
+                &self.bind_group_layout,
+            ],
+            [
+                scene.view_bind_group(),
+                &scene.shadow_bind_group,
+                &self.bind_group,
+            ],
+            &self.probes_buffer,
+        );
     }
 
     /// Whether the scene is to be looked at before the next bake, which it is once a bake: the forward-only

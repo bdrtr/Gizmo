@@ -126,7 +126,7 @@ pub(super) struct Casts {
 }
 
 /// How far off, in pixels, a coarser list of a mesh's triangles may be where it is drawn.
-const UNSEEN: f32 = 0.5;
+pub(super) const UNSEEN: f32 = 0.5;
 
 /// How far off it may be in a shadow map, in texels: as far as a lookup is pushed off the surface before it
 /// is compared (`SHADOW_BIAS_METRES`'s neighbours in `common.wgsl`), so that what is drawn finer does not fall
@@ -1071,6 +1071,7 @@ fn build_occlusion(
     (!buffer.is_empty()).then_some(buffer)
 }
 
+#[cfg(test)]
 /// Collect visible + shadow-casting meshes into instanced draw batches for one frame.
 ///
 /// The caller passes the UNJITTERED view-proj and every shadow map's view-proj — the cascades',
@@ -1096,6 +1097,20 @@ pub(super) fn collect_draw_items(
     cam_pos: Vec3,
     // Whether anything reads the G-buffer's velocity this frame (TAA, motion blur, SSR). Without a
     // reader there is no last-frame model to look up, keep or upload for any instance.
+    velocity_read: bool,
+) -> (Vec<DrawItem>, u32) {
+    let seen = (unjittered_view_proj, cam_pos, (UNSEEN, 0.0));
+    collect_draw_items_to(world, renderer, seen, shadow_vp, sun, velocity_read)
+}
+
+/// [`collect_draw_items`] for a view whose coarser lists of triangles may be `unseen.0` pixels off, as if nothing
+/// were nearer than `unseen.1` metres.
+pub(super) fn collect_draw_items_to(
+    world: &World,
+    renderer: &mut Renderer,
+    (unjittered_view_proj, cam_pos, unseen): (Mat4, Vec3, (f32, f32)),
+    shadow_vp: &[Mat4],
+    sun: Option<(usize, &crate::math::frustum::ShadowReach)>,
     velocity_read: bool,
 ) -> (Vec<DrawItem>, u32) {
     let renderers = world.query::<&MeshRenderer>();
@@ -1191,6 +1206,7 @@ pub(super) fn collect_draw_items(
             occlusion: occlusion.as_ref(),
             unjittered_view_proj,
             vertical_scale,
+            unseen,
             cascade_texels,
             cam_pos,
             velocity_read,
@@ -1386,6 +1402,9 @@ struct Walk<'a> {
     occlusion: Option<&'a crate::renderer::occlusion::OcclusionBuffer>,
     unjittered_view_proj: Mat4,
     vertical_scale: f32,
+    /// How far off a coarser list of triangles may be in this view, in pixels, and what is the nearest a thing
+    /// counts as, in metres.
+    unseen: (f32, f32),
     /// How many texels of each of the sun's cascades a metre is, on a frame that draws them.
     cascade_texels: Option<[f32; crate::renderer::csm::CASCADES_DRAWN]>,
     cam_pos: Vec3,
@@ -1750,12 +1769,14 @@ impl Walk<'_> {
         let depth = self.unjittered_view_proj.row(3);
         let from = match depth.truncate() == Vec3::ZERO {
             true => 1.0,
-            false => depth.dot(prepared.centre.extend(1.0)).abs() - prepared.radius,
+            false => {
+                (depth.dot(prepared.centre.extend(1.0)).abs() - prepared.radius).max(self.unseen.1)
+            }
         };
         let from = crate::renderer::components::effective_lod_distance(from, prepared.lod_bias);
         let pixels = prepared.radius * self.vertical_scale * height * 0.5 / from;
         (from > 0.0)
-            .then(|| coarsest_unseen(levels, pixels, UNSEEN))
+            .then(|| coarsest_unseen(levels, pixels, self.unseen.0))
             .flatten()
     }
 
