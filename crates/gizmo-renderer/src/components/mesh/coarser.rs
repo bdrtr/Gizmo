@@ -19,8 +19,8 @@ pub struct CoarserLevel {
 /// each ([`CoarserLevel::error`]). Empty for a mesh of few triangles: without joints, of no more corners than
 /// [`LOD_MIN_CORNERS`](super::LOD_MIN_CORNERS).
 ///
-/// The surface is what is held to: a vertex keeps its normal and UVs, and what moves them counts as error
-/// too, a little. Collapses stay among the mesh's own vertices, so a level needs no vertices of its own
+/// The surface is what is held to: a vertex keeps its normal, UVs and colour, and what moves them counts as
+/// error too, a little. Collapses stay among the mesh's own vertices, so a level needs no vertices of its own
 /// and is skinned by the same joints.
 ///
 /// Without joints it may also collapse across a seam of the texture, which counts by how far the UVs are
@@ -34,8 +34,8 @@ pub(super) fn coarser_levels(
 ) -> Vec<(Vec<u32>, f32)> {
     /// Fewer triangles than this are not worth a list, nor is a list of fewer worth another.
     const FEWEST: usize = 32;
-    /// What a unit of normal and of UV weighs beside the mesh's own size.
-    const WEIGHTS: [f32; 5] = [0.05, 0.05, 0.05, 0.1, 0.1];
+    /// What a unit of normal, of UV and of colour weighs beside the mesh's own size.
+    const WEIGHTS: [f32; 9] = [0.05, 0.05, 0.05, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1];
     /// Past this share of its size a level is another shape.
     const MOST: f32 = 0.25;
     let skinned = vertices.iter().any(|v| v.joint_weights != [0.0; 4]);
@@ -60,8 +60,8 @@ pub(super) fn coarser_levels(
     let attributes: Vec<f32> = vertices
         .iter()
         .flat_map(|v| {
-            let ([x, y, z], [s, t]) = (v.normal, v.tex_coords);
-            [x, y, z, s, t]
+            let ([x, y, z], [s, t], [r, g, b, a]) = (v.normal, v.tex_coords, v.color);
+            [x, y, z, s, t, r, g, b, a]
         })
         .collect();
     let locks = vec![false; vertices.len()];
@@ -85,7 +85,7 @@ pub(super) fn coarser_levels(
             &adapter,
             &attributes,
             &WEIGHTS,
-            std::mem::size_of::<[f32; 5]>(),
+            std::mem::size_of_val(&WEIGHTS),
             &locks,
             from.len() / 6 * 3,
             MOST,
@@ -152,6 +152,49 @@ mod tests {
         assert!(coarser_levels(&vertices, &indices).is_empty());
         let (vertices, indices) = ball(true);
         assert!(coarser_levels(&vertices, &indices[..30]).is_empty());
+    }
+
+    /// Colour held by the vertices alone is kept: a flat sheet, half red and half blue, comes down to few
+    /// triangles and none of them runs from one colour into the other, until a level says it is off by it.
+    #[test]
+    fn a_colour_does_not_run() {
+        const N: usize = 96;
+        let (mut vertices, mut indices) = (Vec::new(), Vec::new());
+        for (i, j) in (0..N).flat_map(|i| (0..N).map(move |j| (i, j))) {
+            let first = vertices.len() as u32;
+            let color = match i < N / 2 {
+                true => [1.0, 0.0, 0.0, 1.0],
+                false => [0.0, 0.0, 1.0, 1.0],
+            };
+            for (a, b) in [(0, 0), (1, 0), (1, 1), (0, 1)] {
+                vertices.push(Vertex {
+                    position: [(i + a) as f32, 0.0, (j + b) as f32],
+                    normal: [0.0, 1.0, 0.0],
+                    color,
+                    ..Vertex::default()
+                });
+            }
+            indices.extend([0, 1, 2, 0, 2, 3].map(|c| first + c));
+        }
+        let (count, remap) = meshopt::generate_vertex_remap(&vertices, None);
+        let mut welded = vec![Vertex::default(); count];
+        for (v, &to) in vertices.iter().zip(&remap) {
+            welded[to as usize] = *v;
+        }
+        let indices: Vec<u32> = indices.iter().map(|&i| remap[i as usize]).collect();
+        let levels = coarser_levels(&welded, &indices);
+        let same: Vec<_> = levels.iter().filter(|l| l.1 < 0.005).collect();
+        let least = same.last().map_or(usize::MAX, |l| l.0.len());
+        assert!(
+            least * 50 < indices.len(),
+            "{least} corners of a flat sheet"
+        );
+        for (list, _) in same {
+            for t in list.as_chunks::<3>().0 {
+                let of = t.map(|i| welded[i as usize].color);
+                assert!(of[0] == of[1] && of[1] == of[2], "a triangle of both");
+            }
+        }
     }
 
     /// A still mesh whose every square is a piece of the texture of its own, as a scan's patches are: each

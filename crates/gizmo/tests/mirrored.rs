@@ -166,7 +166,7 @@ fn a_mirrored_box_is_the_same_box() {
     let kinds: [(&str, fn(Vec<Vertex>) -> MeshData, u32, f32); 3] = [
         ("indexed", |v| MeshData::new(v), 1, 1.0),
         ("a triangle list", |v| MeshData::changing(v), 1, 1.0),
-        ("the second detail level", |v| MeshData::new(v), 60, 0.01),
+        ("a coarser level", |v| MeshData::new(v), 60, 1.0),
     ];
     for (kind, mesh, cells, lod_bias) in kinds {
         let triangles = box_triangles(half, cells);
