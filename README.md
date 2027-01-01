@@ -108,7 +108,7 @@ Gizmo is a workspace of small crates layered bottom-up, so you can depend on the
 
 ## 🧭 Where it stands
 
-[`docs/STATUS.md`](docs/STATUS.md) is one page on what the engine does today, what it does not, and which document holds the details. [`docs/CAPABILITY_GAPS.md`](docs/CAPABILITY_GAPS.md) is the measured list of what is missing.
+[`docs/STATUS.md`](docs/STATUS.md) is one page on what the engine does today, what it does not, and which document holds the details. [`docs/CAPABILITY_GAPS.md`](docs/CAPABILITY_GAPS.md) is the measured list of what is missing. [`docs/OZELLIKLER.md`](docs/OZELLIKLER.md) (in Turkish) lists the features by subject, each with its name in the API.
 
 ## 🛠️ Building and Running
 

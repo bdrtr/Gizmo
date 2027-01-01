@@ -400,6 +400,8 @@ the first write (Unity's material instance — a hidden un-sharing).
 >     driver how much is left, and past half of it textures are held smaller. With 1.2 GB left on the card the game ended
 >     with "Out of Memory" and now runs; with 0.5 GB it still ends, the frame's targets and the meshes alone being more.
 >     Open: a phone's formats (ASTC, ETC2), the texture pool's arrays, and a texture held smaller stays so.
+> 34. ~~**A player could not choose how far things are seen.**~~ `ViewDistance` scales every `DrawDistance`, and is on the
+>     settings screen. What has no `DrawDistance` is drawn however far it is, as before.
 
 > **2026-11-22 — five open items, each a piece of work of its own** *(all closed by 2026-11-23, with the three added after them)*. Found while splitting the
 > god functions and building `misket` and `rampa`; written down here so they are not lost, not as

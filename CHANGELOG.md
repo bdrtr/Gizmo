@@ -57,6 +57,11 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Found drawing ten thousand.
 - **A crowd's instances are worked out by every core**, and every scene's are put in order before they are moved rather
   than moved into each order: 22.5 → 18.5 ms for the 50 000 pieces of ten thousand fish, and the same picture to the bit.
+- **`ViewDistance`: how far everything is seen, as one setting.** Each thing's `DrawDistance` was its own and nothing
+  scaled them together, so a game's "view distance" went over its entities. A resource now moves every edge, in every
+  view; the settings screen has it as a slider (`Settings::view_distance`, 50 to 200 %).
+- **`docs/OZELLIKLER.md`: what the engine has, by subject**, each feature with its name. A test holds the names to the
+  engine's, and every component a scene can hold to the list.
 - **Materials' textures are held compressed**, BC7 and, for normal maps, BC5: a quarter of the memory. They are made on
   the GPU when a texture is loaded, in no measurable time, on any device that reads them (every desktop's). Yem holds
   704 MB on the GPU instead of 1 413 and never more than 1 282 while loading instead of 2 042. Not compressed: under

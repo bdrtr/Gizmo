@@ -557,6 +557,32 @@ impl Default for RenderLayers {
     }
 }
 
+/// How far things are seen, against what each one's [`DrawDistance`] says: a resource, 1 without one. At 0.5 every
+/// edge is half as far from the camera, at 2 twice; a model and its stand-in still change places together.
+/// It is a player's "view distance" setting, and it is every view's: a split screen's, a mirror's.
+///
+/// What has no `DrawDistance` is drawn however far it is, whatever this says.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ViewDistance(pub f32);
+
+impl ViewDistance {
+    /// What a distance is multiplied by to be held against a `DrawDistance`: 1 for a share that is no number
+    /// or not above zero.
+    #[must_use]
+    pub fn nearer(self) -> f32 {
+        match self.0 {
+            s if s.is_finite() && s > 0.0 => 1.0 / s,
+            _ => 1.0,
+        }
+    }
+}
+
+impl Default for ViewDistance {
+    fn default() -> Self {
+        Self(1.0)
+    }
+}
+
 /// Marks an entity the frame's camera is out of its [`DrawDistance`] of: hidden, with all below it,
 /// as an `IsHidden` one is. Kept by the frame's preparation; a game does not set it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
