@@ -70,6 +70,8 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   outline and the shadow it casts stay flat, and the relief fades where it is a pixel or so. In the reef corner, its sand
   and two of its rocks: 0.6 to 0.8 ms of a 1080p frame; a material without one pays nothing measurable. `Surface` has two
   more fields (`sun_shade`, `beyond`) and `SurfaceInput` `to_viewer` and `to_sun`; `MaterialParams` is 64 bytes, was 48.
+- **A baked irradiance volume is drawn small**: 256 pixels a side a face, in place of the window's size, for the 32 its
+  light is worked out from. The reef corner's 105 probes add 8 s to its start and added 12.
 - **An exported game ships its lightmaps and its surfaces' own textures**: the exporter listed four of a material's maps and
   neither of these.
 - **Water, what the wind sways and a game's own vertex stage are drawn by all their triangles** whatever `Mesh::coarser`

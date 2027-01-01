@@ -1215,9 +1215,11 @@ pub fn capture_irradiance_volume(world: &World, renderer: &mut Renderer) {
     let taa = renderer.taa.take();
     let ssgi = renderer.ssgi.take();
     let history = renderer.previous_view_proj.take();
-    for &index in &to_bake {
-        bake_irradiance_volume(world, renderer, &volumes[index], index);
-    }
+    renderer.with_view_targets((BAKE_VIEW, BAKE_VIEW), |renderer| {
+        for &index in &to_bake {
+            bake_irradiance_volume(world, renderer, &volumes[index], index);
+        }
+    });
     if let Some(irradiance) = renderer.irradiance_mut() {
         irradiance.end_bake(&queue);
     }
@@ -1236,6 +1238,10 @@ pub fn capture_irradiance_volume(world: &World, renderer: &mut Renderer) {
         "[Render] irradiance volumes baked"
     );
 }
+
+/// Pixels a side of the picture each of a probe's six faces is drawn as: eight to each texel its light is worked
+/// out from (`irradiance_bake::FACE`). At the window's size a face cost as much as a frame.
+const BAKE_VIEW: u32 = 256;
 
 /// Draws and projects the probes of `volume`, the `index`th of the bake begun.
 fn bake_irradiance_volume(
