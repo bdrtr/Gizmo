@@ -174,6 +174,22 @@ pub(super) fn prepare(
     }
 }
 
+/// The coarser lists of its triangles (`Mesh::coarser`) a thing may be drawn by: none where its vertices are
+/// moved as they are drawn — waves over a flat grid, the wind, a game's own vertex stage. What was left out
+/// for lying on the plane of its neighbours would have been the crest of a wave.
+pub(super) fn levels<'m>(
+    mesh: &'m Mesh,
+    material: &Material,
+    mesh_renderer: &MeshRenderer,
+) -> Option<&'m Arc<[CoarserLevel]>> {
+    let moved = mesh_renderer.sway > 0.0
+        || matches!(
+            material.material_type,
+            MaterialType::Water | MaterialType::Custom(_)
+        );
+    (!moved).then_some(&mesh.coarser)
+}
+
 /// What each detail level of `mesh` draws of the buffers it is in — the mesh, then its second level
 /// — for an instance whose transform mirrors it (`mirrored`: a negative determinant) or does not:
 /// 0 onwards for a mesh with buffers of its own, its place in a shared one for a mesh made in a
@@ -363,7 +379,13 @@ impl KeptScene {
 
     /// Leaves `prepared` as `entity`'s entry, keeping the batches its levels went to if the entry it
     /// replaces is this entity's and was made from the same components.
-    pub(super) fn store(&mut self, entity: Entity, mirror: bool, prepared: &Prepared, mesh: &Mesh) {
+    pub(super) fn store(
+        &mut self,
+        entity: Entity,
+        mirror: bool,
+        prepared: &Prepared,
+        coarser: Arc<[CoarserLevel]>,
+    ) {
         let id = entity.id() as usize;
         if self.entries.len() <= id {
             self.entries.resize(id + 1, None);
@@ -375,7 +397,7 @@ impl KeptScene {
             entity,
             mirror,
             slots,
-            coarser: mesh.coarser.clone(),
+            coarser,
             level,
             prepared: *prepared,
         });

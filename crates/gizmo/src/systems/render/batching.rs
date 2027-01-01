@@ -1436,6 +1436,13 @@ struct Object<'o> {
     fade: Option<crate::renderer::components::LodFade>,
 }
 
+impl Object<'_> {
+    /// The coarser lists of its triangles it may be drawn by ([`kept::levels`]).
+    fn levels(&self) -> &[crate::renderer::components::CoarserLevel] {
+        kept::levels(self.mesh, self.mat, self.mesh_renderer).map_or(&[], |levels| levels)
+    }
+}
+
 /// What the walk fetches of each entity of the component form, in one query.
 /// What a draw's batch key is made from ([`Walk::batch_key`]).
 struct KeyOf<'o> {
@@ -1935,7 +1942,7 @@ impl Walk<'_> {
         // shadow caster behind the camera has a negative one, and is as far as it is.
         let (mut tall, mut coarser) = (0.0, None);
         if matches!(seen, Seen::Drawn { .. }) {
-            coarser = self.coarser_of(&prepared, &obj.mesh.coarser, height);
+            coarser = self.coarser_of(&prepared, obj.levels(), height);
         }
         if obj.skeleton.is_some() && matches!(seen, Seen::Drawn { .. }) {
             let radius = prepared.radius;
@@ -1991,9 +1998,9 @@ impl Walk<'_> {
         // a crossfading level's fade.
         let keep = keep && obj.fade.is_none() && !routing.is_backdrop;
         if keep {
-            cache
-                .kept
-                .store(obj.e, mirror.is_some(), &prepared, obj.mesh);
+            let levels = kept::levels(obj.mesh, obj.mat, obj.mesh_renderer);
+            let levels = levels.cloned().unwrap_or_default();
+            cache.kept.store(obj.e, mirror.is_some(), &prepared, levels);
         }
         self.include(&prepared);
         let camera_visible = match seen {
@@ -2098,7 +2105,7 @@ impl Walk<'_> {
         // (Skinned, a crowd: one by one what it is together, by its own level.)
         let casts = match obj.skeleton {
             Some(_) => 0,
-            None => self.casts_of(&mut cache.casts, &prepared, &obj.mesh.coarser, coarser),
+            None => self.casts_of(&mut cache.casts, &prepared, obj.levels(), coarser),
         };
         cache.records.push(Record {
             slot,

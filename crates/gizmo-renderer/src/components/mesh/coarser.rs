@@ -34,8 +34,8 @@ pub(super) fn coarser_levels(
 ) -> Vec<(Vec<u32>, f32)> {
     /// Fewer triangles than this are not worth a list, nor is a list of fewer worth another.
     const FEWEST: usize = 32;
-    /// What a unit of normal, of UV and of colour weighs beside the mesh's own size.
-    const WEIGHTS: [f32; 9] = [0.05, 0.05, 0.05, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1];
+    /// What a unit of normal, of UV, of colour and of the lightmap's UV weighs beside the mesh's own size.
+    const WEIGHTS: [f32; 11] = [0.05, 0.05, 0.05, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.2, 0.2];
     /// Past this share of its size a level is another shape.
     const MOST: f32 = 0.25;
     let skinned = vertices.iter().any(|v| v.joint_weights != [0.0; 4]);
@@ -61,7 +61,8 @@ pub(super) fn coarser_levels(
         .iter()
         .flat_map(|v| {
             let ([x, y, z], [s, t], [r, g, b, a]) = (v.normal, v.tex_coords, v.color);
-            [x, y, z, s, t, r, g, b, a]
+            let [u, w] = v.lightmap_uv;
+            [x, y, z, s, t, r, g, b, a, u, w]
         })
         .collect();
     let locks = vec![false; vertices.len()];
@@ -154,10 +155,17 @@ mod tests {
         assert!(coarser_levels(&vertices, &indices[..30]).is_empty());
     }
 
-    /// Colour held by the vertices alone is kept: a flat sheet, half red and half blue, comes down to few
+    /// Colour held by the vertices alone is kept, and where the baked light is read: a flat sheet, half red and
+    /// half blue, or its halves in two pieces of a lightmap, comes down to few
     /// triangles and none of them runs from one colour into the other, until a level says it is off by it.
     #[test]
-    fn a_colour_does_not_run() {
+    fn a_colour_and_a_lightmap_do_not_run() {
+        for lightmap in [false, true] {
+            a_half_does_not_run(lightmap);
+        }
+    }
+
+    fn a_half_does_not_run(lightmap: bool) {
         const N: usize = 96;
         let (mut vertices, mut indices) = (Vec::new(), Vec::new());
         for (i, j) in (0..N).flat_map(|i| (0..N).map(move |j| (i, j))) {
@@ -170,8 +178,16 @@ mod tests {
                 vertices.push(Vertex {
                     position: [(i + a) as f32, 0.0, (j + b) as f32],
                     normal: [0.0, 1.0, 0.0],
-                    color,
-                    ..Vertex::default()
+                    ..match lightmap {
+                        true => Vertex {
+                            lightmap_uv: [color[0], 0.0],
+                            ..Vertex::default()
+                        },
+                        false => Vertex {
+                            color,
+                            ..Vertex::default()
+                        },
+                    }
                 });
             }
             indices.extend([0, 1, 2, 0, 2, 3].map(|c| first + c));
@@ -191,7 +207,7 @@ mod tests {
         );
         for (list, _) in same {
             for t in list.as_chunks::<3>().0 {
-                let of = t.map(|i| welded[i as usize].color);
+                let of = t.map(|i| (welded[i as usize].color, welded[i as usize].lightmap_uv));
                 assert!(of[0] == of[1] && of[1] == of[2], "a triangle of both");
             }
         }

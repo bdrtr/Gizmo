@@ -63,6 +63,9 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   1080p and takes 37. What the transform mirrors, skinned or not, is drawn by them as well, and
   `MeshRenderer::lod_bias` moves them. An orthographic view's are by how large a thing is in it. Not for a mesh in a
   `MeshArena`, which keeps its second level. `CoarserLevel` has a field more, `mirrored_index`.
+- **Water, what the wind sways and a game's own vertex stage are drawn by all their triangles** whatever `Mesh::coarser`
+  says: their vertices move as they are drawn. A sea's flat grid had come down to a few triangles and its waves with it.
+  A coarser list also keeps where the lightmap is read.
 - **A coarser list keeps the colours a mesh's vertices hold**: they count as error like its normals and UVs. They did
   not, and a box of a colour a face, drawn by one, had its faces run into each other.
 - **The sun's cascades draw a still model by as few triangles as their texels show**: of `Mesh::coarser`, the coarsest

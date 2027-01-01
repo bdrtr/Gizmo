@@ -238,3 +238,44 @@ fn a_near_stone_casts_by_fewer_triangles_the_same_shadow() {
         a.len()
     );
 }
+
+/// **What is moved as it is drawn is drawn whole**: a stone the wind sways, and one drawn as water is, whose
+/// waves the vertices carry. A sea's flat grid came down to a handful of triangles, and its waves with it
+/// (2027-01-01: three of `tests/ocean.rs` caught it).
+#[test]
+fn what_is_moved_as_it_is_drawn_is_drawn_whole() {
+    let _gpu = crate::test_gpu::gpu_lock();
+    let Some(mut renderer) = renderer() else {
+        return;
+    };
+    let mesh = mesh(&renderer);
+    let mut triangles = |change: &dyn Fn(&mut World)| {
+        let mut world = scene(&renderer, &mesh, 12.0);
+        change(&mut world);
+        // (The second from what was kept of each.)
+        [(); 2].map(|()| {
+            picture(&mut renderer, &mut world);
+            let stats = world.get_resource::<RenderStats>().map(|s| s.triangles);
+            stats.expect("RenderStats is published")
+        })
+    };
+    let whole = 4 * 96 * 144 * 2;
+    let still = triangles(&|_| {});
+    assert!(still.iter().all(|t| t * 4 < whole), "{still:?} of {whole}");
+    let swaying = triangles(&|world| {
+        for mut r in world.query_mut::<&mut MeshRenderer>().iter_mut() {
+            r.sway = 0.02;
+        }
+    });
+    let water = triangles(&|world| {
+        for mut m in world.query_mut::<&mut Material>().iter_mut() {
+            m.material_type = crate::renderer::components::MaterialType::Water;
+        }
+    });
+    for (what, drawn) in [("swaying", swaying), ("water", water)] {
+        assert!(
+            drawn.iter().all(|t| *t >= whole),
+            "{what}: {drawn:?} of {whole}"
+        );
+    }
+}
