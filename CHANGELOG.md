@@ -63,6 +63,12 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   1080p and takes 37. What the transform mirrors, skinned or not, is drawn by them as well, and
   `MeshRenderer::lod_bias` moves them. An orthographic view's are by how large a thing is in it. Not for a mesh in a
   `MeshArena`, which keeps its second level. `CoarserLevel` has a field more, `mirrored_index`.
+- **A coarser list keeps the colours a mesh's vertices hold**: they count as error like its normals and UVs. They did
+  not, and a box of a colour a face, drawn by one, had its faces run into each other.
+- **The sun's cascades draw a still model by as few triangles as their texels show**: of `Mesh::coarser`, the coarsest
+  nowhere off by more than two of the cascade's texels, which is how far a lookup stands off the surface already. They
+  drew it as finely as the picture did, the far cascades too. The reef corner's shadow maps took 11 to 17 ms and take 3.5
+  to 5.6; at most one pixel in 1 800 differs by more than 24 of 255.
 - **`ViewDistance`: how far everything is seen, as one setting.** Each thing's `DrawDistance` was its own and nothing
   scaled them together, so a game's "view distance" went over its entities. A resource now moves every edge, in every
   view; the settings screen has it as a slider (`Settings::view_distance`, 50 to 200 %).

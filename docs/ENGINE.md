@@ -406,9 +406,11 @@ the first write (Unity's material instance — a hidden un-sharing).
 >     176 ms, 170 of them on triangles. What skinned meshes had (32) still ones have now
 >     (`Mesh::coarser`), collapsed across the texture's seams where held to them a boulder had no level at all, and what
 >     is kept of an object from frame to frame (`kept.rs`) follows its level: 37 ms. At most one pixel in 1 600 is off
->     by a quarter of its range, one in fourteen by more than 8 of 255: by eye the same picture. (`still_levels_render_tests.rs`.) Open: the shadow maps take a third of what is left,
->     drawn by the view's level though a far cascade's texel is larger than a pixel; a mesh in a `MeshArena`; and a
->     large mesh is one level all over, by its nearest point.
+>     by a quarter of its range, one in fourteen by more than 8 of 255: by eye the same picture. (`still_levels_render_tests.rs`.) Open: a mesh in a `MeshArena`; and a large mesh
+>     is one level all over, by its nearest point.
+> 36. ~~**A cascade drew a model as finely as the picture did.**~~ Each picks its own level (35) by its texels: two of
+>     them off at most, as far as a lookup is pushed off the surface. 13.7 → 4.4 ms of shadow maps in Köşe, whose wide
+>     view is at 29 ms. Open: the local lights' layers and a crowd's skinned meshes still cast by the view's level.
 
 > **2026-11-22 — five open items, each a piece of work of its own** *(all closed by 2026-11-23, with the three added after them)*. Found while splitting the
 > god functions and building `misket` and `rampa`; written down here so they are not lost, not as

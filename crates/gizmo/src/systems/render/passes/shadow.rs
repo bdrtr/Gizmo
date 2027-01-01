@@ -121,8 +121,9 @@ fn casts_into_shadow_maps(renderer: &Renderer, item: &DrawItem, stops: Stops) ->
 /// map where there is one: what can be read of a cascade (`csm::cascade_footprints`). Returns the instances
 /// it drew.
 ///
-/// `local`: a local light's layer, where every caster is drawn by both faces — a light can be inside
-/// a solid, which its front faces alone would let it shine out of. The sun's cascades draw a closed
+/// `cascade`: which of the sun's it is, if one. Into any other, a local light's layer or the rain map, every
+/// caster is drawn by both faces — a light can be inside a solid, which its front faces alone would let it
+/// shine out of. The sun's cascades draw a closed
 /// mesh by its front faces, what the light meets first (`pipelines::build_shadow_pipelines`).
 #[allow(clippy::too_many_arguments)]
 fn record_caster_pass(
@@ -135,7 +136,7 @@ fn record_caster_pass(
     light: &wgpu::BindGroup,
     view_proj: Mat4,
     footprint: Option<CascadeFootprint>,
-    local: bool,
+    cascade: Option<usize>,
     stops: Stops,
     clear: bool,
 ) -> u32 {
@@ -184,7 +185,8 @@ fn record_caster_pass(
         if !casts_into_shadow_maps(renderer, item, stops) {
             continue;
         }
-        let Some(pipeline) = caster_pipeline(renderer, item, item.closed && !local) else {
+        let Some(pipeline) = caster_pipeline(renderer, item, item.closed && cascade.is_some())
+        else {
             continue;
         };
         // The runs of this batch's instances — camera-visible ones (region A) and off-screen
@@ -205,7 +207,7 @@ fn record_caster_pass(
     for (_, (item, pipeline, range)) in draws {
         bind_caster(&mut plan, renderer, item, pipeline, &mut solid);
         drawn += range.end - range.start;
-        item.plan_shadow_draw(&mut plan, range);
+        item.plan_shadow_draw(&mut plan, range, cascade);
     }
     plan.replay(&mut pass, renderer);
     drawn
@@ -239,7 +241,7 @@ pub fn record_rain_map(
         &renderer.scene.rain_map.bind_group,
         view_proj,
         None,
-        true,
+        None,
         Stops::Rain,
         !cleared,
     )
@@ -323,7 +325,7 @@ pub fn record_shadow_passes(
             renderer.scene.view_shadow_pass_bind_group(i),
             *view_proj,
             fits.then_some(*footprint),
-            false,
+            Some(i),
             Stops::Light,
             !cleared,
         );
@@ -343,7 +345,7 @@ pub fn record_shadow_passes(
             renderer.scene.view_local_shadow_pass_bind_group(i),
             layer.view_proj,
             None,
-            true,
+            None,
             Stops::Light,
             true,
         );

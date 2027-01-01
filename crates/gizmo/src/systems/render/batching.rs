@@ -56,6 +56,8 @@ pub struct RenderCache {
     bounds: Vec<crate::math::Aabb>,
     /// What each instance draws of its batch's buffers, index for index — see [`MeshRange`].
     ranges: Vec<MeshRange>,
+    /// What the sun's cascades draw in their place, of this collection's records ([`Record::casts`]).
+    casts: Vec<CascadeRanges>,
     /// One entry per batch: the geometry to bind and how many instances of it to draw.
     pub draw_items: Vec<DrawItem>,
     /// The first-seen numbers `opaque_order` orders batches by.
@@ -107,15 +109,39 @@ struct Record {
     previous: [[f32; 4]; 4],
     bounds: crate::math::Aabb,
     range: MeshRange,
+    /// Where in [`RenderCache::casts`] what the cascades draw it by is, one past; 0 for what they draw by
+    /// its `range`.
+    casts: u32,
 }
 
-/// The coarsest of a mesh's `levels` (`Mesh::coarser`) that is nowhere off by more than half a pixel, for an
-/// instance whose box's radius is `pixels` on screen; `None` where the mesh itself is to be drawn.
+/// Each of the sun's cascades' `first` and `count` of the indices ([`MeshRange`]) for one instance.
+type CascadeRanges = [(u32, u32); crate::renderer::csm::CASCADES_DRAWN];
+
+/// What a collection's instances are drawn by into the cascades, where that is not their `MeshRange`.
+#[derive(Debug)]
+pub(super) struct Casts {
+    /// Of each instance, as [`Record::casts`].
+    of: Vec<u32>,
+    ranges: Vec<CascadeRanges>,
+}
+
+/// How far off, in pixels, a coarser list of a mesh's triangles may be where it is drawn.
+const UNSEEN: f32 = 0.5;
+
+/// How far off it may be in a shadow map, in texels: as far as a lookup is pushed off the surface before it
+/// is compared (`SHADOW_BIAS_METRES`'s neighbours in `common.wgsl`), so that what is drawn finer does not fall
+/// into its own shadow.
+const UNSEEN_IN_SHADOW: f32 = 2.0;
+
+/// The coarsest of a mesh's `levels` (`Mesh::coarser`) that is nowhere off by more than `off` pixels, for
+/// an instance whose box's radius is `pixels` on screen, or texels of both in a shadow map; `None` where the
+/// mesh itself is to be drawn.
 fn coarsest_unseen(
     levels: &[crate::renderer::components::CoarserLevel],
     pixels: f32,
+    off: f32,
 ) -> Option<crate::renderer::components::CoarserLevel> {
-    let fine = levels.partition_point(|level| level.error * pixels <= 0.5);
+    let fine = levels.partition_point(|level| level.error * pixels <= off);
     fine.checked_sub(1).map(|at| levels[at])
 }
 
@@ -136,6 +162,7 @@ impl Record {
             previous: [[0.0; 4]; 4],
             bounds: crate::math::Aabb::empty(),
             range: MeshRange::default(),
+            casts: 0,
         }
     }
 
@@ -455,6 +482,8 @@ pub struct DrawItem {
     /// What every instance of the frame draws of its batch's buffers, by instance index — shared by
     /// all of the frame's items. See [`MeshRange`].
     pub(super) ranges: std::sync::Arc<[MeshRange]>,
+    /// What the sun's cascades draw instead, where any instance has a coarser list of its own for them.
+    pub(super) casts: Option<std::sync::Arc<Casts>>,
     /// The element width of `ibuf` — carried over from the mesh as-is, not derived.
     pub(super) index_format: wgpu::IndexFormat,
     pub(super) bind_group: std::sync::Arc<wgpu::BindGroup>,
@@ -640,24 +669,38 @@ impl DrawItem {
         plan: &mut super::passes::plan::PassPlan<'a>,
         instances: std::ops::Range<u32>,
     ) {
-        self.plan_draw_of(plan, instances, |range| range);
+        self.plan_draw_of(plan, instances, |_, range| range);
     }
 
     /// [`plan_draw`](Self::plan_draw) into a shadow map: by the mesh's shadow indices, where it has them
-    /// and no fragment stage reads what they leave out.
+    /// and no fragment stage reads what they leave out; into the sun's `cascade`, if it is one, by as coarse
+    /// a list as its texels allow, where nothing is cut out of it by its texture.
     pub(super) fn plan_shadow_draw<'a>(
         &'a self,
         plan: &mut super::passes::plan::PassPlan<'a>,
         instances: std::ops::Range<u32>,
+        cascade: Option<usize>,
     ) {
         let cuts = self.discards || self.surface.is_some();
-        self.plan_draw_of(plan, instances, |range| MeshRange {
-            first: if cuts {
-                range.first
-            } else {
-                range.shadow_first
-            },
-            ..range
+        let casts = cascade.zip(self.casts.as_deref().filter(|_| !cuts));
+        self.plan_draw_of(plan, instances, |at, range| {
+            let coarser = casts.and_then(|(cascade, casts)| {
+                let of = casts.of[at as usize].checked_sub(1)?;
+                Some(casts.ranges[of as usize][cascade])
+            });
+            let (first, count) = coarser.unwrap_or((
+                if cuts {
+                    range.first
+                } else {
+                    range.shadow_first
+                },
+                range.count,
+            ));
+            MeshRange {
+                first,
+                count,
+                ..range
+            }
         });
     }
 
@@ -665,7 +708,7 @@ impl DrawItem {
         &'a self,
         plan: &mut super::passes::plan::PassPlan<'a>,
         instances: std::ops::Range<u32>,
-        of: impl Fn(MeshRange) -> MeshRange,
+        of: impl Fn(u32, MeshRange) -> MeshRange,
     ) {
         if instances.is_empty() {
             return;
@@ -681,19 +724,19 @@ impl DrawItem {
         // view's.
         if let Some(set) = &self.set {
             if plan.bind_set(&set.group) {
-                self.plan_range(plan, of(set.range), instances);
+                self.plan_range(plan, of(0, set.range), instances);
                 plan.unbind_set();
             }
             return;
         }
         let mut at = instances.start;
         while at < instances.end {
-            let range = self.ranges[at as usize];
+            let range = of(at, self.ranges[at as usize]);
             let mut end = at + 1;
-            while end < instances.end && self.ranges[end as usize] == range {
+            while end < instances.end && of(end, self.ranges[end as usize]) == range {
                 end += 1;
             }
-            self.plan_range(plan, of(range), at..end);
+            self.plan_range(plan, range, at..end);
             at = end;
         }
     }
@@ -1111,6 +1154,14 @@ pub(super) fn collect_draw_items(
     // The projection's vertical scale (its row 1: the view's up axis times it, perspective or
     // orthographic alike), for how tall a skeleton is drawn.
     let vertical_scale = unjittered_view_proj.row(1).truncate().length();
+    let cascade_texels = sun.map(|_| {
+        let half = renderer.scene.shadow_depth_texture.width() as f32 * 0.5;
+        std::array::from_fn(|i| {
+            shadow_vp
+                .get(i)
+                .map_or(f32::MAX, |m| m.row(0).truncate().length() * half)
+        })
+    });
     // Every shadow map's LIGHT frustum — shadow casters are culled against these, NOT the camera
     // frustum, so objects outside the view that cast shadows INTO it aren't dropped.
     let shadow_frusta: Vec<crate::math::Frustum> = shadow_vp
@@ -1140,6 +1191,7 @@ pub(super) fn collect_draw_items(
             occlusion: occlusion.as_ref(),
             unjittered_view_proj,
             vertical_scale,
+            cascade_texels,
             cam_pos,
             velocity_read,
             skip_mirrors: renderer.skip_mirrors,
@@ -1310,7 +1362,7 @@ pub(super) fn collect_draw_items(
         cache.sets.end();
 
         renderer.occluded_objects = walk.occluded_objects;
-        test_hooks::records(&cache.records, &cache.batches);
+        test_hooks::records(&cache.records, &cache.batches, &cache.casts);
 
         let shadows = !shadow_vp.is_empty();
         let region_b = lay_out_instances(cache, velocity_read, cam_pos, shadows);
@@ -1334,6 +1386,8 @@ struct Walk<'a> {
     occlusion: Option<&'a crate::renderer::occlusion::OcclusionBuffer>,
     unjittered_view_proj: Mat4,
     vertical_scale: f32,
+    /// How many texels of each of the sun's cascades a metre is, on a frame that draws them.
+    cascade_texels: Option<[f32; crate::renderer::csm::CASCADES_DRAWN]>,
     cam_pos: Vec3,
     velocity_read: bool,
     skip_mirrors: bool,
@@ -1617,6 +1671,7 @@ impl Walk<'_> {
                 previous: [[looked.tall; 4]; 4],
                 bounds: looked.prepared.aabb,
                 range: looked.range,
+                casts: 0,
             }
         });
         // What the cores cannot share: last frame's places, and how tall each bake was drawn — one
@@ -1693,8 +1748,51 @@ impl Walk<'_> {
         let from = crate::renderer::components::effective_lod_distance(from, prepared.lod_bias);
         let pixels = prepared.radius * self.vertical_scale * height * 0.5 / from;
         (from > 0.0)
-            .then(|| coarsest_unseen(levels, pixels))
+            .then(|| coarsest_unseen(levels, pixels, UNSEEN))
             .flatten()
+    }
+
+    /// What the cascades draw `prepared` by, put in `into`: of its mesh's `levels`, for each the coarsest
+    /// that is not off by more than [`UNSEEN_IN_SHADOW`] of its texels, and no finer than the view's own,
+    /// `level` by its first index. Answers as [`Record::casts`]; 0 where no cascade's is another.
+    fn casts_of(
+        &self,
+        into: &mut Vec<CascadeRanges>,
+        prepared: &kept::Prepared,
+        levels: &[crate::renderer::components::CoarserLevel],
+        level: Option<u32>,
+    ) -> u32 {
+        if levels.is_empty() || !prepared.casts {
+            return 0;
+        }
+        let Some(per_metre) = self.cascade_texels else {
+            return 0;
+        };
+        let view = level.and_then(|first| levels.iter().find(|l| l.first_index == first));
+        let own = match view {
+            Some(level) => prepared.range_of(level),
+            None => prepared.ranges[0],
+        };
+        let mut other = false;
+        let ranges = per_metre.map(|texels| {
+            let coarse = coarsest_unseen(levels, prepared.radius * texels, UNSEEN_IN_SHADOW);
+            match coarse.filter(|c| c.index_count < own.count) {
+                Some(level) => {
+                    other = true;
+                    let range = prepared.range_of(&level);
+                    (range.shadow_first, range.count)
+                }
+                None => (own.shadow_first, own.count),
+            }
+        });
+        if !other {
+            return 0;
+        }
+        // (A mesh's instances, one after another, are often drawn alike.)
+        if into.last() != Some(&ranges) {
+            into.push(ranges);
+        }
+        into.len() as u32
     }
 
     /// The kept way for one entity: its entry (`kept`), decided for this view, with nothing read
@@ -1740,6 +1838,7 @@ impl Walk<'_> {
             Some(_) => 0,
             None => p.lod_for(cam_pos),
         };
+        let range = level.map_or(p.ranges[lod], |level| p.range_of(&level));
         let same = lod != 0 || kept.level == level.map(|level| level.first_index);
         let live = kept.slots[lod].filter(|&(slot, serial)| {
             same && cache
@@ -1769,13 +1868,16 @@ impl Walk<'_> {
         } else {
             [[0.0; 4]; 4]
         };
+        let level = level.map(|level| level.first_index);
+        let casts = self.casts_of(&mut cache.casts, p, &kept.coarser, level);
         cache.records.push(Record {
             slot,
             camera: camera_visible,
             instance: p.instance,
             previous,
             bounds: p.aabb,
-            range: level.map_or(p.ranges[lod], |level| p.range_of(&level)),
+            range,
+            casts,
         });
         test_hooks::kept_draw();
         true
@@ -1993,6 +2095,11 @@ impl Walk<'_> {
             let serial = cache.batches[slot as usize].serial;
             cache.kept.note_slot(obj.e, lod, coarser, slot, serial);
         }
+        // (Skinned, a crowd: one by one what it is together, by its own level.)
+        let casts = match obj.skeleton {
+            Some(_) => 0,
+            None => self.casts_of(&mut cache.casts, &prepared, &obj.mesh.coarser, coarser),
+        };
         cache.records.push(Record {
             slot,
             camera: camera_visible,
@@ -2000,6 +2107,7 @@ impl Walk<'_> {
             previous: previous_model,
             bounds: drawn_world_aabb,
             range,
+            casts,
         });
     }
 
@@ -2264,6 +2372,7 @@ fn age_batches(cache: &mut RenderCache) {
         i += 1;
     }
     cache.records.clear();
+    cache.casts.clear();
     cache.instances.clear();
     cache.draw_items.clear();
 }
@@ -2453,6 +2562,13 @@ fn build_draw_items(
 
     // Every instance's range, shared by the frame's items.
     let ranges: std::sync::Arc<[MeshRange]> = std::sync::Arc::from(&cache.ranges[..]);
+    let casts = (!cache.casts.is_empty()).then(|| {
+        let of = cache.order.iter().map(|&i| cache.records[i as usize].casts);
+        std::sync::Arc::new(Casts {
+            of: of.collect(),
+            ranges: cache.casts.clone(),
+        })
+    });
 
     // Region A — all camera-visible instances. One DrawItem per batch (shadow fields
     // filled in the region-B pass below; the batch list order is stable between passes).
@@ -2510,6 +2626,10 @@ fn build_draw_items(
                 &mut item.shadow_chunks,
             );
         }
+    }
+
+    for item in &mut local_draw_items {
+        item.casts = casts.clone();
     }
 
     local_draw_items.extend(sets);
@@ -2575,6 +2695,7 @@ fn draw_item(
         compact: batch.compact,
         ibuf: batch.ibuf.clone(),
         ranges,
+        casts: None,
         index_format: batch.index_format,
         bind_group: batch.bind_group.clone(),
         unlit: batch.key.unlit,
@@ -2684,7 +2805,8 @@ mod test_hooks {
     #[inline(always)]
     pub(super) fn kept_draw() {}
     #[inline(always)]
-    pub(super) fn records(_: &[super::Record], _: &[super::BatchData]) {}
+    pub(super) fn records(_: &[super::Record], _: &[super::BatchData], _: &[super::CascadeRanges]) {
+    }
 }
 
 #[cfg(test)]
@@ -3213,7 +3335,7 @@ pub(crate) fn render_cache_batch_count() -> usize {
 /// and how many objects it drew from their kept entries.
 #[cfg(test)]
 mod test_hooks {
-    use super::{BatchData, BatchKey, MeshRange, Record, RenderCache, RENDER_CACHE};
+    use super::{BatchData, BatchKey, CascadeRanges, MeshRange, Record, RenderCache, RENDER_CACHE};
 
     /// One record of the last collection, with its batch's key in place of the slot (slot numbers
     /// are the cache's history): what `kept_objects_draw_what_a_collection_from_nothing_draws`
@@ -3226,6 +3348,8 @@ mod test_hooks {
         pub(crate) previous: [[f32; 4]; 4],
         pub(crate) bounds: ([f32; 3], [f32; 3]),
         pub(crate) range: MeshRange,
+        /// What the cascades draw it by, where not by `range`.
+        pub(crate) casts: Option<CascadeRanges>,
     }
 
     thread_local! {
@@ -3242,7 +3366,7 @@ mod test_hooks {
         KEPT_DRAWS.with(|n| n.set(n.get() + 1));
     }
 
-    pub(super) fn records(records: &[Record], batches: &[BatchData]) {
+    pub(super) fn records(records: &[Record], batches: &[BatchData], casts: &[CascadeRanges]) {
         LAST_RECORDS.with(|r| {
             *r.borrow_mut() = records
                 .iter()
@@ -3254,6 +3378,7 @@ mod test_hooks {
                     previous: record.previous,
                     bounds: (record.bounds.min.to_array(), record.bounds.max.to_array()),
                     range: record.range,
+                    casts: (record.casts as usize).checked_sub(1).map(|at| casts[at]),
                 })
                 .collect();
         });

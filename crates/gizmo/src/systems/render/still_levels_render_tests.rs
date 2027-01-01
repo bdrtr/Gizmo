@@ -5,6 +5,7 @@ use crate::bundles::{CameraBundle, DirectionalLightBundle};
 use crate::core::World;
 use crate::math::{Mat4, Vec3, Vec4};
 use crate::physics::components::{GlobalTransform, Transform};
+use crate::renderer::asset::AssetManager;
 use crate::renderer::components::{Material, Mesh, MeshRenderer, RenderStats};
 use crate::renderer::gpu_types::Vertex;
 use crate::renderer::Renderer;
@@ -182,4 +183,58 @@ fn a_kept_stone_changes_its_level_with_the_camera() {
     );
     assert_eq!(near, back);
     assert!(farther * 50 < mesh.index_count, "{farther} corners");
+}
+
+/// **A stone the view draws finely casts by fewer triangles**, the fewer the coarser the cascade, and the
+/// picture is the one its whole self casts into: on the floor, and on the stone.
+#[test]
+fn a_near_stone_casts_by_fewer_triangles_the_same_shadow() {
+    let _gpu = crate::test_gpu::gpu_lock();
+    let Some(mut renderer) = renderer() else {
+        return;
+    };
+    // Coarse maps, where what the lists are off by is largest in the world.
+    renderer.shadow_settings.resolution = 1024;
+    let mesh = mesh(&renderer);
+    let mut whole = mesh.clone();
+    whole.coarser = Arc::default();
+    let mut drawn = |mesh: &Mesh| {
+        let mut world = scene(&renderer, mesh, 5.0);
+        world.spawn_bundle((
+            Transform::new(Vec3::new(0.0, -1.1, -8.0)).with_scale(Vec3::new(30.0, 0.1, 30.0)),
+            GlobalTransform::default(),
+            AssetManager::create_cube(&renderer.device),
+            Material::new(renderer.create_white_texture()).with_pbr(Vec4::ONE, 0.9, 0.0),
+            MeshRenderer::new(),
+        ));
+        let picture = picture(&mut renderer, &mut world);
+        let (seen, cast): (Vec<u32>, Vec<Vec<u32>>) = (super::batching::last_records().iter())
+            .filter_map(|r| {
+                let counts = r.casts?.iter().map(|c| c.1).collect();
+                Some((r.range.count, counts))
+            })
+            .unzip();
+        (picture, seen, cast)
+    };
+    let (coarse, seen, cast) = drawn(&mesh);
+    let (full, _, none) = drawn(&whole);
+    assert!(none.is_empty(), "a mesh of no levels casts as it is drawn");
+    assert!(!cast.is_empty(), "no stone casts by another list");
+    for (seen, cast) in seen.iter().zip(&cast) {
+        assert!(cast[0] <= *seen, "{cast:?} of {seen}");
+        assert!(cast.is_sorted_by(|a, b| a >= b), "{cast:?}");
+        assert!(
+            cast.last().is_some_and(|last| last * 2 <= *seen),
+            "{cast:?} of {seen}"
+        );
+    }
+    let (a, b) = (coarse.as_chunks::<4>().0, full.as_chunks::<4>().0);
+    let off = (a.iter().zip(b))
+        .filter(|(a, b)| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 24))
+        .count();
+    assert!(
+        off * 100 < a.len(),
+        "{off} of {} pixels are others",
+        a.len()
+    );
 }
