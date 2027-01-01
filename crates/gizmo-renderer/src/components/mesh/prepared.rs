@@ -27,6 +27,8 @@ pub(crate) struct PreparedMesh {
     lod: Option<Vec<GpuVertex>>,
     /// The shadow maps' index list, if one was made ([`Mesh::shadow_first_index`]).
     shadow_indices: Option<Vec<u32>>,
+    /// Its coarser index lists, with what each is off by ([`Mesh::coarser`]).
+    coarser: Vec<(Vec<u32>, f32)>,
 }
 
 #[derive(Debug)]
@@ -119,6 +121,7 @@ impl PreparedMesh {
             cpu_lightmap: None,
             lod: None,
             shadow_indices: None,
+            coarser: Vec::new(),
         }
     }
 
@@ -135,6 +138,7 @@ impl PreparedMesh {
             cpu_lightmap: lightmap_corners(vertices),
             lod: None,
             shadow_indices: None,
+            coarser: Vec::new(),
         }
     }
 
@@ -167,7 +171,14 @@ impl PreparedMesh {
         // The LOD is under the same gate as `Mesh::new`'s: it counts corners, which is what a flat
         // mesh's vertex count also is.
         #[cfg(not(target_arch = "wasm32"))]
-        let lod = (analysed && indices.len() > super::LOD_MIN_CORNERS)
+        let coarser = match analysed {
+            true => super::coarser::coarser_levels(vertices, &indices),
+            false => Vec::new(),
+        };
+        #[cfg(target_arch = "wasm32")]
+        let coarser = Vec::new();
+        #[cfg(not(target_arch = "wasm32"))]
+        let lod = (analysed && coarser.is_empty() && indices.len() > super::LOD_MIN_CORNERS)
             .then(|| super::lod1_vertices(vertices, &indices))
             .flatten()
             .map(|lod| pack_vertices(&lod));
@@ -185,8 +196,32 @@ impl PreparedMesh {
             cpu_lightmap: lightmap_corners(corners),
             lod,
             shadow_indices,
+            coarser,
             indices: Some(Indices::of(indices, vertices.len())),
         }
+    }
+
+    /// The indices that follow both windings of the mesh's own: the shadow maps', then the coarser levels'.
+    fn indices_after(&self) -> impl Iterator<Item = u32> + '_ {
+        let coarser = self.coarser.iter().flat_map(|(list, _)| list);
+        let shadow = self.shadow_indices.iter().flatten();
+        shadow.chain(coarser).copied()
+    }
+
+    /// Where its coarser levels are, for a mesh whose indices start at `first_index`, `index_count` of them.
+    fn coarser_at(&self, first_index: u32, index_count: u32) -> Arc<[super::CoarserLevel]> {
+        let shadow = self.shadow_indices.as_ref().map_or(0, Vec::len) as u32;
+        let mut next = first_index + 2 * index_count + shadow;
+        let place = |(list, error): &(Vec<u32>, f32)| {
+            let level = super::CoarserLevel {
+                first_index: next,
+                index_count: list.len() as u32,
+                error: *error,
+            };
+            next += level.index_count;
+            level
+        };
+        self.coarser.iter().map(place).collect()
     }
 
     /// Bytes its vertices and its LOD's take, and its indices with what follows them.
@@ -204,11 +239,8 @@ impl PreparedMesh {
             Some(Indices::Narrow(list)) => (list.len(), 2),
             Some(Indices::Wide(list)) => (list.len(), 4),
         };
-        let shadow = self.shadow_indices.as_ref().map_or(0, Vec::len);
-        (
-            (vertices + lod) as u64,
-            ((2 * count + shadow) * wide) as u64,
-        )
+        let after = self.indices_after().count();
+        ((vertices + lod) as u64, ((2 * count + after) * wide) as u64)
     }
 
     /// `meshes`, each at its own range of buffers they share, made to their size: what is drawn of them
@@ -278,19 +310,18 @@ impl PreparedMesh {
             vertices.extend_from_slice(list);
             let first_lod = vertices.len() as u32;
             vertices.extend(mesh.lod.iter().flatten());
-            let shadow = mesh.shadow_indices.as_deref().unwrap_or_default();
             let first_index = match &mesh.indices {
                 None => 0,
                 Some(Indices::Narrow(list)) => {
                     let first = narrow.len();
                     narrow.extend(super::wound_both_ways(list));
-                    narrow.extend(shadow.iter().map(|&i| i as u16));
+                    narrow.extend(mesh.indices_after().map(|i| i as u16));
                     first as u32
                 }
                 Some(Indices::Wide(list)) => {
                     let first = wide.len();
                     wide.extend(super::wound_both_ways(list));
-                    wide.extend_from_slice(shadow);
+                    wide.extend(mesh.indices_after());
                     first as u32
                 }
             };
@@ -344,6 +375,7 @@ impl PreparedMesh {
                 };
                 let index_count = index_count as u32;
                 let lod = mesh.lod.as_ref().map(|lod| lod.len() as u32);
+                let coarser = mesh.coarser_at(first_index, index_count);
                 Mesh {
                     vbuf: vbuf.clone(),
                     vertex_count,
@@ -362,6 +394,7 @@ impl PreparedMesh {
                     first_vertex,
                     first_index,
                     shadow_first_index: mesh.shadow_indices.map(|_| first_index + 2 * index_count),
+                    coarser,
                     leases: None,
                     source,
                 }
@@ -387,7 +420,6 @@ impl PreparedMesh {
             Vertices::Full(list) => (bytemuck::cast_slice(list), list.len(), false),
             Vertices::Compact(list) => (bytemuck::cast_slice(list), list.len(), true),
         };
-        let shadow = self.shadow_indices.as_deref().unwrap_or_default();
         let indices = |bytes| buffer("IBuf", bytes, wgpu::BufferUsages::INDEX);
         let (ibuf, index_count, index_format) = match &self.indices {
             None => (None, 0, wgpu::IndexFormat::Uint32),
@@ -396,7 +428,7 @@ impl PreparedMesh {
             Some(Indices::Narrow(list)) => (
                 Some(indices(bytemuck::cast_slice(&{
                     let mut all = super::wound_both_ways(list);
-                    all.extend(shadow.iter().map(|&i| i as u16));
+                    all.extend(self.indices_after().map(|i| i as u16));
                     all
                 }))),
                 list.len() as u32,
@@ -405,13 +437,14 @@ impl PreparedMesh {
             Some(Indices::Wide(list)) => (
                 Some(indices(bytemuck::cast_slice(&{
                     let mut all = super::wound_both_ways(list);
-                    all.extend_from_slice(shadow);
+                    all.extend(self.indices_after());
                     all
                 }))),
                 list.len() as u32,
                 wgpu::IndexFormat::Uint32,
             ),
         };
+        let coarser = self.coarser_at(0, index_count);
         let lods: Vec<&Vec<GpuVertex>> = self.lod.iter().collect();
         Mesh {
             vbuf: vertices("VBuf", vbuf),
@@ -434,6 +467,7 @@ impl PreparedMesh {
             first_vertex: 0,
             first_index: 0,
             shadow_first_index: self.shadow_indices.map(|_| 2 * index_count),
+            coarser,
             leases: None,
             source,
         }

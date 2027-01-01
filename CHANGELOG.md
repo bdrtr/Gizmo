@@ -50,6 +50,13 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A skinned model far off is drawn by fewer triangles** (`Mesh::coarser`, `CoarserLevel`): index lists of a half, a
+  quarter… of its triangles over the same vertices, made by meshopt when it is loaded, and the coarsest that is nowhere
+  off by more than half a pixel is drawn, into the picture and the shadow maps. A thousand fish of 2 159 triangles took
+  the GPU 9.1 ms and take 2.9; three thousand 23.3 and 6.1. Not where the transform mirrors it, and not in a browser.
+  Found drawing ten thousand.
+- **A crowd's instances are worked out by every core**, and every scene's are put in order before they are moved rather
+  than moved into each order: 22.5 → 18.5 ms for the 50 000 pieces of ten thousand fish, and the same picture to the bit.
 - **`Underwater::with_absorption`: what the water takes, by channel.** It was the clear sea's whatever the water's colour,
   so a red sea's sand was turquoise and a red coral eight metres off was brown. `Underwater::SEA` is the default, and
   draws what was drawn. Found writing Yem.

@@ -386,9 +386,14 @@ the first write (Unity's material instance — a hidden un-sharing).
 > 30. ~~**A closed game ended a rollback match for both.**~~ A peer started again was another match's.
 >     `RollbackSession::allow_rejoin` sends it the inputs it missed, which it replays; `InvitedTransport::host_again` lets
 >     the one who invited be found again. A match costs its length in ticks to come back to, not a state's size.
+>     (`gizmo-net/tests/rollback_rejoin.rs`.)
 > 31. ~~**A game could not choose what its water takes.**~~ The sea's loss of red was a constant, so only the light the
 >     water adds was the game's. `Underwater::with_absorption`; the forward-only path still draws no inside.
->     (`gizmo-net/tests/rollback_rejoin.rs`.)
+> 32. ~~**A small character was drawn by every triangle it has.**~~ Only a mesh past 6 700 triangles had a second level,
+>     and one. A skinned mesh now carries index lists of a half, a quarter… of its triangles (`Mesh::coarser`), each with
+>     how far off it is, and is drawn by the coarsest that is off by under half a pixel. Ten thousand fish of 2 159
+>     triangles: 69 → 20–27 ms on the GPU, which lowered its clock to a third for it. What is left is the CPU's: some 20 ms
+>     on either thread, most of it waiting for memory. (`crowd_render_tests.rs`.)
 
 > **2026-11-22 — five open items, each a piece of work of its own** *(all closed by 2026-11-23, with the three added after them)*. Found while splitting the
 > god functions and building `misket` and `rampa`; written down here so they are not lost, not as
