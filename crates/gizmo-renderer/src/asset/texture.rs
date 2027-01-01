@@ -1,5 +1,6 @@
 use super::decode_rgba_image_file;
 use super::error::AssetError;
+use crate::block_compress::Texels;
 use std::sync::Arc;
 
 // ============================================================================
@@ -71,7 +72,7 @@ impl super::AssetManager {
             });
         }
 
-        let (view, mip_level_count) = Self::upload_rgba_texture(
+        let (view, mip_level_count) = self.upload_compressed(
             device,
             queue,
             cache_key,
@@ -79,6 +80,7 @@ impl super::AssetManager {
             width,
             height,
             wgpu::TextureFormat::Rgba8UnormSrgb,
+            Texels::Colours,
         );
         let sampler = crate::texture_quality::material_sampler(
             device,
@@ -253,6 +255,44 @@ impl super::AssetManager {
         Ok(true)
     }
 
+    /// [`upload_rgba_texture`](Self::upload_rgba_texture), then held in blocks where the device reads them
+    /// ([`crate::block_compress`]).
+    #[allow(clippy::too_many_arguments)]
+    fn upload_compressed(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        label: &str,
+        rgba: &[u8],
+        width: u32,
+        height: u32,
+        format: wgpu::TextureFormat,
+        texels: Texels,
+    ) -> (wgpu::TextureView, u32) {
+        let (view, mips) =
+            Self::upload_rgba_texture(device, queue, label, rgba, width, height, format);
+        self.ensure_material_defaults(device, queue);
+        let defaults = self.material_defaults();
+        let Some(compressor) = defaults.as_ref().and_then(|d| d.packer.compressor.as_ref()) else {
+            return (view, mips);
+        };
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("block_compress"),
+        });
+        match compressor.compress(device, &mut encoder, view.texture(), texels, label) {
+            Some(held) => {
+                queue.submit(Some(encoder.finish()));
+                // (Gives back what the uploads before this one held.)
+                let _ = device.poll(wgpu::PollType::Poll);
+                (
+                    held.create_view(&wgpu::TextureViewDescriptor::default()),
+                    mips,
+                )
+            }
+            None => (view, mips),
+        }
+    }
+
     /// Uploads checked RGBA8 pixels as a mipmapped texture of `format` and returns its view and its
     /// mip count. `format` is sRGB for a colour, linear for data (a normal or a packed map).
     fn upload_rgba_texture(
@@ -369,6 +409,19 @@ impl super::AssetManager {
         path_or_uuid: &str,
         srgb: bool,
     ) -> Result<Arc<wgpu::TextureView>, AssetError> {
+        self.load_view(device, queue, layout, path_or_uuid, srgb, Texels::Colours)
+    }
+
+    /// [`load_texture_view`](Self::load_texture_view) of a texture whose texels are `texels`.
+    fn load_view(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        layout: &wgpu::BindGroupLayout,
+        path_or_uuid: &str,
+        srgb: bool,
+        texels: Texels,
+    ) -> Result<Arc<wgpu::TextureView>, AssetError> {
         // An image inside a glTF file (`gltf_image_key`): there when the file has been imported in
         // this run, and imported now when it has not — a scene that reopens names the textures of a
         // model before or after the mesh loader has read the file, and either order finds them.
@@ -390,7 +443,11 @@ impl super::AssetManager {
                 return Ok(view.clone());
             }
         }
-        let (resolved_path, cache_key) = self.resolve_texture_cache_key(path_or_uuid)?;
+        let (resolved_path, mut cache_key) = self.resolve_texture_cache_key(path_or_uuid)?;
+        if texels == Texels::Normals {
+            // (Held as no other slot reads it: a texture of its own if one names the file too.)
+            cache_key.insert_str(0, "normal map ");
+        }
         if let Some(view) = self.view_cache.get(&(cache_key.clone(), srgb)) {
             return Ok(view.clone());
         }
@@ -407,8 +464,9 @@ impl super::AssetManager {
         } else {
             wgpu::TextureFormat::Rgba8Unorm
         };
-        let (view, _) =
-            Self::upload_rgba_texture(device, queue, &cache_key, &rgba, width, height, format);
+        let (view, _) = self.upload_compressed(
+            device, queue, &cache_key, &rgba, width, height, format, texels,
+        );
         let view = Arc::new(view);
         self.view_cache.insert((cache_key, srgb), view.clone());
         Ok(view)
@@ -451,26 +509,37 @@ impl super::AssetManager {
         }
         let mut view = |path: &Option<String>,
                         srgb: bool,
+                        texels: Texels,
                         slot: &str|
          -> Option<Arc<wgpu::TextureView>> {
             let path = path.as_deref()?;
-            self.load_texture_view(device, queue, layout, path, srgb)
+            self.load_view(device, queue, layout, path, srgb, texels)
                 .map_err(|error| tracing::warn!(path, slot, %error, "[Material] map would not load; drawing the neutral one"))
                 .ok()
         };
-        let base_view = view(&base.map(str::to_string), true, "base colour");
-        let normal = view(&maps.normal, false, "normal");
-        let metallic_roughness = view(&maps.metallic_roughness, false, "metallic-roughness");
-        let emissive = view(&maps.emissive, true, "emissive");
-        let occlusion = view(&maps.occlusion, false, "occlusion");
+        let base_view = view(
+            &base.map(str::to_string),
+            true,
+            Texels::Colours,
+            "base colour",
+        );
+        let normal = view(&maps.normal, false, Texels::Normals, "normal");
+        let metallic_roughness = view(
+            &maps.metallic_roughness,
+            false,
+            Texels::Colours,
+            "metallic-roughness",
+        );
+        let emissive = view(&maps.emissive, true, Texels::Colours, "emissive");
+        let occlusion = view(&maps.occlusion, false, Texels::Colours, "occlusion");
         // Baked light is a quantity of light, not a colour on a surface: read linear.
-        let lightmap = view(&maps.lightmap, false, "lightmap");
+        let lightmap = view(&maps.lightmap, false, Texels::Exact, "lightmap");
         // The surface's own textures, one array (`material_pack`). A texture that does not load is
         // white in its layer, so the others keep their places.
         let surface_layers: Vec<Option<Arc<wgpu::TextureView>>> = maps
             .surface
             .iter()
-            .map(|p| view(&Some(p.clone()), true, "surface"))
+            .map(|p| view(&Some(p.clone()), true, Texels::Colours, "surface"))
             .collect();
         let params = {
             use wgpu::util::DeviceExt;

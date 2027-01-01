@@ -7,6 +7,7 @@
 //! ```text
 //! cargo test -p gizmo-engine --test far -- --ignored
 //! ```
+#![cfg(all(feature = "window", feature = "render", feature = "physics"))]
 
 use gizmo::core::input::Input;
 use gizmo::prelude::*;

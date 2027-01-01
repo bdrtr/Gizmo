@@ -394,6 +394,14 @@ the first write (Unity's material instance — a hidden un-sharing).
 >     how far off it is, and is drawn by the coarsest that is off by under half a pixel. Ten thousand fish of 2 159
 >     triangles: 69 → 20–27 ms on the GPU, which lowered its clock to a third for it. What is left is the CPU's: some 20 ms
 >     on either thread, most of it waiting for memory. (`crowd_render_tests.rs`.)
+> 33. ~~**A material's textures were four bytes a texel, and a full GPU ended the game.**~~ Of the 1 413 MB Yem held, 941
+>     were textures. They are BC7 now, normal maps BC5, made on the GPU as they are loaded (`block_compress.rs`): 704 MB
+>     held, 1 282 at the most while loading where it was 2 042, and the same picture (56 dB and up). `GpuMemory` asks the
+>     driver how much is left, and past half of it textures are held smaller. With 1.2 GB left on the card the game ended
+>     with "Out of Memory" and now runs; with 0.5 GB it still ends, the frame's targets and the meshes alone being more.
+>     Open: a phone's formats (ASTC, ETC2), the texture pool's arrays, and a texture held smaller stays so.
+> 34. ~~**A player could not choose how far things are seen.**~~ `ViewDistance` scales every `DrawDistance`, and is on the
+>     settings screen. What has no `DrawDistance` is drawn however far it is, as before.
 
 > **2026-11-22 — five open items, each a piece of work of its own** *(all closed by 2026-11-23, with the three added after them)*. Found while splitting the
 > god functions and building `misket` and `rampa`; written down here so they are not lost, not as

@@ -33,9 +33,9 @@ reflect = ["dep:bevy_reflect", "ecs", "gizmo-core/reflect", "gizmo-transform/ref
 
 [dependencies]
 serde = { version = "1.0.228", features = ["derive"] }
-gizmo-core = { path = "../gizmo-core", version = "0.14.0", optional = true }
-gizmo-math = { path = "../gizmo-math", version = "0.14.0" }
-gizmo-transform = { path = "../gizmo-transform", version = "0.14.0", default-features = false }
+gizmo-core = { path = "../gizmo-core", version = "0.15.0", optional = true }
+gizmo-math = { path = "../gizmo-math", version = "0.15.0" }
+gizmo-transform = { path = "../gizmo-transform", version = "0.15.0", default-features = false }
 arrayvec = "0.7.6"
 rustc-hash = "2"
 tracing = "0.1.44"

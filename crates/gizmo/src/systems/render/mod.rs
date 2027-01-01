@@ -1483,7 +1483,7 @@ fn capture_planar_reflections(
             projection: Some((oblique, cam.fov)),
             aspect,
             bounce: false,
-            floor: (normal.y > 0.99).then(|| -plane.w / normal.y),
+            floor: (normal.y > 0.99).then_some(-plane.w / normal.y),
         };
         let mut encoder = renderer
             .device

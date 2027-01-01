@@ -70,6 +70,9 @@ pub struct Settings {
     pub vsync: bool,
     /// The scene's size against the window's, 0.5 to 1; what is over the scene stays sharp.
     pub picture_scale: f32,
+    /// How far things are seen against what the game says, 0.5 to 2
+    /// ([`ViewDistance`](crate::renderer::components::ViewDistance)): what has a `DrawDistance` of its own.
+    pub view_distance: f32,
     /// Whether anything casts a shadow.
     pub shadows: bool,
     /// The costlier edge smoothing (SMAA), instead of FXAA.
@@ -97,6 +100,7 @@ impl Default for Settings {
             fullscreen: false,
             vsync: true,
             picture_scale: 1.0,
+            view_distance: 1.0,
             shadows: true,
             smooth_edges: false,
             language: String::new(),
@@ -134,6 +138,7 @@ impl Settings {
         over(save, "fullscreen", &mut self.fullscreen);
         over(save, "vsync", &mut self.vsync);
         over(save, "picture_scale", &mut self.picture_scale);
+        over(save, "view_distance", &mut self.view_distance);
         over(save, "shadows", &mut self.shadows);
         over(save, "smooth_edges", &mut self.smooth_edges);
         over(save, "language", &mut self.language);
@@ -155,6 +160,7 @@ impl Settings {
         save.set("fullscreen", &self.fullscreen)?;
         save.set("vsync", &self.vsync)?;
         save.set("picture_scale", &self.picture_scale)?;
+        save.set("view_distance", &self.view_distance)?;
         save.set("shadows", &self.shadows)?;
         save.set("smooth_edges", &self.smooth_edges)?;
         save.set("language", &self.language)?;
@@ -322,6 +328,9 @@ fn apply(world: &mut World) {
         let cap = world.get_resource::<FrameLimit>().and_then(|l| l.max_fps);
         world.insert_resource(FrameLimit::new(cap, now.vsync));
     }
+    if old.is_none_or(|o| o.view_distance != now.view_distance) {
+        world.insert_resource(crate::renderer::components::ViewDistance(now.view_distance));
+    }
     if !now.language.is_empty() && old.is_none_or(|o| o.language != now.language) {
         if let Some(mut locale) = world.get_resource_mut::<Locale>() {
             locale.set_language(&now.language);
@@ -406,6 +415,7 @@ const WORDS: &[(&str, &str, &str)] = &[
         "Görüntü çözünürlüğü",
         "Picture resolution",
     ),
+    ("settings.view_distance", "Çizim mesafesi", "View distance"),
     ("settings.shadows", "Gölgeler", "Shadows"),
     ("settings.smooth_edges", "Pürüzsüz kenarlar", "Smooth edges"),
     ("settings.language", "Dil", "Language"),
@@ -472,6 +482,7 @@ enum Control {
     Fullscreen,
     Vsync,
     PictureScale,
+    ViewDistance,
     Shadows,
     SmoothEdges,
     Language,
@@ -487,6 +498,7 @@ enum Control {
 
 /// The slider's 0..1 for a setting between two ends.
 const PICTURE_SCALE: (f32, f32) = (0.5, 1.0);
+const VIEW_DISTANCE: (f32, f32) = (0.5, 2.0);
 const SUBTITLE_SIZE: (f32, f32) = (16.0, 48.0);
 const LOOK_SPEED: (f32, f32) = (0.2, 2.0);
 
@@ -524,6 +536,7 @@ fn name_of(control: &Control) -> String {
         Control::Fullscreen => "settings.fullscreen".into(),
         Control::Vsync => "settings.vsync".into(),
         Control::PictureScale => "settings.picture_scale".into(),
+        Control::ViewDistance => "settings.view_distance".into(),
         Control::Shadows => "settings.shadows".into(),
         Control::SmoothEdges => "settings.smooth_edges".into(),
         Control::Language => "settings.language".into(),
@@ -621,6 +634,7 @@ pub fn open_screen(world: &mut World, font: FontId) {
                 Control::Fullscreen,
                 Control::Vsync,
                 Control::PictureScale,
+                Control::ViewDistance,
                 Control::Shadows,
                 Control::SmoothEdges,
             ],
@@ -704,6 +718,7 @@ pub fn open_screen(world: &mut World, font: FontId) {
                     }
                     Control::Volume(_)
                     | Control::PictureScale
+                    | Control::ViewDistance
                     | Control::SubtitleSize
                     | Control::LookSpeed => {
                         let fill = Vec4::new(0.04, 0.16, 0.42, 1.0);
@@ -843,6 +858,10 @@ fn show_values(world: &mut World) {
             Control::PictureScale => slider(
                 part(PICTURE_SCALE, settings.picture_scale),
                 percent(settings.picture_scale),
+            ),
+            Control::ViewDistance => slider(
+                part(VIEW_DISTANCE, settings.view_distance),
+                percent(settings.view_distance),
             ),
             Control::SubtitleSize => slider(
                 part(SUBTITLE_SIZE, settings.subtitle_size),
@@ -1028,6 +1047,9 @@ fn screen_frame(world: &mut World) {
             }
             (Control::PictureScale, Some(v), _) => {
                 settings.picture_scale = value(PICTURE_SCALE, v);
+            }
+            (Control::ViewDistance, Some(v), _) => {
+                settings.view_distance = value(VIEW_DISTANCE, v);
             }
             (Control::SubtitleSize, Some(v), _) => {
                 settings.subtitle_size = value(SUBTITLE_SIZE, v).round();

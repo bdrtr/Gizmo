@@ -939,13 +939,16 @@ async fn headless_adapter() -> Result<wgpu::Adapter, wgpu::RequestAdapterError> 
 pub(crate) fn native_device_features(adapter: &wgpu::Adapter) -> wgpu::Features {
     // `MULTIVIEW`, where the adapter has it, for one thing: clearing every layer of the sun's shadow array
     // in one pass (`passes::shadow::clear_sun_layers`), which a driver can do as a fast clear.
-    // `SHADER_EARLY_DEPTH_TEST` (Vulkan, GLES) for the impostors' fragments, which write their depth but
-    // never nearer than their quad's (`load_shader_composed_early_depth`).
+    // `SHADER_EARLY_DEPTH_TEST` (Vulkan, GLES; Metal and DirectX 12 with `vendor/`'s naga and wgpu-hal) for
+    // the impostors' fragments, which write their depth but never nearer than their quad's
+    // (`load_shader_composed_early_depth`).
     wgpu::Features::POLYGON_MODE_LINE
         | (adapter.features()
             & (crate::gpu_timer::GpuTimer::FEATURES
                 | wgpu::Features::INDIRECT_FIRST_INSTANCE
                 | wgpu::Features::MULTIVIEW
+                // (the materials' textures in a quarter of the memory: `crate::block_compress`)
+                | wgpu::Features::TEXTURE_COMPRESSION_BC
                 | wgpu::Features::DUAL_SOURCE_BLENDING
                 | wgpu::Features::SHADER_EARLY_DEPTH_TEST))
 }

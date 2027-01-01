@@ -30,6 +30,9 @@ jobs:
     # (2026-12-12). The variable names the Windows target, so ubuntu does not read it.
     env:
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
+      # No debug info: what the job builds outgrew the ubuntu runner's disk again on 2026-12-28, with
+      # eleven more test binaries. A panic still names its file and line; a backtrace names functions.
+      CARGO_PROFILE_DEV_DEBUG: "0"
     strategy:
       fail-fast: false
       matrix:
@@ -118,9 +121,11 @@ jobs:
       # link there is a dead link or a `[Foo]` in plain sight; an unbackticked `Vec<f32>` is an
       # "unclosed HTML tag" that eats the rest of the paragraph. 135 had accumulated with nothing
       # looking — this keeps it at zero. The demo crates are binaries with no published docs.
+      # `redundant_explicit_links` is off: Rust 1.101 resolves the links of a module's `//!` from
+      # inside the module and 1.100 from its parent, so a path one needs the other calls redundant.
       - name: Rustdoc (-D warnings)
         env:
-          RUSTDOCFLAGS: -D warnings
+          RUSTDOCFLAGS: -D warnings -A rustdoc::redundant-explicit-links
         run: cargo doc --locked --workspace --no-deps --exclude demo --exclude demo-web
 
   # ── Optional features: the `reflect` path must build + test (ubuntu only) ──

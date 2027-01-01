@@ -21,6 +21,6 @@ reflect = ["dep:bevy_reflect", "ecs", "gizmo-core/reflect"]
 
 [dependencies]
 serde = { version = "1.0.228", features = ["derive"] }
-gizmo-core = { path = "../gizmo-core", version = "0.14.0", optional = true }
-gizmo-math = { path = "../gizmo-math", version = "0.14.0" }
+gizmo-core = { path = "../gizmo-core", version = "0.15.0", optional = true }
+gizmo-math = { path = "../gizmo-math", version = "0.15.0" }
 bevy_reflect = { version = "0.19", features = ["glam"], optional = true }

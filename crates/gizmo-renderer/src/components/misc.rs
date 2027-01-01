@@ -376,89 +376,6 @@ pub fn sync_lod_groups(world: &mut gizmo_core::World, renderer: &crate::Renderer
     }
 }
 
-#[cfg(test)]
-mod lod_tests {
-    use super::*;
-
-    fn pick(bounds: &[f32], distance: f32) -> Option<usize> {
-        LodGroup::level_for(bounds.iter().copied(), distance)
-    }
-
-    /// The band sits around each far edge; inside it the two levels are the two sides of one pattern,
-    /// and the outgoing share falls across it. Past the last edge it fades to nothing, then culls.
-    #[test]
-    fn a_crossfade_splits_the_band_between_two_levels() {
-        let at = |d| LodGroup::faded_levels(&[10.0, 30.0], 4.0, d);
-        assert_eq!(at(5.0), [Some((0, None)), None], "well inside a level");
-        assert_eq!(at(7.9), [Some((0, None)), None], "just before the band");
-        let [out, into] = at(10.0);
-        let (out, into) = (out.unwrap(), into.unwrap());
-        assert_eq!((out.0, into.0), (0, 1));
-        let (a, b) = (out.1.unwrap(), into.1.unwrap());
-        assert_eq!(
-            a.edge, 0.5,
-            "halfway through the band, half the pixels each"
-        );
-        assert_eq!(
-            b.edge, a.edge,
-            "one pattern, so no pixel gets both or neither"
-        );
-        assert!(a.below && !b.below);
-        let early = at(8.5)[0].unwrap().1.unwrap().edge;
-        let late = at(11.5)[0].unwrap().1.unwrap().edge;
-        assert!(
-            early > 0.5 && late < 0.5,
-            "the outgoing share falls: {early} then {late}"
-        );
-        assert_eq!(at(20.0), [Some((1, None)), None]);
-        let [last, none] = at(31.0);
-        assert!(
-            last.unwrap().1.unwrap().below && none.is_none(),
-            "past the last edge there is nothing to dissolve into"
-        );
-        assert_eq!(at(33.0), [None, None], "and then it is gone");
-        // No crossfade is the old rule, closed at the top.
-        let hard = |d| LodGroup::faded_levels(&[10.0, 30.0], 0.0, d);
-        assert_eq!(hard(10.0), [Some((0, None)), None]);
-        assert_eq!(hard(10.1), [Some((1, None)), None]);
-        assert_eq!(hard(30.1), [None, None]);
-        // A band wider than the gap stops halfway to its neighbour.
-        let tight = |d| LodGroup::faded_levels(&[10.0, 12.0], 8.0, d);
-        assert_eq!(tight(10.5)[0].unwrap().0, 0);
-        assert_eq!(
-            tight(11.5)[0].unwrap().0,
-            1,
-            "past halfway it is the second level's band"
-        );
-    }
-
-    /// Bands are closed at the top: a distance exactly on a bound belongs to that level, not the
-    /// next one.
-    #[test]
-    fn a_distance_inside_a_band_picks_that_band() {
-        let bands = [10.0, 50.0, 200.0];
-        assert_eq!(pick(&bands, 0.0), Some(0));
-        assert_eq!(pick(&bands, 9.9), Some(0));
-        assert_eq!(
-            pick(&bands, 10.0),
-            Some(0),
-            "a bound belongs to its own level"
-        );
-        assert_eq!(pick(&bands, 10.1), Some(1));
-        assert_eq!(pick(&bands, 200.0), Some(2));
-    }
-
-    #[test]
-    fn past_the_last_band_is_culled_rather_than_drawn_coarsest() {
-        assert_eq!(
-            pick(&[10.0, 50.0, 200.0], 200.1),
-            None,
-            "past the last bound the object is culled — drawing the coarsest level instead would \
-             make a LOD group a thing that can never disappear"
-        );
-    }
-}
-
 /// Draws this entity, and everything below it, only while the frame's camera is within a range of
 /// distances from it — a whole model's level of detail. A [`LodGroup`] is one mesh's; a model of
 /// many meshes (a glTF's island: its ground, its trees, its harbour) had none, and a game that
@@ -637,6 +554,32 @@ impl RenderLayers {
 impl Default for RenderLayers {
     fn default() -> Self {
         Self::DEFAULT
+    }
+}
+
+/// How far things are seen, against what each one's [`DrawDistance`] says: a resource, 1 without one. At 0.5 every
+/// edge is half as far from the camera, at 2 twice; a model and its stand-in still change places together.
+/// It is a player's "view distance" setting, and it is every view's: a split screen's, a mirror's.
+///
+/// What has no `DrawDistance` is drawn however far it is, whatever this says.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ViewDistance(pub f32);
+
+impl ViewDistance {
+    /// What a distance is multiplied by to be held against a `DrawDistance`: 1 for a share that is no number
+    /// or not above zero.
+    #[must_use]
+    pub fn nearer(self) -> f32 {
+        match self.0 {
+            s if s.is_finite() && s > 0.0 => 1.0 / s,
+            _ => 1.0,
+        }
+    }
+}
+
+impl Default for ViewDistance {
+    fn default() -> Self {
+        Self(1.0)
     }
 }
 
@@ -1003,5 +946,88 @@ impl FluidInteractor {
     pub fn with_buoyancy(mut self, factor: f32) -> Self {
         self.buoyancy_factor = factor;
         self
+    }
+}
+
+#[cfg(test)]
+mod lod_tests {
+    use super::*;
+
+    fn pick(bounds: &[f32], distance: f32) -> Option<usize> {
+        LodGroup::level_for(bounds.iter().copied(), distance)
+    }
+
+    /// The band sits around each far edge; inside it the two levels are the two sides of one pattern,
+    /// and the outgoing share falls across it. Past the last edge it fades to nothing, then culls.
+    #[test]
+    fn a_crossfade_splits_the_band_between_two_levels() {
+        let at = |d| LodGroup::faded_levels(&[10.0, 30.0], 4.0, d);
+        assert_eq!(at(5.0), [Some((0, None)), None], "well inside a level");
+        assert_eq!(at(7.9), [Some((0, None)), None], "just before the band");
+        let [out, into] = at(10.0);
+        let (out, into) = (out.unwrap(), into.unwrap());
+        assert_eq!((out.0, into.0), (0, 1));
+        let (a, b) = (out.1.unwrap(), into.1.unwrap());
+        assert_eq!(
+            a.edge, 0.5,
+            "halfway through the band, half the pixels each"
+        );
+        assert_eq!(
+            b.edge, a.edge,
+            "one pattern, so no pixel gets both or neither"
+        );
+        assert!(a.below && !b.below);
+        let early = at(8.5)[0].unwrap().1.unwrap().edge;
+        let late = at(11.5)[0].unwrap().1.unwrap().edge;
+        assert!(
+            early > 0.5 && late < 0.5,
+            "the outgoing share falls: {early} then {late}"
+        );
+        assert_eq!(at(20.0), [Some((1, None)), None]);
+        let [last, none] = at(31.0);
+        assert!(
+            last.unwrap().1.unwrap().below && none.is_none(),
+            "past the last edge there is nothing to dissolve into"
+        );
+        assert_eq!(at(33.0), [None, None], "and then it is gone");
+        // No crossfade is the old rule, closed at the top.
+        let hard = |d| LodGroup::faded_levels(&[10.0, 30.0], 0.0, d);
+        assert_eq!(hard(10.0), [Some((0, None)), None]);
+        assert_eq!(hard(10.1), [Some((1, None)), None]);
+        assert_eq!(hard(30.1), [None, None]);
+        // A band wider than the gap stops halfway to its neighbour.
+        let tight = |d| LodGroup::faded_levels(&[10.0, 12.0], 8.0, d);
+        assert_eq!(tight(10.5)[0].unwrap().0, 0);
+        assert_eq!(
+            tight(11.5)[0].unwrap().0,
+            1,
+            "past halfway it is the second level's band"
+        );
+    }
+
+    /// Bands are closed at the top: a distance exactly on a bound belongs to that level, not the
+    /// next one.
+    #[test]
+    fn a_distance_inside_a_band_picks_that_band() {
+        let bands = [10.0, 50.0, 200.0];
+        assert_eq!(pick(&bands, 0.0), Some(0));
+        assert_eq!(pick(&bands, 9.9), Some(0));
+        assert_eq!(
+            pick(&bands, 10.0),
+            Some(0),
+            "a bound belongs to its own level"
+        );
+        assert_eq!(pick(&bands, 10.1), Some(1));
+        assert_eq!(pick(&bands, 200.0), Some(2));
+    }
+
+    #[test]
+    fn past_the_last_band_is_culled_rather_than_drawn_coarsest() {
+        assert_eq!(
+            pick(&[10.0, 50.0, 200.0], 200.1),
+            None,
+            "past the last bound the object is culled — drawing the coarsest level instead would \
+             make a LOD group a thing that can never disappear"
+        );
     }
 }

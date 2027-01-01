@@ -16,6 +16,7 @@
 //!
 //! Both are mipmapped as an uploaded texture is (`MipmapBlitter`).
 
+use crate::block_compress::Texels;
 use crate::texture_quality::{mip_level_count, MipmapBlitter, MIPPED_TEXTURE_USAGE};
 
 /// What the materials of an asset manager are packed with: built once, used for every material.
@@ -26,6 +27,8 @@ pub(crate) struct MaterialPacker {
     sampler: wgpu::Sampler,
     orm_mips: MipmapBlitter,
     copy_mips: MipmapBlitter,
+    /// What every texture of a material is held by, where the device reads it.
+    pub(crate) compressor: Option<crate::block_compress::BlockCompressor>,
 }
 
 /// The ORM texture's format: data, not colour.
@@ -124,6 +127,7 @@ impl MaterialPacker {
             sampler,
             orm_mips: MipmapBlitter::new(device, ORM_FORMAT),
             copy_mips: MipmapBlitter::new(device, SURFACE_FORMAT),
+            compressor: crate::block_compress::BlockCompressor::new(device),
         }
     }
 
@@ -153,7 +157,10 @@ impl MaterialPacker {
             (width, height),
         );
         self.orm_mips.record(device, &mut encoder, &texture, mips);
+        let texture = self.compressed(device, &mut encoder, texture, "material_orm");
         queue.submit(Some(encoder.finish()));
+        // (Gives back what the ones before this held until they were compressed.)
+        let _ = device.poll(wgpu::PollType::Poll);
         texture.create_view(&wgpu::TextureViewDescriptor::default())
     }
 
@@ -197,11 +204,26 @@ impl MaterialPacker {
             );
         }
         self.copy_mips.record(device, &mut encoder, &texture, mips);
+        let texture = self.compressed(device, &mut encoder, texture, "surface_textures");
         queue.submit(Some(encoder.finish()));
         texture.create_view(&wgpu::TextureViewDescriptor {
             dimension: Some(wgpu::TextureViewDimension::D2Array),
             ..Default::default()
         })
+    }
+
+    /// `texture` in blocks where it can be, as it is where not.
+    pub(crate) fn compressed(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        texture: wgpu::Texture,
+        label: &str,
+    ) -> wgpu::Texture {
+        self.compressor
+            .as_ref()
+            .and_then(|c| c.compress(device, encoder, &texture, Texels::Colours, label))
+            .unwrap_or(texture)
     }
 
     #[allow(clippy::too_many_arguments)]

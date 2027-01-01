@@ -72,16 +72,16 @@ pub(super) fn create_ssfr_sized(
     let opaque_bg_texture_view =
         opaque_bg_texture.create_view(&wgpu::TextureViewDescriptor::default());
 
-    // Blur direction/radius params (size-independent, but recreated with the
+    // Blur direction params (size-independent, but recreated with the
     // bind groups they feed for simplicity).
     let blur_params_buffer_x = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("Blur Params X"),
-        contents: bytemuck::cast_slice(&[1u32, 0u32, 16u32, 1.0f32.to_bits()]),
+        contents: bytemuck::cast_slice(&[1u32, 0u32, 0u32, 1.0f32.to_bits()]),
         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
     });
     let blur_params_buffer_y = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("Blur Params Y"),
-        contents: bytemuck::cast_slice(&[0u32, 1u32, 16u32, 1.0f32.to_bits()]),
+        contents: bytemuck::cast_slice(&[0u32, 1u32, 0u32, 1.0f32.to_bits()]),
         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
     });
 

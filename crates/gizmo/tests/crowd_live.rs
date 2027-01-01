@@ -4,6 +4,7 @@
 //! ```text
 //! cargo test -p gizmo-engine --release --test crowd_live -- --ignored --test-threads=1 --nocapture
 //! ```
+#![cfg(all(feature = "window", feature = "render", feature = "physics"))]
 
 use gizmo::core::input::Input;
 use gizmo::prelude::*;

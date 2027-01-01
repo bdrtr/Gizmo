@@ -746,7 +746,7 @@ pub fn reach(start: f32, velocity: f32, accel: f32, drag: f32, life: f32) -> (f3
         (ratio > 0.0 && ratio < 1.0).then(|| -ratio.ln() / drag)
     } else {
         (accel != 0.0)
-            .then(|| -velocity / accel)
+            .then_some(-velocity / accel)
             .filter(|t| *t > 0.0)
     };
     let end = at(life);

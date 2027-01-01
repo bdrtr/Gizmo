@@ -57,6 +57,20 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Found drawing ten thousand.
 - **A crowd's instances are worked out by every core**, and every scene's are put in order before they are moved rather
   than moved into each order: 22.5 → 18.5 ms for the 50 000 pieces of ten thousand fish, and the same picture to the bit.
+- **`ViewDistance`: how far everything is seen, as one setting.** Each thing's `DrawDistance` was its own and nothing
+  scaled them together, so a game's "view distance" went over its entities. A resource now moves every edge, in every
+  view; the settings screen has it as a slider (`Settings::view_distance`, 50 to 200 %).
+- **`docs/OZELLIKLER.md`: what the engine has, by subject**, each feature with its name. A test holds the names to the
+  engine's, and every component a scene can hold to the list.
+- **Materials' textures are held compressed**, BC7 and, for normal maps, BC5: a quarter of the memory. They are made on
+  the GPU when a texture is loaded, in no measurable time, on any device that reads them (every desktop's). Yem holds
+  704 MB on the GPU instead of 1 413 and never more than 1 282 while loading instead of 2 042. Not compressed: under
+  256 × 256 texels, sides that are not multiples of four, a glTF file that samples `NEAREST`, lightmaps, and what the
+  game writes itself. **A shader of your own that samples `t_normal`** passes the texel through `unpack_normal`, from
+  `gizmo::material`.
+- **`gpu_memory::GpuMemory`: how much of the GPU's memory there is and is taken**, as Vulkan's driver says. Once half is
+  taken, textures are loaded at half their size a side, and past three quarters at a quarter, rather than until an
+  allocation fails. `GIZMO_GPU_MEMORY_MB` tries a game on a smaller budget.
 - **`SsrState::steady`: reflections that hold still as the camera walks.** TAA finds a pixel's past by its surface's
   motion, and a lamp seen in a floor does not move with the floor, so a polished floor blinked. On, each reflection is
   blended into its own past, found by the reflected image's motion; each camera keeps its own. Off by default. A floor
@@ -1051,7 +1065,9 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Water is cheaper to shade**, its picture the same but for a step or two in one pixel of a thousand: the
   bubbles of its foam, the finer lace and the fine streaks are worked out only where they can show. With
   the wave sums tidied, 1.27 to 1.17 ms in Karayel at 1080p (RTX 4060).
-
+- **A fluid's surface hung the GPU on Windows** with NVIDIA's 610.88 driver: the blur over its depth
+  read its loop's bound from a uniform and never ended, and Windows reset the GPU under the game. The
+  bound, which was always 16, is a constant now; the picture is the same.
 - **Close surfaces flickered through each other far from the origin.** A vertex was projected from its
   world position by one matrix, whose terms cancel to centimetres of depth a kilometre out: a door's
   frame three millimetres before a wall showed it. Every pass that draws or tests the scene's depth
@@ -1490,6 +1506,44 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (`gizmo::physics::vehicle`, `character`, `ragdoll`). Regression test:
   `fixed_physics_steps_a_character`, failing under `--no-default-features --features
   window,render,physics` before the change.
+
+## [0.15.0] — 2026-12-15
+
+Two days since `0.14.0`, for the release of `gizmol` built on it, its first with a page in a browser:
+impostors hidden behind others are passed over on Metal and DirectX 12 as on Vulkan, and a frame drawn
+without a window can be read back in a browser. The MSRV is unchanged (**1.96**), and nothing public
+was changed or removed.
+
+### Added
+
+- `GpuFrames::read_back`: the last frame's pixels, to be awaited. A browser's GPU answers a read only
+  once the page's script has given the browser its turn, so `capture`, which waits for the answer,
+  cannot be had there; on a computer the future is done when first asked, and `capture` is now it,
+  waited for. `gizmol` draws a page's pictures with it, on the window's device
+  (`Renderer::new_headless_with_device`, then `GpuFrames::on_renderer`).
+
+### Changed
+
+- Impostors hidden behind others are passed over on Metal and DirectX 12 too, before their fragments are
+  worked out, as on Vulkan: naga and wgpu-hal are patched (`vendor/`) to write the early depth test the
+  impostors' fragment shaders allow for Metal (`[[depth(greater)]]`) and DirectX (`SV_DepthGreaterEqual`),
+  and to say those devices have `SHADER_EARLY_DEPTH_TEST`. A crate published from here does not carry the
+  patches; an application that wants it patches naga and wgpu-hal as the root `Cargo.toml` does. On
+  GitHub's Mac, Apple's graphics through its virtual machine, `gizmol`'s HIV-1 capsid (2.4 million atoms)
+  took 36.2 → 33.1 ms a frame space filling and 58.5 → 56.2 in balls and sticks, the programs before and
+  after taking turns three times; every picture the same, byte for byte, there and on WARP, which draws
+  on the processor and no faster.
+
+### Fixed
+
+- `GpuFrames::frame` in a browser: it timed its parts with `std::time::Instant`, which panics on
+  `wasm32-unknown-unknown`; it reads `gizmo_core::time::Instant` now, as the frame profiler does.
+- An impostor's quad is drawn nearer than its shape by a hundred-thousandth of how far away it is too,
+  besides a thousandth of the shape's reach. For thin sticks far away, a virus's seen whole, the
+  thousandth was less than float rounding takes off a pixel's depth, and a GPU that tests each pixel's
+  depth before the shader (AMD's, by Vulkan; Apple's and WARP once they could) dropped a few pixels that
+  showed: 10 of 1.6 million of `gizmol`'s capsid in balls and sticks on AMD's, none on NVIDIA's coarser
+  test. The occlusion cull's depth (`impostor_cull.wgsl`) moves with it.
 
 ## [0.14.0] — 2026-12-13
 

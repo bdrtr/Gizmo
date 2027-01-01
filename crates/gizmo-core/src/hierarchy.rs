@@ -643,7 +643,8 @@ mod tests {
 
         let first = world.spawn();
         let mut last = first;
-        for _ in 0..200_000 {
+        // (Miri checks every access: there the chain is only long enough to be one.)
+        for _ in 0..if cfg!(miri) { 200 } else { 200_000 } {
             let next = world.spawn();
             world.add_component(next, Parent(last));
             world.add_component(last, Children(vec![next]));

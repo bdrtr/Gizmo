@@ -1175,7 +1175,7 @@ impl ShaderGraph {
         let mut wgsl = String::from(
             "// Generated from a shader graph (gizmo_renderer::shader_graph).\n\
              #import gizmo::surface::{Surface, SurfaceInput}\n\
-             #import gizmo::material::{standard_surface, surface_uv, base_colour, t_diffuse, s_diffuse, t_normal, t_mr, t_emissive, t_surface}\n\n",
+             #import gizmo::material::{standard_surface, surface_uv, base_colour, t_diffuse, s_diffuse, t_normal, unpack_normal, t_mr, t_emissive, t_surface}\n\n",
         );
         if noise {
             wgsl.push_str(NOISE_WGSL);
@@ -1453,7 +1453,7 @@ fn node_exprs(
         NormalMap => {
             let _ = writeln!(
                 body,
-                "    let n{0}_ts = textureSample(t_normal, s_diffuse, {1}).xyz * 2.0 - 1.0;\n    \
+                "    let n{0}_ts = unpack_normal(textureSample(t_normal, s_diffuse, {1}));\n    \
                  let n{0}_w = input.T * (n{0}_ts.x * {2}) + input.B * (n{0}_ts.y * {2}) + input.N * max(n{0}_ts.z, 1e-4);",
                 id.0, a[0], a[1]
             );

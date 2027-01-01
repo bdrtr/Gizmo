@@ -272,7 +272,7 @@ impl Input {
         let [a, b] = self.two_fingers()?;
         let now = distance(a.position, b.position);
         let before = distance(sub(a.position, a.delta), sub(b.position, b.delta));
-        (before > 1.0 && now > 0.0).then(|| now / before)
+        (before > 1.0 && now > 0.0).then_some(now / before)
     }
 
     /// Two fingers moving together this frame: the average of their deltas, window pixels — a

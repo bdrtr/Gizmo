@@ -3,10 +3,15 @@
 
 struct BlurParams {
     direction: vec2<i32>,
-    filter_radius: i32,
+    _pad: i32,
     blur_scale: f32,
 }
 @group(0) @binding(2) var<uniform> params: BlurParams;
+
+// How far the blur reads each way, in pixels. A constant, not a parameter: with the loop's bound read
+// from the uniform — clamped to 16, even — NVIDIA's Windows driver (610.88, RTX 5060) never came out of
+// this loop, and Windows reset the GPU under the game (2026-12-28).
+const FILTER_RADIUS: i32 = 16;
 
 @compute @workgroup_size(16, 16)
 fn blur_main(@builtin(global_invocation_id) global_id: vec3<u32>) {
@@ -26,7 +31,7 @@ fn blur_main(@builtin(global_invocation_id) global_id: vec3<u32>) {
     // blur_scale helps tune the edge preservation based on projection matrix
     let blur_depth_falloff = params.blur_scale; 
 
-    for (var i = -params.filter_radius; i <= params.filter_radius; i = i + 1) {
+    for (var i = -FILTER_RADIUS; i <= FILTER_RADIUS; i = i + 1) {
         let sample_coords = coords + params.direction * i;
         
         let clamped = vec2<i32>(

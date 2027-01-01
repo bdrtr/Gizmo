@@ -108,7 +108,7 @@ Gizmo is a workspace of small crates layered bottom-up, so you can depend on the
 
 ## 🧭 Where it stands
 
-[`docs/STATUS.md`](docs/STATUS.md) is one page on what the engine does today, what it does not, and which document holds the details. [`docs/CAPABILITY_GAPS.md`](docs/CAPABILITY_GAPS.md) is the measured list of what is missing.
+[`docs/STATUS.md`](docs/STATUS.md) is one page on what the engine does today, what it does not, and which document holds the details. [`docs/CAPABILITY_GAPS.md`](docs/CAPABILITY_GAPS.md) is the measured list of what is missing. [`docs/OZELLIKLER.md`](docs/OZELLIKLER.md) (in Turkish) lists the features by subject, each with its name in the API.
 
 ## 🛠️ Building and Running
 
@@ -132,9 +132,10 @@ cargo run --release -p demo --bin fluid_rigid
 > `GIZMO_ASSETS` at a directory containing it to get the real thing — see
 > [`assets/README.md`](assets/README.md).
 
-> **Upgrading?** `0.14.0` keeps the minimum Rust at **1.96**; it moves the minor because
-> `MeshInstances::instances` gives a `Cow`, not a slice — see its **Changed** section in the
-> [`CHANGELOG`](CHANGELOG.md). `0.13.0` moved the minor because scripting changed language —
+> **Upgrading?** `0.15.0` keeps the minimum Rust at **1.96**, and what compiled against `0.14.0` compiles
+> against it; for the early depth test on Metal and DirectX 12, patch naga as well as wgpu-hal — see its
+> **Changed** section in the [`CHANGELOG`](CHANGELOG.md). `0.14.0` moved the minor because
+> `MeshInstances::instances` gives a `Cow`, not a slice. `0.13.0` moved the minor because scripting changed language —
 > scripts are [Rhai](https://rhai.rs) now, Lua is gone, and every script must be rewritten.
 > `0.12.0` moved the minor because public signatures changed — the ECS's `Query` above all, which
 > now has Bevy's shape. `0.11.0` moved the minor for the same reason, at the same MSRV. `0.10.0` raised the minimum Rust to **1.96** (from 1.92) along with the

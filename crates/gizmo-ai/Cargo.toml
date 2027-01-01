@@ -10,10 +10,10 @@ repository.workspace = true
 readme.workspace = true
 
 [dependencies]
-gizmo-math = { path = "../gizmo-math" , version = "0.14.0" }
-gizmo-core = { path = "../gizmo-core" , version = "0.14.0" }
-gizmo-physics-core = { path = "../gizmo-physics-core" , version = "0.14.0" }
-gizmo-physics-rigid = { path = "../gizmo-physics-rigid" , version = "0.14.0" }
+gizmo-math = { path = "../gizmo-math" , version = "0.15.0" }
+gizmo-core = { path = "../gizmo-core" , version = "0.15.0" }
+gizmo-physics-core = { path = "../gizmo-physics-core" , version = "0.15.0" }
+gizmo-physics-rigid = { path = "../gizmo-physics-rigid" , version = "0.15.0" }
 serde = { version = "1.0", features = ["derive"] }
 tracing = "0.1.44"
 
@@ -30,4 +30,4 @@ web-time = "1"
 # file. The crate itself has no serde format of its own.
 serde_json = "1.0.149"
 # A character walked up a flight of stairs by its agent (`tests/floors.rs`).
-gizmo-physics-dynamics = { path = "../gizmo-physics-dynamics" , version = "0.14.0" }
+gizmo-physics-dynamics = { path = "../gizmo-physics-dynamics", version = "0.15.0" }

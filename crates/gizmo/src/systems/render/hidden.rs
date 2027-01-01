@@ -41,7 +41,7 @@ use gizmo_core::component::{Children, IsHidden};
 use gizmo_core::world::World;
 use gizmo_core::Query;
 use gizmo_renderer::components::{
-    DrawDistance, DrawDistanceFade, LodFade, OutOfDrawDistance, RenderLayers,
+    DrawDistance, DrawDistanceFade, LodFade, OutOfDrawDistance, RenderLayers, ViewDistance,
 };
 
 /// Marks every entity with a [`DrawDistance`] that `camera` is out of the range of
@@ -84,8 +84,10 @@ struct Judged {
     fade: Option<LodFade>,
 }
 
-/// Every entity with a [`DrawDistance`], seen from `eye` with everything `times` as far off as it is.
+/// Every entity with a [`DrawDistance`], seen from `eye` with everything `times` as far off as it is, and as
+/// far as the world's [`ViewDistance`] says.
 fn judge_draw_distances(world: &World, eye: gizmo_math::Vec3, times: f32) -> Vec<Judged> {
+    let times = times * (world.get_resource::<ViewDistance>()).map_or(1.0, |v| v.nearer());
     let placed = world.query::<&gizmo_physics_core::components::GlobalTransform>();
     let local = world.query::<&gizmo_physics_core::components::Transform>();
     let out = world.query::<&OutOfDrawDistance>();
@@ -268,6 +270,38 @@ mod draw_distance_tests {
     use gizmo_core::hierarchy::HierarchyExt;
     use gizmo_math::Vec3;
     use gizmo_physics_core::components::Transform;
+
+    /// A `ViewDistance` moves every edge: half as far, the stand-in is there from half as far on, in the
+    /// frame's marks and in a view that judges for itself alike. No sense in it leaves them where they were.
+    #[test]
+    fn a_view_distance_moves_every_edge() {
+        let mut world = World::new();
+        let near = world.spawn_bundle((Transform::new(Vec3::ZERO), DrawDistance::within(100.0)));
+        let far = world.spawn_bundle((Transform::new(Vec3::ZERO), DrawDistance::beyond(100.0)));
+        let mut shown = |share: Option<f32>, distance: f32| {
+            match share {
+                Some(share) => world.insert_resource(ViewDistance(share)),
+                None => drop(world.remove_resource::<ViewDistance>()),
+            }
+            let eye = Vec3::new(distance, 0.0, 0.0);
+            keep_draw_distances(&mut world, eye);
+            let children = world.query::<&Children>();
+            let marked = collect_hidden(&world, &children);
+            let judged = collect_hidden_seen(&world, &children, Some((eye, 1.0)));
+            assert_eq!(marked, judged, "{share:?} at {distance}");
+            assert_ne!(marked.contains(&near), marked.contains(&far), "one of them");
+            !marked.contains(&near)
+        };
+        assert!(shown(None, 80.0) && !shown(None, 120.0));
+        assert!(shown(Some(0.5), 40.0) && !shown(Some(0.5), 60.0));
+        assert!(shown(Some(2.0), 180.0) && !shown(Some(2.0), 220.0));
+        for none in [0.0, -1.0, f32::NAN, f32::INFINITY] {
+            assert!(
+                shown(Some(none), 80.0) && !shown(Some(none), 120.0),
+                "{none}"
+            );
+        }
+    }
 
     /// **A model within a distance and its stand-in beyond it are drawn one at a time**, with all
     /// below them: near, the stand-in and its child are hidden; far, the model and its child are;
