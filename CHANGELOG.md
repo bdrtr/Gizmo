@@ -1013,8 +1013,9 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   in one, and which were dropped changed with the camera. `MAX_LIGHTS_PER_CLUSTER` is 128 (1.88 MB of light lists, from
   553 KB).
 - **A still camera's picture is still.** Thin bright things — a lamp in a floor, a gilt edge — blinked with TAA's jitter:
-  its history is held more loosely where nothing moves, the reflection's march starts each pixel's steps at the same
-  place every frame, and its glossy resolve weighs a bare lamp down.
+  its history is held more loosely where a surface does not move (not against the open sky, where a particle's tint and
+  the clouds would come late), the reflection's march starts each pixel's steps at the same place every frame, and its
+  glossy resolve weighs a bare lamp down.
 - **A render scale taken up again shows the frame.** Lowered, raised and lowered again, the picture stood still: TAA went
   on reading a target that had been dropped.
 - **On the forward-only path (the browser, a phone), views that see different lights are each lit.** The lit pipelines were

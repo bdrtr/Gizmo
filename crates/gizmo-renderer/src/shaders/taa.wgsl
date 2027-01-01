@@ -132,6 +132,7 @@ fn fs_resolve(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32
     // of it all at once, every eighth frame: the sky twitched
     // (`taa_follows_the_sky_as_the_camera_turns`).
     var history_uv = uv;
+    var surface = false;
     let sky_was = params.sky_to_last * vec3<f32>(uv * vec2<f32>(2.0, -2.0) + vec2<f32>(-1.0, 1.0), 1.0);
     if (sky_was.z > 0.0) {
         history_uv = sky_was.xy / sky_was.z * vec2<f32>(0.5, -0.5) + 0.5;
@@ -158,6 +159,7 @@ fn fs_resolve(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32
             }
         }
         if (nearest < 1e30) {
+            surface = true;
             history_uv = uv - textureLoad(t_velocity, nearest_at, 0).xy;
         }
     }
@@ -185,14 +187,16 @@ fn fs_resolve(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32
     // bright thing — a lamp's reflection, a gilt edge, a chandelier — in one frame's 3×3 and leaves it out
     // of the next, and a history clipped to each in turn blinked while the camera stood still. A flat neighbourhood has no contrast to widen by, so
     // what has gone from in front of one is still let go of at once.
-    // Nor beside what moves: the pixels it has just left stand still themselves.
+    // Nor beside what moves: the pixels it has just left stand still themselves. Nor against the open sky,
+    // which has no edge or reflection to hold: what changes there is a cloud or a particle, neither writes a
+    // velocity, and a particle's tint came late.
     var motion = length((history_uv - uv) * dims);
     for (var i = 0; i < 8; i++) {
         let a = f32(i) * 0.7853982;
         let at = clamp(iuv + vec2<i32>(round(vec2<f32>(cos(a), sin(a)) * STILL_REACH)), vec2<i32>(0), last);
         motion = max(motion, length(textureLoad(t_velocity, at, 0).xy * dims));
     }
-    let still = 1.0 - clamp(motion * 4.0, 0.0, 1.0);
+    let still = select(0.0, 1.0 - clamp(motion * 4.0, 0.0, 1.0), surface);
     let widen = still * (STILL_GAMMA * spread + STILL_SLACK * mean) + (1.0 - still) * params.motion_slack * spread;
     let lo = max(c_min.rgb, mean - CLIP_GAMMA * spread);
     let hi = min(c_max.rgb, mean + CLIP_GAMMA * spread);
