@@ -201,20 +201,31 @@ impl PreparedMesh {
         }
     }
 
-    /// The indices that follow both windings of the mesh's own: the shadow maps', then the coarser levels'.
+    /// The indices that follow both windings of the mesh's own: the shadow maps', then the coarser levels',
+    /// then those wound the other way.
     fn indices_after(&self) -> impl Iterator<Item = u32> + '_ {
-        let coarser = self.coarser.iter().flat_map(|(list, _)| list);
-        let shadow = self.shadow_indices.iter().flatten();
-        shadow.chain(coarser).copied()
+        let coarser = self.coarser.iter().flat_map(|(list, _)| list).copied();
+        let mirrored = self.coarser.iter().flat_map(|(list, _)| {
+            let triangles = list.as_chunks::<3>().0.iter();
+            triangles.flat_map(|&[a, b, c]| [a, c, b])
+        });
+        let shadow = self.shadow_indices.iter().flatten().copied();
+        shadow.chain(coarser).chain(mirrored)
     }
 
     /// Where its coarser levels are, for a mesh whose indices start at `first_index`, `index_count` of them.
     fn coarser_at(&self, first_index: u32, index_count: u32) -> Arc<[super::CoarserLevel]> {
         let shadow = self.shadow_indices.as_ref().map_or(0, Vec::len) as u32;
         let mut next = first_index + 2 * index_count + shadow;
+        let all = self
+            .coarser
+            .iter()
+            .map(|(list, _)| list.len())
+            .sum::<usize>() as u32;
         let place = |(list, error): &(Vec<u32>, f32)| {
             let level = super::CoarserLevel {
                 first_index: next,
+                mirrored_index: next + all,
                 index_count: list.len() as u32,
                 error: *error,
             };

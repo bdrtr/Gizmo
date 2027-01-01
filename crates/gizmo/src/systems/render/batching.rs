@@ -1411,7 +1411,7 @@ impl<'o> KeyOf<'o> {
             vbuf: &obj.mesh.vbuf,
             ibuf: obj.mesh.ibuf.as_ref(),
             range: looked.range,
-            coarser: looked.coarser,
+            coarser: looked.coarser.is_some(),
             closed: obj.mesh.closed,
             mat: obj.mat,
             mesh_renderer: obj.mesh_renderer,
@@ -1432,8 +1432,8 @@ struct Looked {
     /// The detail level, and what it draws of the mesh's buffers.
     lod: usize,
     range: MeshRange,
-    /// Whether that is one of `Mesh::coarser`.
-    coarser: bool,
+    /// Which of `Mesh::coarser` that is, by its first index, if one.
+    coarser: Option<u32>,
 }
 
 type Walked<'q> = (
@@ -1671,6 +1671,32 @@ impl Walk<'_> {
         }
     }
 
+    /// The coarser list of its mesh's triangles (`levels`: `Mesh::coarser`) that `prepared` is drawn by in
+    /// this view, `height` pixels tall, for looking the same: by its nearest point, and none where the
+    /// camera is among it. `MeshRenderer::lod_bias` says how much nearer it counts as.
+    fn coarser_of(
+        &self,
+        prepared: &kept::Prepared,
+        levels: &[crate::renderer::components::CoarserLevel],
+        height: f32,
+    ) -> Option<crate::renderer::components::CoarserLevel> {
+        if levels.is_empty() {
+            return None;
+        }
+        // (`|w|`: a shadow caster behind the camera is as far as one before it. An orthographic view's `w`
+        // is 1 wherever a thing is.)
+        let depth = self.unjittered_view_proj.row(3);
+        let from = match depth.truncate() == Vec3::ZERO {
+            true => 1.0,
+            false => depth.dot(prepared.centre.extend(1.0)).abs() - prepared.radius,
+        };
+        let from = crate::renderer::components::effective_lod_distance(from, prepared.lod_bias);
+        let pixels = prepared.radius * self.vertical_scale * height * 0.5 / from;
+        (from > 0.0)
+            .then(|| coarsest_unseen(levels, pixels))
+            .flatten()
+    }
+
     /// The kept way for one entity: its entry (`kept`), decided for this view, with nothing read
     /// from its components. Returns whether the entity is done with; `false` leaves it to the whole
     /// way, when it has no entry, or when it is drawn at a detail level whose batch it has not been
@@ -1709,9 +1735,14 @@ impl Walk<'_> {
         if hides_grid && p.routing.is_grid {
             return true;
         }
-        let lod = p.lod_for(cam_pos);
+        let level = self.coarser_of(p, &kept.coarser, renderer.size.height as f32);
+        let lod = match level {
+            Some(_) => 0,
+            None => p.lod_for(cam_pos),
+        };
+        let same = lod != 0 || kept.level == level.map(|level| level.first_index);
         let live = kept.slots[lod].filter(|&(slot, serial)| {
-            cache
+            same && cache
                 .batches
                 .get(slot as usize)
                 .is_some_and(|b| b.serial == serial)
@@ -1744,7 +1775,7 @@ impl Walk<'_> {
             instance: p.instance,
             previous,
             bounds: p.aabb,
-            range: p.ranges[lod],
+            range: level.map_or(p.ranges[lod], |level| p.range_of(&level)),
         });
         test_hooks::kept_draw();
         true
@@ -1801,18 +1832,15 @@ impl Walk<'_> {
         // times the projection's vertical scale and the view's height in pixels. `|w|`: a
         // shadow caster behind the camera has a negative one, and is as far as it is.
         let (mut tall, mut coarser) = (0.0, None);
+        if matches!(seen, Seen::Drawn { .. }) {
+            coarser = self.coarser_of(&prepared, &obj.mesh.coarser, height);
+        }
         if obj.skeleton.is_some() && matches!(seen, Seen::Drawn { .. }) {
             let radius = prepared.radius;
             let w = (self.unjittered_view_proj * prepared.centre.extend(1.0))
                 .w
                 .abs();
             tall = radius * self.vertical_scale * height / w.max(1.0e-3);
-            // Small enough that a coarser list of its triangles looks the same: drawn from that one. By
-            // its nearest point, and the whole mesh where the camera is among it.
-            if !prepared.mirrored && w > radius {
-                let pixels = radius * self.vertical_scale * height * 0.5 / (w - radius);
-                coarser = coarsest_unseen(&obj.mesh.coarser, pixels);
-            }
         }
         // Auto-LOD (Level of Detail) Seçimi. The per-object bias means the same thing
         // here as in the editor even though the mechanism differs (flattened `lod_vbufs`
@@ -1822,12 +1850,7 @@ impl Walk<'_> {
             None => prepared.lod_for(self.cam_pos),
         };
         let range = match coarser {
-            Some(level) => MeshRange {
-                first: level.first_index,
-                count: level.index_count,
-                base_vertex: obj.mesh.first_vertex as i32,
-                shadow_first: level.first_index,
-            },
+            Some(level) => prepared.range_of(&level),
             None => prepared.ranges[lod],
         };
         Some(Looked {
@@ -1836,7 +1859,7 @@ impl Walk<'_> {
             tall,
             lod,
             range,
-            coarser: coarser.is_some(),
+            coarser: coarser.map(|level| level.first_index),
         })
     }
 
@@ -1866,7 +1889,9 @@ impl Walk<'_> {
         // a crossfading level's fade.
         let keep = keep && obj.fade.is_none() && !routing.is_backdrop;
         if keep {
-            cache.kept.store(obj.e, mirror.is_some(), &prepared);
+            cache
+                .kept
+                .store(obj.e, mirror.is_some(), &prepared, obj.mesh);
         }
         self.include(&prepared);
         let camera_visible = match seen {
@@ -1938,7 +1963,7 @@ impl Walk<'_> {
                 vbuf: active_vbuf,
                 ibuf: active_ibuf,
                 range,
-                coarser,
+                coarser: coarser.is_some(),
                 closed: obj.mesh.closed,
                 mat: obj.mat,
                 mesh_renderer,
@@ -1966,7 +1991,7 @@ impl Walk<'_> {
         });
         if keep {
             let serial = cache.batches[slot as usize].serial;
-            cache.kept.note_slot(obj.e, lod, slot, serial);
+            cache.kept.note_slot(obj.e, lod, coarser, slot, serial);
         }
         cache.records.push(Record {
             slot,

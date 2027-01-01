@@ -45,7 +45,7 @@ kurar.
 |---|---|---|
 | Nesne başına çizim mesafesi, uzaktaki yedek model | `DrawDistance` | `with_crossfade` ile eriyerek değişir |
 | Bir ağın ayrıntı basamakları | `LodGroup` | |
-| Uzaktaki iskeletli modelin az üçgeni | `CoarserLevel`, `Mesh::coarser` | Kendiliğinden |
+| Uzaktaki modelin az üçgeni | `CoarserLevel`, `Mesh::coarser` | Kendiliğinden: iskeletliler ve 20.000 köşeden büyük sabitler; `MeshArena` ve tarayıcı dışında |
 | Kalabalık: aynı modelden binlerce | `Crowd`, `CrowdAnimation` | Canlandırma önceden pişer |
 | Aynı ağdan çok sayıda, varlıksız | `MeshInstances` | Çimen, çakıl |
 | Uzakta resme dönüşen model | `Impostor` | |

@@ -23,9 +23,12 @@
 
 use super::batching::MeshRange;
 use crate::math::{Mat4, Vec3};
-use crate::renderer::components::{Material, MaterialType, Mesh, MeshRenderer, ShadowCasting};
+use crate::renderer::components::{
+    CoarserLevel, Material, MaterialType, Mesh, MeshRenderer, ShadowCasting,
+};
 use gizmo_core::Entity;
 use gizmo_physics_core::components::GlobalTransform;
+use std::sync::Arc;
 
 /// Everything about one drawn (entity, mesh) that does not depend on the view.
 #[derive(Clone, Copy)]
@@ -230,6 +233,20 @@ pub(super) fn ranges(mesh: &Mesh, mirrored: bool, sways: bool) -> [MeshRange; 2]
 }
 
 impl Prepared {
+    /// What `level` of its mesh's coarser lists draws, wound as the transform needs it.
+    pub(super) fn range_of(&self, level: &CoarserLevel) -> MeshRange {
+        let first = match self.mirrored {
+            false => level.first_index,
+            true => level.mirrored_index,
+        };
+        MeshRange {
+            first,
+            count: level.index_count,
+            base_vertex: self.ranges[0].base_vertex,
+            shadow_first: first,
+        }
+    }
+
     /// The index buffer a level with no indices of its own is drawn through when the transform
     /// mirrors the mesh (`MeshArena::reversed_triangles`): `indexed` says whether the level has
     /// its own. `None` for an instance that is not mirrored, and for a level that is indexed.
@@ -258,7 +275,7 @@ impl Prepared {
 }
 
 /// One entity's [`Prepared`], with the batch each of its detail levels went to.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) struct Kept {
     /// Whose: an id is taken again by a later entity, with another generation.
     pub(super) entity: Entity,
@@ -268,6 +285,11 @@ pub(super) struct Kept {
     /// Per detail level, the batch slot it went to and that batch's serial: a batch let go and its
     /// slot given to another fails the check, and the object goes the whole way again.
     pub(super) slots: [Option<(u32, u64)>; 2],
+    /// Its mesh's coarser index lists (`Mesh::coarser`), and which of them the first slot is the batch of
+    /// ([`CoarserLevel::first_index`]; `None`, the mesh's own): each is a batch of its own, so an instance
+    /// that moves on to another goes the whole way once.
+    pub(super) coarser: Arc<[CoarserLevel]>,
+    pub(super) level: Option<u32>,
     pub(super) prepared: Prepared,
 }
 
@@ -341,27 +363,40 @@ impl KeptScene {
 
     /// Leaves `prepared` as `entity`'s entry, keeping the batches its levels went to if the entry it
     /// replaces is this entity's and was made from the same components.
-    pub(super) fn store(&mut self, entity: Entity, mirror: bool, prepared: &Prepared) {
+    pub(super) fn store(&mut self, entity: Entity, mirror: bool, prepared: &Prepared, mesh: &Mesh) {
         let id = entity.id() as usize;
         if self.entries.len() <= id {
             self.entries.resize(id + 1, None);
         }
-        let slots = self
+        let (slots, level) = self
             .get(entity, mirror)
-            .map_or([None; 2], |kept| kept.slots);
+            .map_or(([None; 2], None), |kept| (kept.slots, kept.level));
         self.entries[id] = Some(Kept {
             entity,
             mirror,
             slots,
+            coarser: mesh.coarser.clone(),
+            level,
             prepared: *prepared,
         });
     }
 
-    /// Notes that `entity`'s detail level `lod` went to the batch in `slot`, of `serial`.
-    pub(super) fn note_slot(&mut self, entity: Entity, lod: usize, slot: u32, serial: u64) {
+    /// Notes that `entity`'s detail level `lod` went to the batch in `slot`, of `serial`: the first one,
+    /// drawn by the coarser list `level`.
+    pub(super) fn note_slot(
+        &mut self,
+        entity: Entity,
+        lod: usize,
+        level: Option<u32>,
+        slot: u32,
+        serial: u64,
+    ) {
         if let Some(Some(kept)) = self.entries.get_mut(entity.id() as usize) {
             if kept.entity == entity {
                 kept.slots[lod] = Some((slot, serial));
+                if lod == 0 {
+                    kept.level = level;
+                }
             }
         }
     }

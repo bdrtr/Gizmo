@@ -109,9 +109,9 @@ pub struct Mesh {
     pub shadow_first_index: Option<u32>,
     /// Coarser index lists over the same vertices, in [`Self::ibuf`] after the rest, coarsest last: what an
     /// instance is drawn from, into the picture and the shadow maps, where it is too small on screen for the
-    /// difference to show. For a mesh that follows joints — a crowd's or a school's, drawn thousands of
-    /// times — loaded from a file or built indexed, outside a `MeshArena`; not where the transform mirrors it. Empty for any other
-    /// mesh, and in a browser, which has no meshopt to make them.
+    /// difference to show. For a mesh loaded from a file or built indexed, outside a `MeshArena`, that follows
+    /// joints or has more than [`LOD_MIN_CORNERS`] corners; it has no [`lod_vbufs`](Self::lod_vbufs) then.
+    /// Empty for any other mesh, and in a browser, which has no meshopt to make them.
     pub coarser: Arc<[CoarserLevel]>,
     /// The `MeshArena` ranges this mesh draws from, held by every clone and given back with the
     /// last. `None` for a mesh with buffers of its own.
@@ -1090,9 +1090,9 @@ mod closed_tests {
         }
         let lists = [
             crate::asset::AssetManager::plane_subdivided_data(2.0, 3),
-            // (Past `LOD_MIN_CORNERS`: with a second level.)
+            // (Past `LOD_MIN_CORNERS`: with coarser index lists.)
             crate::asset::AssetManager::plane_subdivided_data(5.0, 90),
-            // (Skinned: with coarser index lists.)
+            // (Skinned: with them too.)
             followed,
             crate::asset::AssetManager::plane_data(1.0),
         ];
@@ -1139,14 +1139,19 @@ mod closed_tests {
                 assert_eq!(level.index_count, alone.index_count);
                 index += level.index_count;
             }
+            for level in mesh.coarser.iter() {
+                assert_eq!(level.mirrored_index, index, "and wound the other way");
+                index += level.index_count;
+            }
             assert_eq!(mesh.coarser.len(), alone.coarser.len());
             assert_eq!((mesh.bounds, mesh.closed), (alone.bounds, alone.closed));
             assert_eq!(mesh.cpu_vertices, alone.cpu_vertices);
         }
         #[cfg(not(target_arch = "wasm32"))]
-        assert_eq!(shared[1].lod_vbufs.len(), 1, "a second level is among them");
-        #[cfg(not(target_arch = "wasm32"))]
-        assert!(!shared[2].coarser.is_empty(), "and coarser lists");
+        assert!(
+            shared[1..3].iter().all(|m| !m.coarser.is_empty()),
+            "coarser lists are among them"
+        );
         assert_eq!(u64::from(vertex) * size, shared[0].vbuf.size());
 
         let split = at_once(PreparedMesh::upload_within(

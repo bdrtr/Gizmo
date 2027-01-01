@@ -1,10 +1,13 @@
-//! The coarser index lists a skinned mesh is drawn by where it is small on screen ([`coarser_levels`]).
+//! The coarser index lists a mesh is drawn by where it is small on screen ([`coarser_levels`]).
 
 /// One of [`Mesh::coarser`](super::Mesh::coarser): fewer triangles of the same vertices.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CoarserLevel {
     /// Where its indices start in [`Mesh::ibuf`](super::Mesh::ibuf).
     pub first_index: u32,
+    /// Where the same triangles start wound the other way, for an instance whose transform mirrors the mesh
+    /// ([`Mesh::mirrored_indices`](super::Mesh::mirrored_indices)).
+    pub mirrored_index: u32,
     /// How many there are.
     pub index_count: u32,
     /// How far its surface is from the mesh's at most, as a share of the radius of the mesh's box. Never
@@ -13,11 +16,17 @@ pub struct CoarserLevel {
 }
 
 /// Index lists over `vertices`, each with about half the triangles of the one before, and the error of
-/// each ([`CoarserLevel::error`]). Empty for a mesh without joints, or of few triangles.
+/// each ([`CoarserLevel::error`]). Empty for a mesh of few triangles: without joints, of no more corners than
+/// [`LOD_MIN_CORNERS`](super::LOD_MIN_CORNERS).
 ///
 /// The surface is what is held to: a vertex keeps its normal and UVs, and what moves them counts as error
 /// too, a little. Collapses stay among the mesh's own vertices, so a level needs no vertices of its own
 /// and is skinned by the same joints.
+///
+/// Without joints it may also collapse across a seam of the texture, which counts by how far the UVs are
+/// apart. A scan is unwrapped into hundreds of pieces: held to their edges, a 66 000-triangle boulder
+/// had no level at all and a 150 000-triangle coral stopped at 5 000; freed, they go to 32 and 72, each
+/// level off by less than the one held to the seams.
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn coarser_levels(
     vertices: &[crate::gpu_types::Vertex],
@@ -30,9 +39,17 @@ pub(super) fn coarser_levels(
     /// Past this share of its size a level is another shape.
     const MOST: f32 = 0.25;
     let skinned = vertices.iter().any(|v| v.joint_weights != [0.0; 4]);
-    if !skinned || indices.len() < FEWEST * 3 {
+    let fewest = match skinned {
+        true => FEWEST * 3,
+        false => super::LOD_MIN_CORNERS + 1,
+    };
+    if indices.len() < fewest {
         return Vec::new();
     }
+    let options = match skinned {
+        true => meshopt::SimplifyOptions::Prune,
+        false => meshopt::SimplifyOptions::Prune | meshopt::SimplifyOptions::Permissive,
+    };
     let Ok(adapter) = meshopt::VertexDataAdapter::new(
         bytemuck::cast_slice(vertices),
         std::mem::size_of::<crate::gpu_types::Vertex>(),
@@ -72,7 +89,7 @@ pub(super) fn coarser_levels(
             &locks,
             from.len() / 6 * 3,
             MOST,
-            meshopt::SimplifyOptions::Prune,
+            options,
             Some(&mut error),
         );
         // (Seams and borders it cannot cross leave it no smaller.)
@@ -128,12 +145,39 @@ mod tests {
         }
     }
 
-    /// What follows no joint is not drawn by thousands, and has none; nor has what is small already.
+    /// What is small already has none; without joints, nor has what is not past `LOD_MIN_CORNERS`.
     #[test]
-    fn only_a_mesh_with_joints_and_triangles_to_spare_has_levels() {
+    fn only_a_mesh_with_triangles_to_spare_has_levels() {
         let (vertices, indices) = ball(false);
         assert!(coarser_levels(&vertices, &indices).is_empty());
         let (vertices, indices) = ball(true);
         assert!(coarser_levels(&vertices, &indices[..30]).is_empty());
+    }
+
+    /// A still mesh whose every square is a piece of the texture of its own, as a scan's patches are: each
+    /// vertex is on a seam, and it has levels all the same.
+    #[test]
+    fn a_still_mesh_in_pieces_has_levels() {
+        const N: usize = 64;
+        let mut vertices = Vec::new();
+        let mut indices = Vec::new();
+        for (i, j) in (0..N).flat_map(|i| (0..N).map(move |j| (i, j))) {
+            let first = vertices.len() as u32;
+            for (a, b) in [(0, 0), (1, 0), (1, 1), (0, 1)] {
+                let (x, z) = ((i + a) as f32 / N as f32, (j + b) as f32 / N as f32);
+                vertices.push(Vertex {
+                    position: [x, 0.05 * (6.0 * x).sin() * (5.0 * z).cos(), z],
+                    normal: [0.0, 1.0, 0.0],
+                    tex_coords: [
+                        ((i * 7 + j * 3) % 8 + a) as f32 * 0.1,
+                        ((i * 5 + j) % 8 + b) as f32 * 0.1,
+                    ],
+                    ..Vertex::default()
+                });
+            }
+            indices.extend([0, 1, 2, 0, 2, 3].map(|c| first + c));
+        }
+        let levels = coarser_levels(&vertices, &indices);
+        assert!(levels.len() >= 3, "{} levels", levels.len());
     }
 }

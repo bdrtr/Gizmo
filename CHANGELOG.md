@@ -57,6 +57,12 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Found drawing ten thousand.
 - **A crowd's instances are worked out by every core**, and every scene's are put in order before they are moved rather
   than moved into each order: 22.5 → 18.5 ms for the 50 000 pieces of ten thousand fish, and the same picture to the bit.
+- **A still model far off is drawn by fewer triangles too**, where it has more than `LOD_MIN_CORNERS` corners: the same
+  lists, in place of the one second level past fifteen radii, and freed from the seams of its texture, which kept a
+  scanned boulder from having any. A corner of scanned coral and rock, 150 000 triangles a coral, took the GPU 176 ms at
+  1080p and takes 37. What the transform mirrors, skinned or not, is drawn by them as well, and
+  `MeshRenderer::lod_bias` moves them. An orthographic view's are by how large a thing is in it. Not for a mesh in a
+  `MeshArena`, which keeps its second level. `CoarserLevel` has a field more, `mirrored_index`.
 - **`ViewDistance`: how far everything is seen, as one setting.** Each thing's `DrawDistance` was its own and nothing
   scaled them together, so a game's "view distance" went over its entities. A resource now moves every edge, in every
   view; the settings screen has it as a slider (`Settings::view_distance`, 50 to 200 %).

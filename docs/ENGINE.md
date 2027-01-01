@@ -402,6 +402,13 @@ the first write (Unity's material instance — a hidden un-sharing).
 >     Open: a phone's formats (ASTC, ETC2), the texture pool's arrays, and a texture held smaller stays so.
 > 34. ~~**A player could not choose how far things are seen.**~~ `ViewDistance` scales every `DrawDistance`, and is on the
 >     settings screen. What has no `DrawDistance` is drawn however far it is, as before.
+> 35. ~~**A scan was drawn by all its triangles.**~~ Köşe, a reef corner of 300 scanned corals and 61 rocks, took the GPU
+>     176 ms, 170 of them on triangles. What skinned meshes had (32) still ones have now
+>     (`Mesh::coarser`), collapsed across the texture's seams where held to them a boulder had no level at all, and what
+>     is kept of an object from frame to frame (`kept.rs`) follows its level: 37 ms. At most one pixel in 1 600 is off
+>     by a quarter of its range, one in fourteen by more than 8 of 255: by eye the same picture. (`still_levels_render_tests.rs`.) Open: the shadow maps take a third of what is left,
+>     drawn by the view's level though a far cascade's texel is larger than a pixel; a mesh in a `MeshArena`; and a
+>     large mesh is one level all over, by its nearest point.
 
 > **2026-11-22 — five open items, each a piece of work of its own** *(all closed by 2026-11-23, with the three added after them)*. Found while splitting the
 > god functions and building `misket` and `rampa`; written down here so they are not lost, not as
