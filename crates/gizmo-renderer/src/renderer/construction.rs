@@ -280,76 +280,7 @@ impl Renderer {
             .unwrap();
 
         #[cfg(gizmo_forward_only)]
-        let (device, queue) = {
-            let mut limits = adapter.limits();
-            limits.max_bind_groups = limits.max_bind_groups.max(4);
-            limits.max_storage_buffers_per_shader_stage =
-                limits.max_storage_buffers_per_shader_stage.max(8);
-            limits.max_storage_buffer_binding_size =
-                limits.max_storage_buffer_binding_size.max(128 << 20);
-
-            // The optional features the adapter has, as the desktop path asks for them (`native_device_features`
-            // less the debug wireframe's line polygons): the GPU timer's timestamps, the merged indirect draws'
-            // `INDIRECT_FIRST_INSTANCE`, `MULTIVIEW`. A phone has them all (an Adreno 618 does) and went without:
-            // its frames could not be timed on the GPU and its draws were never merged; a browser exposes only
-            // what WebGPU names, and the mask asks for nothing it lacks. A device that refuses them falls back
-            // below, to none.
-            let optional = adapter.features()
-                & (crate::gpu_timer::GpuTimer::FEATURES
-                    | wgpu::Features::INDIRECT_FIRST_INSTANCE
-                    | wgpu::Features::MULTIVIEW);
-            match adapter
-                .request_device(&wgpu::DeviceDescriptor {
-                    required_features: optional,
-                    required_limits: limits.clone(),
-                    label: None,
-                    experimental_features: wgpu::ExperimentalFeatures::default(),
-                    memory_hints: wgpu::MemoryHints::default(),
-                    trace: wgpu::Trace::Off,
-                })
-                .await
-            {
-                Ok(dq) => dq,
-                Err(e) => {
-                    log::warn!(
-                        "[Renderer] request_device with custom adapter.limits() failed: {:?}",
-                        e
-                    );
-                    match adapter
-                        .request_device(&wgpu::DeviceDescriptor {
-                            required_features: wgpu::Features::empty(),
-                            required_limits: wgpu::Limits::downlevel_webgl2_defaults(),
-                            label: None,
-                            experimental_features: wgpu::ExperimentalFeatures::default(),
-                            memory_hints: wgpu::MemoryHints::default(),
-                            trace: wgpu::Trace::Off,
-                        })
-                        .await
-                    {
-                        Ok(dq) => dq,
-                        Err(e2) => {
-                            log::warn!("[Renderer] request_device with downlevel_webgl2_defaults failed: {:?}", e2);
-                            adapter
-                                .request_device(&wgpu::DeviceDescriptor {
-                                    required_features: wgpu::Features::empty(),
-                                    required_limits: wgpu::Limits::default(),
-                                    label: None,
-                                    experimental_features: wgpu::ExperimentalFeatures::default(),
-                                    memory_hints: wgpu::MemoryHints::default(),
-                                    trace: wgpu::Trace::Off,
-                                })
-                                .await
-                                .unwrap_or_else(|e3| {
-                                    panic!(
-                                        "Fatal: Failed to request wgpu device on WASM: {:?}",
-                                        e3
-                                    );
-                                })
-                        }
-                    }
-                }
-            }
-        };
+        let (device, queue) = forward_only_device(&adapter).await;
 
         let surface_caps = surface.get_capabilities(&adapter);
         let surface_format = surface_caps
@@ -470,6 +401,10 @@ impl Renderer {
             .await
             .expect("Headless Renderer: hiçbir GPU adapter bulunamadı");
 
+        #[cfg(gizmo_forward_only)]
+        return forward_only_device(&adapter).await;
+
+        #[cfg(not(gizmo_forward_only))]
         adapter
             .request_device(&wgpu::DeviceDescriptor {
                 required_features: native_device_features(&adapter),
@@ -514,13 +449,16 @@ impl Renderer {
             desired_maximum_frame_latency: 2,
         };
 
-        Self::finish_construction(
+        let mut renderer = Self::finish_construction(
             device,
             queue,
             None,
             config,
             winit::dpi::PhysicalSize::new(width, height),
-        )
+        );
+        // A picture is the size it is asked for: a phone's budget is its window's.
+        renderer.render_budget = None;
+        renderer
     }
 
     /// Builds a renderer with no surface, rendering into an off-screen target of the given size.
@@ -932,10 +870,84 @@ async fn headless_adapter() -> Result<wgpu::Adapter, wgpu::RequestAdapterError> 
     asked.await
 }
 
+/// A device of the forward-only path, in a window or without one: four bind groups where the desktop's asks for six,
+/// which a phone's driver refuses, and the optional features the adapter has.
+#[cfg(gizmo_forward_only)]
+async fn forward_only_device(adapter: &wgpu::Adapter) -> (wgpu::Device, wgpu::Queue) {
+    let mut limits = adapter.limits();
+    limits.max_bind_groups = limits.max_bind_groups.max(4);
+    limits.max_storage_buffers_per_shader_stage =
+        limits.max_storage_buffers_per_shader_stage.max(8);
+    limits.max_storage_buffer_binding_size = limits.max_storage_buffer_binding_size.max(128 << 20);
+
+    // The optional features the adapter has, as the desktop path asks for them (`native_device_features`
+    // less the debug wireframe's line polygons): the GPU timer's timestamps, the merged indirect draws'
+    // `INDIRECT_FIRST_INSTANCE`, `MULTIVIEW`. A phone has them all (an Adreno 618 does) and went without:
+    // its frames could not be timed on the GPU and its draws were never merged; a browser exposes only
+    // what WebGPU names, and the mask asks for nothing it lacks. A device that refuses them falls back
+    // below, to none.
+    let optional = adapter.features()
+        & (crate::gpu_timer::GpuTimer::FEATURES
+            | wgpu::Features::INDIRECT_FIRST_INSTANCE
+            | wgpu::Features::MULTIVIEW);
+    match adapter
+        .request_device(&wgpu::DeviceDescriptor {
+            required_features: optional,
+            required_limits: limits.clone(),
+            label: None,
+            experimental_features: wgpu::ExperimentalFeatures::default(),
+            memory_hints: wgpu::MemoryHints::default(),
+            trace: wgpu::Trace::Off,
+        })
+        .await
+    {
+        Ok(dq) => dq,
+        Err(e) => {
+            log::warn!(
+                "[Renderer] request_device with custom adapter.limits() failed: {:?}",
+                e
+            );
+            match adapter
+                .request_device(&wgpu::DeviceDescriptor {
+                    required_features: wgpu::Features::empty(),
+                    required_limits: wgpu::Limits::downlevel_webgl2_defaults(),
+                    label: None,
+                    experimental_features: wgpu::ExperimentalFeatures::default(),
+                    memory_hints: wgpu::MemoryHints::default(),
+                    trace: wgpu::Trace::Off,
+                })
+                .await
+            {
+                Ok(dq) => dq,
+                Err(e2) => {
+                    log::warn!(
+                        "[Renderer] request_device with downlevel_webgl2_defaults failed: {:?}",
+                        e2
+                    );
+                    adapter
+                        .request_device(&wgpu::DeviceDescriptor {
+                            required_features: wgpu::Features::empty(),
+                            required_limits: wgpu::Limits::default(),
+                            label: None,
+                            experimental_features: wgpu::ExperimentalFeatures::default(),
+                            memory_hints: wgpu::MemoryHints::default(),
+                            trace: wgpu::Trace::Off,
+                        })
+                        .await
+                        .unwrap_or_else(|e3| {
+                            panic!("Fatal: no wgpu device for the forward-only path: {:?}", e3);
+                        })
+                }
+            }
+        }
+    }
+}
+
 /// The features every native renderer device is asked for: line polygons (the debug wireframe), the
 /// GPU timer's timestamps (`crate::gpu_timer`) where the adapter has them, and
 /// `INDIRECT_FIRST_INSTANCE` where it has that — what lets a run of draws become one indirect
 /// multi-draw ([`Renderer::multi_draw`](crate::Renderer::multi_draw)).
+#[cfg(not(gizmo_forward_only))]
 pub(crate) fn native_device_features(adapter: &wgpu::Adapter) -> wgpu::Features {
     // `MULTIVIEW`, where the adapter has it, for one thing: clearing every layer of the sun's shadow array
     // in one pass (`passes::shadow::clear_sun_layers`), which a driver can do as a fast clear.
@@ -965,6 +977,7 @@ pub(crate) fn native_device_features(adapter: &wgpu::Adapter) -> wgpu::Features 
 /// instances of a [`MeshInstances`](crate::components::MeshInstances) set or some 4 million
 /// vertices, and a set or a mesh past it is a validation error, which ends the program; an RTX 3050
 /// binds 4 GB.
+#[cfg(not(gizmo_forward_only))]
 pub(crate) fn native_device_limits(adapter: &wgpu::Adapter) -> wgpu::Limits {
     wgpu::Limits {
         max_buffer_size: adapter.limits().max_buffer_size,

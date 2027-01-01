@@ -981,6 +981,9 @@ mod tests {
     /// a struct handed on (`shade`'s `in`, `sun_visibility`'s axes, both built on that phone). Desktop
     /// drivers take the shape; what this can see is the shape, in every shader the web schema composes,
     /// at every lit tier, with and without the sun's shadow.
+    ///
+    /// The particles', the sprites', the post chain's and the rest's were not in the list until 2027-01-02, and
+    /// `fog_of_war_light` did it in the particles': no game's renderer could be made on that phone.
     #[test]
     fn no_web_shader_hands_on_a_matrix_parameter() {
         use naga::{Block, Expression, Statement, TypeInner};
@@ -1013,6 +1016,60 @@ mod tests {
             ("water.wgsl", include_str!("../shaders/water.wgsl")),
             ("sky.wgsl", include_str!("../shaders/sky.wgsl")),
             ("env_bake.wgsl", include_str!("../shaders/env_bake.wgsl")),
+            (
+                "particle_render.wgsl",
+                include_str!("../shaders/particle_render.wgsl"),
+            ),
+            ("backdrop.wgsl", include_str!("../shaders/backdrop.wgsl")),
+            ("grid.wgsl", include_str!("../shaders/grid.wgsl")),
+            ("text.wgsl", include_str!("../shaders/text.wgsl")),
+            ("sprite.wgsl", include_str!("../shaders/sprite.wgsl")),
+            (
+                "smoke_raymarch.wgsl",
+                include_str!("../shaders/smoke_raymarch.wgsl"),
+            ),
+            ("clouds.wgsl", include_str!("../shaders/clouds.wgsl")),
+            (
+                "volumetric.wgsl",
+                include_str!("../shaders/volumetric.wgsl"),
+            ),
+            (
+                "volumetric_apply.wgsl",
+                include_str!("../shaders/volumetric_apply.wgsl"),
+            ),
+            (
+                "planar_mirror.wgsl",
+                include_str!("../shaders/planar_mirror.wgsl"),
+            ),
+            ("rain.wgsl", include_str!("../shaders/rain.wgsl")),
+            (
+                "environment_sky.wgsl",
+                include_str!("../shaders/environment_sky.wgsl"),
+            ),
+            (
+                "sky_background.wgsl",
+                include_str!("../shaders/sky_background.wgsl"),
+            ),
+            (
+                "fluid_composite.wgsl",
+                include_str!("../shaders/fluid_composite.wgsl"),
+            ),
+            (
+                "fluid_foam.wgsl",
+                include_str!("../shaders/fluid_foam.wgsl"),
+            ),
+            ("seen.wgsl", include_str!("../shaders/seen.wgsl")),
+            ("outline.wgsl", include_str!("../shaders/outline.wgsl")),
+            (
+                "physics_render.wgsl",
+                include_str!("../shaders/physics_render.wgsl"),
+            ),
+            (
+                "local_exposure.wgsl",
+                include_str!("../shaders/local_exposure.wgsl"),
+            ),
+            ("fxaa.wgsl", include_str!("../shaders/fxaa.wgsl")),
+            ("smaa.wgsl", include_str!("../shaders/smaa.wgsl")),
         ];
         let tiers: &[&[&str]] = &[
             &[],

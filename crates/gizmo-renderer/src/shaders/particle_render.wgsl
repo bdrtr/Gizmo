@@ -268,7 +268,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // The fog of war of where the particle is. The composite darkens a pixel by the ground behind it, so the
     // particle takes the share it covers out of that (the blend, `particle_blend`) and is darkened here.
     if (post[17].w > 0.5) {
-        color = fog_of_war_light(color, fog_of_war(), in.shade, post[0].z, post[4].x, post[4].y);
+        color = fog_of_war_light(color, post[18].rgb, in.shade, post[0].z, post[4].x, post[4].y);
     }
     return vec4<f32>(color, in.color.a * base_alpha * soft_depth);
 }

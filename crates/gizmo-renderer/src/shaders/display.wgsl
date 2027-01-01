@@ -171,9 +171,11 @@ fn fog_of_war_shade(fw: mat4x4<f32>, cell: vec2<f32>, seen: f32) -> vec2<f32> {
     return vec2<f32>(mix(fw[1].x, 1.0, sight), fw[2].a * smoothstep(fw[3].x, fw[3].y, beyond));
 }
 
-// A display-encoded colour under it.
-fn fog_of_war_shaded(fw: mat4x4<f32>, encoded: vec3<f32>, shade: vec2<f32>) -> vec3<f32> {
-    return mix(encoded, fw[2].rgb, shade.y) * shade.x;
+// A display-encoded colour under it, whose haze is `haze` (`fw[2].rgb`). Not the whole of `fw`: handed on by value
+// from `fog_of_war_light` too, it crashed an Adreno 618's driver as the particles' pipeline was made, which every
+// game's renderer makes.
+fn fog_of_war_shaded(haze: vec3<f32>, encoded: vec3<f32>, shade: vec2<f32>) -> vec3<f32> {
+    return mix(encoded, haze, shade.y) * shade.x;
 }
 
 // The light the tone curve `curve` shows, after `exposure`, as `light` under the fog of war: for a draw the
@@ -181,7 +183,7 @@ fn fog_of_war_shaded(fw: mat4x4<f32>, encoded: vec3<f32>, shade: vec2<f32>) -> v
 // goes half the way in the logarithm, which lands on a toe that is a square and halves what is left where the
 // curve is straight. A colour table or an automatic exposure is not in it.
 fn fog_of_war_light(
-    light: vec3<f32>, fw: mat4x4<f32>, shade: vec2<f32>, exposure: f32, curve: f32, white: f32,
+    light: vec3<f32>, haze: vec3<f32>, shade: vec2<f32>, exposure: f32, curve: f32, white: f32,
 ) -> vec3<f32> {
     if (shade.x > 0.9999 && shade.y < 0.0001) {
         return light;
@@ -190,7 +192,7 @@ fn fog_of_war_light(
     let scale = max(exposure, 1e-4);
     var x = max(light * scale, dim);
     let shown = linear_to_srgb(max(tonemap_curve(x, curve, white), vec3<f32>(0.0)));
-    let wanted = max(srgb_to_linear(fog_of_war_shaded(fw, shown, shade)), dim);
+    let wanted = max(srgb_to_linear(fog_of_war_shaded(haze, shown, shade)), dim);
     for (var i = 0; i < 6; i++) {
         x *= sqrt(wanted / max(tonemap_curve(x, curve, white), dim));
     }

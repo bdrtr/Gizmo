@@ -1022,6 +1022,12 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Walls and windows no longer light and darken at a step among many lamps.** A cluster kept 32 lights, a street put 97
   in one, and which were dropped changed with the camera. `MAX_LIGHTS_PER_CLUSTER` is 128 (1.88 MB of light lists, from
   553 KB).
+- **The engine starts on an Adreno 618 again.** Since 2026-12-29 the particles' shader handed a matrix it was handed on to
+  another function, which that phone's driver crashes on as the pipeline is made, and every renderer makes it. The test
+  that looks for the shape reads every shader the phone's path composes now, and not six of them.
+- **A renderer without a window can be made on a phone** (`Renderer::new_headless`, `GpuFrames`): it asked for the desktop's
+  six bind groups, where the windowed one asked for what the phone has. Its second scene is the size asked for too, and
+  not the window's budget.
 - **A still camera's picture is still.** Thin bright things — a lamp in a floor, a gilt edge — blinked with TAA's jitter:
   its history is held more loosely where a surface does not move (not against the open sky, where a particle's tint and
   the clouds would come late), the reflection's march starts each pixel's steps at the same place every frame, and its
