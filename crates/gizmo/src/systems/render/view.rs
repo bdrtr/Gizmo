@@ -629,7 +629,7 @@ fn post_uniforms(
             dof_blur_size: g.dof_blur_size,
             dof_lens: g.dof_lens_factor(cam_fov, renderer.size.height),
             dof_max_depth: g.dof_max_depth,
-            dof_shape: g.dof_blur.uniform(),
+            dof_shape: with_glint(g.dof_blur.uniform(), renderer.bloom_glint_limit),
             motion_blur: g.motion_blur,
             ..Default::default()
         },
@@ -650,7 +650,7 @@ fn post_uniforms(
             } else {
                 0.0
             },
-            dof_shape: renderer.dof_blur.uniform(),
+            dof_shape: with_glint(renderer.dof_blur.uniform(), renderer.bloom_glint_limit),
             ..Default::default()
         },
     };
@@ -964,6 +964,10 @@ fn upload_temporal_params(
         }
     }
 
+    if let Some(ref mut ssr) = renderer.ssr {
+        ssr.follow(&renderer.queue, unjittered_view_proj, cam_pos);
+    }
+
     // Upload SSGI temporal-accumulation params (mirrors TAA: previous-frame unjittered
     // view-proj for reprojection + blend alpha). alpha=1.0 on the first frame / after a
     // reset so there is no stale history to reproject. Denoises the 1-spp raymarch grain.
@@ -1077,4 +1081,9 @@ fn record_shadows(
         stats.shadow_passes = shadow_passes + rain_passes;
         stats.shadow_instances = shadow_instances + rain_instances;
     }
+}
+
+/// The depth of field's shape, and in its free fourth the bloom's glint limit.
+fn with_glint(shape: [f32; 4], limit: f32) -> [f32; 4] {
+    [shape[0], shape[1], shape[2], limit.max(0.0)]
 }

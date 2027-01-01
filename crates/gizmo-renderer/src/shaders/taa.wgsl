@@ -12,9 +12,10 @@
 struct TaaParams {
     jitter:         vec2<f32>,   // current frame subpixel offset (NDC)
     alpha:          f32,         // 1 = no history to keep (first frame, after a reset)
-    _pad:           f32,
+    motion_share:   f32,         // the most of this frame a moving point takes (`TaaState::motion_share`)
     input:          vec2<f32>,   // the current frame's size — the HDR target the blit writes into
-    _pad2:          vec2<f32>,
+    motion_slack:   f32,         // `TaaState::motion_slack`
+    _pad2:          f32,
     // Where a point of the sky seen at (ndc.xy, 1) was last frame, as (clip.xy, clip.w).
     sky_to_last:    mat3x3<f32>,
 };
@@ -180,9 +181,28 @@ fn fs_resolve(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32
     // (Playdead 2016) rather than clamped channel by channel, which shifts its hue.
     let mean = m1 / moment_weights;
     let spread = sqrt(max(m2 / moment_weights - mean * mean, vec3<f32>(0.0)));
+    // Where nothing moves the box is wider, by the neighbourhood's own contrast: the jitter puts a thin
+    // bright thing — a lamp's reflection, a gilt edge, a chandelier — in one frame's 3×3 and leaves it out
+    // of the next, and a history clipped to each in turn blinked while the camera stood still. A flat neighbourhood has no contrast to widen by, so
+    // what has gone from in front of one is still let go of at once.
+    // Nor beside what moves: the pixels it has just left stand still themselves.
+    var motion = length((history_uv - uv) * dims);
+    for (var i = 0; i < 8; i++) {
+        let a = f32(i) * 0.7853982;
+        let at = clamp(iuv + vec2<i32>(round(vec2<f32>(cos(a), sin(a)) * STILL_REACH)), vec2<i32>(0), last);
+        motion = max(motion, length(textureLoad(t_velocity, at, 0).xy * dims));
+    }
+    let still = 1.0 - clamp(motion * 4.0, 0.0, 1.0);
+    let widen = still * (STILL_GAMMA * spread + STILL_SLACK * mean) + (1.0 - still) * params.motion_slack * spread;
     let lo = max(c_min.rgb, mean - CLIP_GAMMA * spread);
     let hi = min(c_max.rgb, mean + CLIP_GAMMA * spread);
-    history = clip_to_box(history, lo, hi);
+    // Far past the wider box something has changed — a light come on, a thing gone — and the history is
+    // clipped as anywhere else, so none of it stays; the wider box closes to the other in between, as a
+    // step there would itself blink.
+    let past = max(history - hi, lo - history) / max(widen, vec3<f32>(1e-5));
+    let far = max(past.x, max(past.y, past.z));
+    let kept = widen * (1.0 - smoothstep(2.0, 5.0, far));
+    history = clip_to_box(history, lo - kept, hi + kept);
     let history_alpha = clamp(history_sample.a, c_min.a, c_max.a);
 
     // ── Temporal blend ────────────────────────────────────────────────────────
@@ -198,7 +218,7 @@ fn fs_resolve(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32
     let moved = length((history_uv - uv) * dims);
     let confidence = select(1.0, nearest_w, UPSCALING);
     let weight = select(
-        mix(0.05, 0.2, clamp(moved * 0.5, 0.0, 1.0)) * confidence,
+        mix(mix(0.05, STILL_SHARE, still), params.motion_share, clamp(moved * 0.5, 0.0, 1.0)) * confidence,
         1.0,
         params.alpha >= 1.0,
     );
@@ -213,6 +233,16 @@ fn surface_about(corner: vec2<f32>) -> bool {
 
 // How many of the neighbourhood's spreads about its mean the history may lie from it.
 const CLIP_GAMMA: f32 = 1.25;
+// How many more a point that does not move is given.
+const STILL_GAMMA: f32 = 4.0;
+// And this share of its own brightness whatever its contrast: a reflection found one frame in eight has none
+// in the others. What is let through so fades by `STILL_SHARE` a frame; of its own brightness, as a fixed
+// amount left a white cube's trail on a dark floor (184 pixels of `taa_does_not_trail_a_moving_object`).
+const STILL_SLACK: f32 = 0.12;
+// This frame's share where nothing moves: the longer the history, the less a cycle of the jitter swings it.
+const STILL_SHARE: f32 = 0.02;
+// How near, in the scene's pixels, something moving keeps a still point from it.
+const STILL_REACH: f32 = 4.0;
 
 // `p` moved toward the middle of the box `lo`–`hi` until it is inside it; itself when it is.
 fn clip_to_box(p: vec3<f32>, lo: vec3<f32>, hi: vec3<f32>) -> vec3<f32> {

@@ -93,7 +93,11 @@ impl ClusterGrid {
 /// lights as long as no single cluster is inside more than this many of them. Overflow drops the
 /// lights that come last in [`assign_lights`]'s input order, which is the ranked order
 /// `collect_scene_lights` produced, so what is dropped is what mattered least.
-pub const MAX_LIGHTS_PER_CLUSTER: usize = 32;
+///
+/// It was 32 until 2027-01-01. A street of shops and cabins put 97 lights in one cluster, and which of them
+/// were dropped changed with the camera's every step: walls and windows lit and darkened at once. A cluster
+/// costs what lights it holds, not what it may hold, so only a scene that was drawn wrong pays for the room.
+pub const MAX_LIGHTS_PER_CLUSTER: usize = 128;
 
 /// The most decals one cluster will carry — on the forward-only path, whose lit shader projects
 /// the decals over a surface itself (`shader.wgsl`'s `DECALS`): the deferred path draws its decals
@@ -112,7 +116,7 @@ pub fn table_bytes(grid: ClusterGrid) -> u64 {
 ///
 /// Sized for the worst case on purpose: the buffers are then allocated once, the bind group never
 /// has to be rebuilt mid-frame because a list grew, and there is no truncation path to get wrong.
-/// At the default grid that is 3456 × (32 + 8) × 4 = 553 KB of VRAM, the decals' lists included,
+/// At the default grid that is 3456 × (128 + 8) × 4 = 1.88 MB of VRAM, the decals' lists included,
 /// which is not worth a cleverer scheme.
 pub fn index_bytes(grid: ClusterGrid) -> u64 {
     (grid.count() * (MAX_LIGHTS_PER_CLUSTER + MAX_DECALS_PER_CLUSTER) * std::mem::size_of::<u32>())
@@ -784,6 +788,18 @@ mod tests {
             a.indices,
             (0..MAX_LIGHTS_PER_CLUSTER as u32).collect::<Vec<_>>()
         );
+    }
+
+    /// A street of a hundred lamps about one cluster keeps them all: see [`MAX_LIGHTS_PER_CLUSTER`].
+    #[test]
+    fn a_hundred_lights_in_one_cluster_are_all_kept() {
+        let grid = ClusterGrid { x: 1, y: 1, z: 1 };
+        let lights = [LightSphere {
+            center: Vec3::ZERO,
+            radius: 1000.0,
+        }; 100];
+        let a = assign_lights(grid, view(0.1, 50.0), &lights);
+        assert_eq!((a.table[0][1], a.dropped), (100, 0));
     }
 
     /// Non-finite or zero-radius input is skipped rather than poisoning the assignment.

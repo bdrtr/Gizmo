@@ -52,15 +52,17 @@ fn record_surface_effects_marked(
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("SSR Pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &ssr.ssr_view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
+                color_attachments: &[&ssr.ssr_view, ssr.hits_view()].map(|view| {
+                    Some(wgpu::RenderPassColorAttachment {
+                        view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })
+                }),
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
@@ -79,6 +81,8 @@ fn record_surface_effects_marked(
         // Pass 2: the glossy resolve, spreading each reflection over its surface's lobe.
         ssr.record_blur(encoder, renderer.scene.view_bind_group());
         mark(encoder, "gpu.ssr_blur");
+        ssr.record_steady(encoder);
+        mark(encoder, "gpu.ssr_steady");
 
         // Pass 3: SSR Apply (Additive blend into HDR texture)
         {
@@ -99,7 +103,7 @@ fn record_surface_effects_marked(
                 multiview_mask: None,
             });
             pass.set_pipeline(&ssr.apply_pipeline);
-            pass.set_bind_group(0, &ssr.apply_bind_group, &[]);
+            pass.set_bind_group(0, ssr.applied(), &[]);
             pass.draw(0..3, 0..1);
         }
         mark(encoder, "gpu.ssr_apply");
@@ -231,9 +235,11 @@ pub fn record_volumetric_march(
     };
     // The shaping numbers go up every frame, so `vol.params.steps = 8.0` is the whole gesture — no
     // rebuild, no bind-group churn. 32 bytes.
-    renderer
-        .queue
-        .write_buffer(&vol.params_buffer, 0, bytemuck::bytes_of(&vol.frame_params()));
+    renderer.queue.write_buffer(
+        &vol.params_buffer,
+        0,
+        bytemuck::bytes_of(&vol.frame_params()),
+    );
     {
         let target = |view| {
             Some(wgpu::RenderPassColorAttachment {

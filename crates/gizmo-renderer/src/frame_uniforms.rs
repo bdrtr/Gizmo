@@ -65,7 +65,7 @@ use gizmo_math::{Mat4, Vec3};
 ///
 /// Clustering removed that link ([`crate::clustered`]). A fragment now loops over its own cluster's
 /// list, bounded by
-/// [`MAX_LIGHTS_PER_CLUSTER`](crate::clustered::MAX_LIGHTS_PER_CLUSTER) = 32 whatever the scene
+/// [`MAX_LIGHTS_PER_CLUSTER`](crate::clustered::MAX_LIGHTS_PER_CLUSTER) = 128 whatever the scene
 /// holds, so what this constant limits is only how many lights a *frame* may carry, and the costs
 /// are linear and small: 17 KiB of the scene block (20 720 bytes total, against a 64 KiB
 /// uniform-binding floor everywhere WebGPU runs) and 0.1–0.8 ms of CPU assignment depending on how

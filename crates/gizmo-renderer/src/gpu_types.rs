@@ -466,7 +466,8 @@ pub struct PostProcessUniforms {
     /// [`crate::color_lut`].
     pub color_lut: [f32; 3],
     /// How an out-of-focus point spreads (`PostProcess::dof_blur`, [`crate::components::DofBlur`]): `x` 0 a
-    /// bokeh of `y` blades (0 = round) turned by `z` radians, 1 a gaussian. `w` unused.
+    /// bokeh of `y` blades (0 = round) turned by `z` radians, 1 a gaussian. `w`: the most
+    /// luminance a pixel brings to the bloom, 0 = no limit (`Renderer::bloom_glint_limit`).
     pub dof_shape: [f32; 4],
     /// The frame's clip space → world, jittered as its depth buffer was drawn: what the composite finds
     /// a pixel's ground position with for the fog of war.

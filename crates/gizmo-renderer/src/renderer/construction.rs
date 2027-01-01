@@ -689,6 +689,7 @@ impl Renderer {
             bloom_scatter: crate::post_process::DEFAULT_BLOOM_SCATTER,
             lens_flare: crate::post_process::LensFlare::default(),
             bloom_softness: 0.3,
+            bloom_glint_limit: 0.0,
             forward_only_bloom: false,
             bloom_energy_conserving: false,
             occluded_objects: 0,

@@ -7132,6 +7132,306 @@ async fn render_mirror_floor(
     render_world(&mut renderer, &mut world).await
 }
 
+/// **Reflections follow the frame after the render scale has changed.** A red cube on a mirror floor is
+/// drawn at a render scale of 0.5, moved, and drawn at 1: the picture is the one a renderer that never
+/// changed its scale draws. The march's own geometry was not among the targets a size keeps
+/// (`SsrTargets`), so once a view had been drawn at another size the march went on reading that size's
+/// G-buffer, which nothing draws any more: the floor kept the reflections of the last frame before the
+/// change, wherever the camera went.
+#[test]
+#[ignore = "requires a GPU adapter"]
+#[cfg(not(gizmo_forward_only))]
+fn reflections_follow_the_frame_after_the_render_scale_changed() {
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    async fn draw(first_scale: f32, reflections: bool) -> Vec<u8> {
+        let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+        renderer.taa = None;
+        renderer.ssgi = None;
+        renderer.volumetric = None;
+        renderer.ssr.as_mut().expect("ssr built").enabled = reflections;
+        let mut assets = AssetManager::new();
+        let mut world = World::new();
+        let tex = assets.create_white_texture(
+            &renderer.device,
+            &renderer.queue,
+            &renderer.scene.texture_bind_group_layout,
+        );
+        let mut cube = None;
+        for (at, half, colour, rough, metal) in [
+            (
+                Vec3::new(0.0, -1.2, 0.0),
+                Vec3::new(20.0, 0.2, 20.0),
+                Vec4::new(0.9, 0.9, 0.9, 1.0),
+                0.05,
+                1.0,
+            ),
+            (
+                Vec3::new(0.0, 0.0, 3.0),
+                Vec3::ONE,
+                Vec4::new(0.9, 0.1, 0.1, 1.0),
+                0.9,
+                0.0,
+            ),
+        ] {
+            let e = world.spawn();
+            world.add_component(e, Transform::new(at).with_scale(half));
+            world.add_component(e, GlobalTransform::default());
+            world.add_component(e, AssetManager::create_cube(&renderer.device));
+            world.add_component(e, Material::new(tex.clone()).with_pbr(colour, rough, metal));
+            world.add_component(e, MeshRenderer::new());
+            cube = Some(e);
+        }
+        world.spawn_bundle(CameraBundle {
+            position: Vec3::new(-5.0, 2.0, 0.0),
+            yaw: 0.0,
+            pitch: -0.35,
+            primary: true,
+            ..Default::default()
+        });
+        world.spawn_bundle(DirectionalLightBundle::default());
+        renderer.set_render_scale(first_scale);
+        render_world(&mut renderer, &mut world).await;
+        world.add_component(cube.unwrap(), Transform::new(Vec3::new(0.0, 0.0, -1.0)));
+        renderer.set_render_scale(1.0);
+        render_world(&mut renderer, &mut world).await
+    }
+    pollster::block_on(async {
+        let worst =
+            |a: &[u8], b: &[u8]| a.iter().zip(b).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+        let steady = draw(1.0, true).await;
+        let reflected = worst(&steady, &draw(1.0, false).await);
+        assert!(
+            reflected > 20,
+            "the floor reflects nothing here: {reflected}"
+        );
+        let rescaled = worst(&steady, &draw(0.5, true).await);
+        assert!(
+            rescaled <= 2,
+            "after a render scale of 0.5 the picture is off by {rescaled}"
+        );
+    });
+}
+
+/// A polished floor under a row of small lamps, for the steadied reflections' tests.
+#[cfg(not(gizmo_forward_only))]
+fn lamps_over_a_polished_floor(renderer: &Renderer, world: &mut World) {
+    let mut assets = AssetManager::new();
+    let tex = assets.create_white_texture(
+        &renderer.device,
+        &renderer.queue,
+        &renderer.scene.texture_bind_group_layout,
+    );
+    let mut cube = |at: Vec3, half: Vec3, material: Material| {
+        let e = world.spawn();
+        world.add_component(e, Transform::new(at).with_scale(half));
+        world.add_component(e, GlobalTransform::default());
+        world.add_component(e, AssetManager::create_cube(&renderer.device));
+        world.add_component(e, material);
+        world.add_component(e, MeshRenderer::new());
+    };
+    cube(
+        Vec3::new(0.0, -1.2, 0.0),
+        Vec3::new(60.0, 0.2, 60.0),
+        Material::new(tex.clone()).with_pbr(Vec4::new(0.5, 0.5, 0.5, 1.0), 0.12, 1.0),
+    );
+    for i in 0..24 {
+        cube(
+            Vec3::new(-23.0 + i as f32 * 2.0, 0.6 + (i % 3) as f32 * 0.5, -9.0),
+            Vec3::new(0.05, 0.05, 0.05),
+            Material::new(tex.clone())
+                .with_pbr(Vec4::ONE, 0.9, 0.0)
+                .with_emissive(Vec3::new(60.0, 40.0, 20.0)),
+        );
+    }
+}
+
+/// **`SsrState::steady` holds a polished floor's reflections steady as the camera walks.** Small lamps in a
+/// floor, seen by a camera sliding past: how far the floor's lit pixels move from one frame to the next,
+/// against how bright they are, with the reflections' own history and without.
+#[test]
+#[ignore = "requires a GPU adapter"]
+#[cfg(not(gizmo_forward_only))]
+fn steadied_reflections_blink_less_under_a_moving_camera() {
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    async fn flicker(steady: bool) -> (f64, f64) {
+        let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+        renderer.ssgi = None;
+        renderer.volumetric = None;
+        renderer.ssr.as_mut().expect("ssr built").steady = steady;
+        let mut world = World::new();
+        lamps_over_a_polished_floor(&renderer, &mut world);
+        let cam = world.spawn_bundle(CameraBundle {
+            position: Vec3::ZERO,
+            yaw: -std::f32::consts::FRAC_PI_2,
+            pitch: -0.25,
+            primary: true,
+            ..Default::default()
+        });
+        let mut frames = Vec::new();
+        for i in 0..56 {
+            if let Some(mut t) = world.query_mut::<&mut Transform>().get_mut(cam) {
+                t.position.x = i as f32 * 0.02;
+            }
+            let pixels = render_world(&mut renderer, &mut world).await;
+            if i >= 24 {
+                frames.push(pixels);
+            }
+        }
+        let light = |f: &[u8], i: usize| (0..3).map(|c| f64::from(f[i * 4 + c])).sum::<f64>();
+        let (mut moved, mut lit) = (0.0, 0.0);
+        for w in frames.windows(2) {
+            // The lower half: the floor.
+            for i in 128 * 64..128 * 128 {
+                let (a, b) = (light(&w[0], i), light(&w[1], i));
+                moved += (a - b).abs();
+                lit += a.max(b);
+            }
+        }
+        (moved / lit, lit / frames.len() as f64)
+    }
+    pollster::block_on(async {
+        let ((with, with_light), (without, without_light)) =
+            (flicker(true).await, flicker(false).await);
+        eprintln!("floor's flicker: {with:.5} steadied, {without:.5} not; its light {with_light:.0} and {without_light:.0}");
+        assert!(
+            // 0.0021 and 0.0081 when written.
+            with < 0.5 * without,
+            "the steadied floor blinks: {with:.5} against {without:.5}"
+        );
+        assert!(
+            (0.9..1.1).contains(&(with_light / without_light)),
+            "steadying changed how much the floor reflects: {with_light:.0} against {without_light:.0}"
+        );
+    });
+}
+
+/// **Two cameras of one size each keep their own steadied reflections.** The halves of a split screen share
+/// the march's targets, and a history kept there was the other camera's every frame. The left half beside a
+/// second camera is the left half alone.
+#[test]
+#[ignore = "requires a GPU adapter"]
+#[cfg(not(gizmo_forward_only))]
+fn split_screen_cameras_steady_their_own_reflections() {
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    use crate::renderer::components::Viewport;
+    async fn left_half(beside_another: bool) -> Vec<u8> {
+        let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+        renderer.taa = None; // It would smooth over what the history gets wrong.
+        renderer.ssgi = None;
+        renderer.volumetric = None;
+        renderer.auto_exposure = None;
+        renderer.ssr.as_mut().expect("ssr built").steady = true;
+        let mut world = World::new();
+        lamps_over_a_polished_floor(&renderer, &mut world);
+        split_camera(&mut world, 0.0, Viewport::left_half(), true);
+        if beside_another {
+            split_camera(&mut world, 200.0, Viewport::right_half(), false);
+        }
+        let mut frame = Vec::new();
+        for i in 0..16 {
+            for (mut t, _) in world
+                .query_mut::<(&mut Transform, &crate::renderer::components::Camera)>()
+                .iter_mut()
+            {
+                if t.position.x < 100.0 {
+                    t.position.x = i as f32 * 0.02;
+                }
+            }
+            frame = render_world(&mut renderer, &mut world).await;
+        }
+        (0..128)
+            .flat_map(|y| frame[y * 128 * 4..][..64 * 4].to_vec())
+            .collect()
+    }
+    pollster::block_on(async {
+        let (alone, beside) = (left_half(false).await, left_half(true).await);
+        let worst = alone.iter().zip(&beside).map(|(a, b)| a.abs_diff(*b)).max();
+        eprintln!("the left half beside another: off by {worst:?}");
+        assert!(
+            worst <= Some(1),
+            "the other camera's reflections are in this one's: {worst:?}"
+        );
+    });
+}
+
+/// **A scene drawn small, then at full size, then small again shows the last.** The targets of a size no
+/// view was drawn at are dropped, and made anew when it is taken up again; the camera's TAA history, told
+/// only by its size, went on resolving the dropped HDR target, and the picture stood still on the frame
+/// before the change whatever the camera or the world did.
+#[test]
+#[ignore = "requires a GPU adapter"]
+#[cfg(not(gizmo_forward_only))]
+fn a_render_scale_taken_up_again_shows_the_frame() {
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    pollster::block_on(async {
+        let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+        let mut assets = AssetManager::new();
+        let mut world = World::new();
+        let tex = assets.create_white_texture(
+            &renderer.device,
+            &renderer.queue,
+            &renderer.scene.texture_bind_group_layout,
+        );
+        let cube = world.spawn();
+        world.add_component(cube, Transform::new(Vec3::new(0.0, 0.0, 2.0)));
+        world.add_component(cube, GlobalTransform::default());
+        world.add_component(cube, AssetManager::create_cube(&renderer.device));
+        world.add_component(
+            cube,
+            Material::new(tex).with_pbr(Vec4::new(0.9, 0.1, 0.1, 1.0), 0.9, 0.0),
+        );
+        world.add_component(cube, MeshRenderer::new());
+        world.spawn_bundle(CameraBundle {
+            position: Vec3::new(-5.0, 0.0, 0.0),
+            yaw: 0.0,
+            pitch: 0.0,
+            primary: true,
+            ..Default::default()
+        });
+        world.spawn_bundle(DirectionalLightBundle::default());
+        renderer.set_render_scale(0.5);
+        let before = render_world_settled(&mut renderer, &mut world).await;
+        renderer.set_render_scale(1.0);
+        render_world_settled(&mut renderer, &mut world).await;
+        world.add_component(cube, Transform::new(Vec3::new(0.0, 0.0, -2.0)));
+        renderer.set_render_scale(0.5);
+        let after = render_world_settled(&mut renderer, &mut world).await;
+        let moved = before
+            .iter()
+            .zip(&after)
+            .filter(|(a, b)| a.abs_diff(**b) > 40)
+            .count();
+        assert!(
+            moved > 200,
+            "the cube moved and the picture did not: {moved}"
+        );
+    });
+}
+
 /// **SSR and SSGI have to reach the frame.** Both march the G-buffer, and both tested its
 /// written-flag with a strict `> 0.5` while `gbuffer.wgsl` packs that flag as
 /// `(0.5 + 0.49·anisotropy) + floor(100·subsurface)` — **exactly 0.5** for an ordinary
@@ -11235,6 +11535,77 @@ fn split_colours(frame: &[u8], x0: usize, x1: usize) -> (usize, usize, [usize; 4
         }
     }
     (red, blue, bbox)
+}
+
+/// **`Renderer::bloom_glint_limit` holds what one bright pixel brings to the bloom**, and at 0, the default,
+/// takes nothing from it.
+#[test]
+#[ignore = "requires a GPU adapter"]
+#[cfg(not(gizmo_forward_only))]
+fn a_glint_limit_holds_the_bloom_of_a_tiny_bright_thing() {
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    async fn total(brightness: f32, limit: f32) -> u64 {
+        use crate::renderer::components::PostProcess;
+        let mut renderer = crate::test_gpu::headless_renderer(128, 128).await;
+        renderer.taa = None;
+        renderer.ssgi = None;
+        renderer.ssr = None;
+        renderer.ssao = None;
+        renderer.volumetric = None;
+        renderer.auto_exposure = None;
+        renderer.sky = Some(gizmo_renderer::frame_uniforms::Sky::uniform([0.0; 3]));
+        renderer.fog = Some(gizmo_renderer::frame_uniforms::Fog::new([0.0; 3], 0.0));
+        renderer.bloom_glint_limit = limit;
+        let mut assets = AssetManager::new();
+        let tex = assets.create_white_texture(
+            &renderer.device,
+            &renderer.queue,
+            &renderer.scene.texture_bind_group_layout,
+        );
+        let mut world = World::new();
+        let e = world.spawn();
+        world.add_component(
+            e,
+            Transform::new(Vec3::new(0.0, 0.0, -6.0)).with_scale(Vec3::splat(0.1)),
+        );
+        world.add_component(e, GlobalTransform::default());
+        world.add_component(e, AssetManager::create_cube(&renderer.device));
+        world.add_component(
+            e,
+            Material::new(tex).with_unlit(Vec4::new(brightness, brightness, brightness, 1.0)),
+        );
+        world.add_component(e, MeshRenderer::new());
+        let camera = world.spawn_bundle(CameraBundle {
+            position: Vec3::ZERO,
+            yaw: -std::f32::consts::FRAC_PI_2,
+            primary: true,
+            ..Default::default()
+        });
+        world.add_component(camera, PostProcess::new().with_bloom(1.0, 1.0));
+        let frame = render_world(&mut renderer, &mut world).await;
+        frame
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| u64::from(p[0]))
+            .sum()
+    }
+    pollster::block_on(async {
+        // What the dark scene shows without it, taken off.
+        let dark = total(0.0, 0.0).await;
+        let free = total(60.0, 0.0).await.saturating_sub(dark);
+        let held = total(60.0, 6.0).await.saturating_sub(dark);
+        let (dim, dim_held) = (total(4.0, 0.0).await, total(4.0, 6.0).await);
+        eprintln!("dark: {dark}; 60 bright: {free}, held to 6 {held}; 4 bright: {dim}, {dim_held}");
+        assert!(held * 2 < free, "the limit holds nothing: {held} of {free}");
+        assert_eq!(dim, dim_held, "what is under the limit is as it was");
+    });
 }
 
 /// **Split screen:** two cameras with viewports, the left and right halves, each draws its own
@@ -26290,7 +26661,7 @@ async fn render_last_slot_light_scene(white_last: bool) -> Vec<u8> {
     // The white light ranks last — the camera is outside its 3 m — so it fills the array's last slot;
     // the others are dark and tiny, a hand's breadth in front of the camera, nearer, so they rank
     // first. They sit in depth slices of their own, far from the white light's pool: each cluster
-    // holds a few of them or the white light alone, inside the 32 a cluster keeps. (They stood all at
+    // holds a few of them or the white light alone, inside what a cluster keeps. (They stood all at
     // one point until 2026-11-20, and the white light was the 256th of one cluster: no surface shader
     // reached it, and only the volumetric light — walking the whole array — kept this test green.)
     let n = crate::renderer::MAX_LIGHTS;

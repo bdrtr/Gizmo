@@ -14,7 +14,8 @@
 //! draw and back. Only the targets move: the states themselves — their settings, pipelines, the
 //! irradiance volume, the fluid's particles — stay the renderer's, so nothing about them can differ
 //! between the views. Several views of one size share one set: each draw writes all of it before it
-//! reads any of it, and each view is its own submission.
+//! reads any of it, and each view is its own submission. What is kept from one frame to the next is each
+//! camera's own ([`Renderer::with_view_history`](crate::Renderer::with_view_history)).
 //!
 //! A set is made by resizing the renderer's own states to the view's size and taking what that made,
 //! then putting the renderer's own back — the same code as a window resize, so a target the resize

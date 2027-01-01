@@ -124,6 +124,20 @@ pub struct SsrState {
     /// off, so switching back on costs no rebuild.
     pub enabled: bool,
 
+    /// Holds the reflections steady as the camera moves (`ssr_steady.wgsl`): each is blended into what was
+    /// seen in the same mirror the frames before, found by the reflected image's own motion. Off by
+    /// default. Each camera keeps a history of its own
+    /// ([`Renderer::with_view_history`](crate::Renderer::with_view_history)).
+    pub steady: bool,
+    /// How much of a frame goes into the steadied reflection: 0.1 by default.
+    pub steady_share: f32,
+    // The view the history was drawn from, unjittered, and where its eye was; `None` while there is none.
+    last_view: Option<(gizmo_math::Mat4, gizmo_math::Vec3)>,
+    steady_bgl: wgpu::BindGroupLayout,
+    steady_pipeline: wgpu::RenderPipeline,
+    steady_buffer: wgpu::Buffer,
+    steady_set: SteadySet,
+
     /// The eight shaping numbers. Write to them directly; they reach the GPU on the next frame.
     pub params: SsrParams,
     /// Their uniform buffer, with the frame's noise index after them ([`upload`](Self::upload)).
@@ -139,7 +153,234 @@ struct SsrUniform {
     _pad: [u32; 3],
 }
 
+/// `ssr_steady.wgsl`'s uniform.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct SteadyUniform {
+    inv_view_proj: [[f32; 4]; 4],
+    last_view_proj: [[f32; 4]; 4],
+    last_inv_view_proj: [[f32; 4]; 4],
+    camera: [f32; 4],
+    last_camera: [f32; 4],
+    share: [f32; 4],
+}
+
+/// One camera's steadied reflections: two views of one size share the march's targets, and must not share
+/// what was reflected in the frames before.
+pub(crate) struct SteadyHistory {
+    /// The march's target it was made beside: over another, it is made again.
+    over: wgpu::TextureView,
+    set: SteadySet,
+    last_view: Option<(gizmo_math::Mat4, gizmo_math::Vec3)>,
+}
+
+/// The steadying pass's own targets, at the march's size.
+#[derive(Clone)]
+struct SteadySet {
+    /// How far each ray went, and how bright what it found is: the march's second target.
+    hits_view: wgpu::TextureView,
+    out: wgpu::Texture,
+    out_view: wgpu::TextureView,
+    history: wgpu::Texture,
+    bind_group: wgpu::BindGroup,
+    apply_bind_group: wgpu::BindGroup,
+}
+
 impl SsrState {
+    /// Where the march writes how far its rays went (its second target).
+    pub fn hits_view(&self) -> &wgpu::TextureView {
+        &self.steady_set.hits_view
+    }
+
+    /// What the apply pass adds: the steadied reflection, or the frame's own.
+    pub fn applied(&self) -> &wgpu::BindGroup {
+        if self.steady {
+            &self.steady_set.apply_bind_group
+        } else {
+            &self.apply_bind_group
+        }
+    }
+
+    /// Uploads where this frame is seen from, without the jitter, and where the last was: once a frame.
+    pub fn follow(
+        &mut self,
+        queue: &wgpu::Queue,
+        view_proj: gizmo_math::Mat4,
+        eye: gizmo_math::Vec3,
+    ) {
+        if !(self.enabled && self.steady) {
+            self.last_view = None;
+            return;
+        }
+        let (last, last_eye) = self.last_view.unwrap_or((view_proj, eye));
+        let known = if self.last_view.is_some() { 1.0 } else { 0.0 };
+        queue.write_buffer(
+            &self.steady_buffer,
+            0,
+            bytemuck::bytes_of(&SteadyUniform {
+                inv_view_proj: view_proj.inverse().to_cols_array_2d(),
+                last_view_proj: last.to_cols_array_2d(),
+                last_inv_view_proj: last.inverse().to_cols_array_2d(),
+                camera: eye.extend(1.0).to_array(),
+                last_camera: last_eye.extend(known).to_array(),
+                share: [self.steady_share.clamp(0.02, 1.0), 0.0, 0.0, 0.0],
+            }),
+        );
+        self.last_view = Some((view_proj, eye));
+    }
+
+    /// Records the steadying pass and keeps its result for the next frame: after the glossy resolve.
+    /// A history for one camera's view, over the targets this has now.
+    pub(crate) fn new_steady_history(
+        &self,
+        device: &wgpu::Device,
+        deferred: &crate::deferred::DeferredState,
+    ) -> SteadyHistory {
+        SteadyHistory {
+            over: self.ssr_view.clone(),
+            set: Self::mk_steady_set(
+                device,
+                &self.steady_bgl,
+                &self.apply_bgl,
+                &self.ssr_view,
+                &self.geometry_view,
+                &deferred.seen_view,
+                &self.nearest_sampler,
+                &self.steady_buffer,
+                (self.ssr_texture.width(), self.ssr_texture.height()),
+            ),
+            last_view: None,
+        }
+    }
+
+    /// Whether `history` reads the targets this has now.
+    pub(crate) fn steadies_over(&self, history: &SteadyHistory) -> bool {
+        history.over == self.ssr_view
+    }
+
+    /// Exchanges the history this steadies with for a camera's own.
+    pub(crate) fn swap_steady_history(&mut self, history: &mut SteadyHistory) {
+        std::mem::swap(&mut self.steady_set, &mut history.set);
+        std::mem::swap(&mut self.last_view, &mut history.last_view);
+    }
+
+    /// Blends the resolved reflections into their history, where [`steady`](Self::steady) is set.
+    pub fn record_steady(&self, encoder: &mut wgpu::CommandEncoder) {
+        if !self.steady {
+            return;
+        }
+        let set = &self.steady_set;
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("SSR Steady"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &set.out_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.steady_pipeline);
+            pass.set_bind_group(0, &set.bind_group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        encoder.copy_texture_to_texture(
+            set.out.as_image_copy(),
+            set.history.as_image_copy(),
+            set.out.size(),
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn mk_steady_set(
+        device: &wgpu::Device,
+        layout: &wgpu::BindGroupLayout,
+        apply_bgl: &wgpu::BindGroupLayout,
+        ssr_view: &wgpu::TextureView,
+        geometry_view: &wgpu::TextureView,
+        seen: &wgpu::TextureView,
+        sampler: &wgpu::Sampler,
+        buffer: &wgpu::Buffer,
+        (w, h): (u32, u32),
+    ) -> SteadySet {
+        let (_, hits_view) = Self::mk_ssr_tex(device, w, h);
+        let (out, out_view) = Self::mk_ssr_tex(device, w, h);
+        let (history, history_view) = Self::mk_ssr_tex(device, w, h);
+        let view = |binding, view| wgpu::BindGroupEntry {
+            binding,
+            resource: wgpu::BindingResource::TextureView(view),
+        };
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("ssr_steady_bg"),
+            layout,
+            entries: &[
+                view(0, ssr_view),
+                view(1, geometry_view),
+                view(2, &hits_view),
+                view(3, &history_view),
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::Sampler(sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: buffer.as_entire_binding(),
+                },
+            ],
+        });
+        let apply_bind_group = Self::mk_apply_bg(device, apply_bgl, &out_view, sampler, seen);
+        SteadySet {
+            hits_view,
+            out,
+            out_view,
+            history,
+            bind_group,
+            apply_bind_group,
+        }
+    }
+
+    fn mk_steady_bgl(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty,
+            count: None,
+        };
+        let texture = |filterable| wgpu::BindingType::Texture {
+            multisampled: false,
+            view_dimension: wgpu::TextureViewDimension::D2,
+            sample_type: wgpu::TextureSampleType::Float { filterable },
+        };
+        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("ssr_steady_bgl"),
+            entries: &[
+                entry(0, texture(false)),
+                entry(1, texture(false)),
+                entry(2, texture(false)),
+                entry(3, texture(true)),
+                entry(
+                    4,
+                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                ),
+                entry(
+                    5,
+                    wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                ),
+            ],
+        })
+    }
+
     /// Writes [`params`](Self::params) to the GPU with the frame's noise index: where in its first
     /// step each pixel's ray starts is noise, so that the steps' banding becomes grain a temporal
     /// filter averages away. `frame` is TAA's frame counter, or 0 without TAA, where a fixed grain
@@ -187,7 +428,13 @@ impl SsrState {
             &deferred.normal_roughness_view,
             &deferred.world_position_view,
         );
-        let prepare_pipeline = Self::mk_prepare_pipeline(device, &prepare_bgl);
+        let prepare_pipeline = Self::mk_prepare_pipeline(
+            device,
+            &prepare_bgl,
+            "demo/assets/shaders/ssr_prepare.wgsl",
+            include_str!("shaders/ssr_prepare.wgsl"),
+            "SSR Prepare Shader",
+        );
 
         let params = SsrParams::default();
         let params_buffer = wgpu::util::DeviceExt::create_buffer_init(
@@ -242,8 +489,41 @@ impl SsrState {
         let blur_along_pipeline = Self::mk_blur_pipeline(device, scene, &blur_bgl, "fs_along");
         let blur_across_pipeline = Self::mk_blur_pipeline(device, scene, &blur_bgl, "fs_across");
 
+        let steady_bgl = Self::mk_steady_bgl(device);
+        let steady_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("ssr_steady"),
+            size: std::mem::size_of::<SteadyUniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let steady_pipeline = Self::mk_prepare_pipeline(
+            device,
+            &steady_bgl,
+            "demo/assets/shaders/ssr_steady.wgsl",
+            include_str!("shaders/ssr_steady.wgsl"),
+            "SSR Steady",
+        );
+        let steady_set = Self::mk_steady_set(
+            device,
+            &steady_bgl,
+            &apply_bgl,
+            &ssr_view,
+            &geometry_view,
+            &deferred.seen_view,
+            &linear_sampler,
+            &steady_buffer,
+            (half_w, half_h),
+        );
+
         Self {
             enabled: true,
+            steady: false,
+            steady_share: 0.1,
+            last_view: None,
+            steady_bgl,
+            steady_pipeline,
+            steady_buffer,
+            steady_set,
             params,
             params_buffer,
             ssr_texture,
@@ -389,6 +669,18 @@ impl SsrState {
         self.geometry_texture = geometry_texture;
         self.geometry_view = geometry_view;
 
+        self.steady_set = Self::mk_steady_set(
+            device,
+            &self.steady_bgl,
+            &self.apply_bgl,
+            &ssr_view,
+            &self.geometry_view,
+            &deferred.seen_view,
+            &self.nearest_sampler,
+            &self.steady_buffer,
+            (half_w, half_h),
+        );
+        self.last_view = None;
         self.ssr_texture = ssr_texture;
         self.ssr_view = ssr_view;
         self.width = width;
@@ -407,7 +699,10 @@ impl SsrState {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba16Float,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
         let v = t.create_view(&wgpu::TextureViewDescriptor::default());
@@ -558,17 +853,16 @@ impl SsrState {
         })
     }
 
+    /// A full-screen pass over one group of inputs into one target: the prepare pass's and the steadying's.
     fn mk_prepare_pipeline(
         device: &wgpu::Device,
         bgl: &wgpu::BindGroupLayout,
+        path: &str,
+        source: &'static str,
+        name: &str,
     ) -> wgpu::RenderPipeline {
-        let shader = crate::pipeline::shaders::load_shader_composed_with(
-            device,
-            "demo/assets/shaders/ssr_prepare.wgsl",
-            include_str!("shaders/ssr_prepare.wgsl"),
-            "SSR Prepare Shader",
-            &[],
-        );
+        let shader =
+            crate::pipeline::shaders::load_shader_composed_with(device, path, source, name, &[]);
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("ssr_prepare_layout"),
             bind_group_layouts: &[Some(bgl)],
@@ -809,11 +1103,14 @@ impl SsrState {
                 module: &shader,
                 entry_point: Some("fs_main"),
                 compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: wgpu::TextureFormat::Rgba16Float,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
+                // The reflection, and how far its ray went (`hits_view`).
+                targets: &[const {
+                    Some(wgpu::ColorTargetState {
+                        format: wgpu::TextureFormat::Rgba16Float,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })
+                }; 2],
             }),
             primitive: wgpu::PrimitiveState {
                 topology: wgpu::PrimitiveTopology::TriangleList,
@@ -890,6 +1187,15 @@ crate::view_targets::screen_targets! {
         ssr_bind_group: wgpu::BindGroup,
         ssr_texture: wgpu::Texture,
         ssr_view: wgpu::TextureView,
+        geometry_texture: wgpu::Texture,
+        geometry_view: wgpu::TextureView,
+        prepare_bind_group: wgpu::BindGroup,
+        blur_texture: wgpu::Texture,
+        blur_view: wgpu::TextureView,
+        blur_along_bind_group: wgpu::BindGroup,
+        blur_across_bind_group: wgpu::BindGroup,
+        steady_set: SteadySet,
+        last_view: Option<(gizmo_math::Mat4, gizmo_math::Vec3)>,
         width: u32,
         height: u32,
     }

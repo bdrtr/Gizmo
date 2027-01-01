@@ -54,6 +54,14 @@ fn surface_at(pixel: vec2<i32>, distance: f32, full_dim: vec2<f32>) -> vec3<f32>
     return normalize(through.xyz / through.w - scene.camera_pos.xyz) * distance;
 }
 
+// How bright a reflection is before it counts for less: a lit sign's keeps its lobe, a bare lamp's is held.
+const LAMP: f32 = 8.0;
+
+// A sample's weight by its brightness: 1 for what a surface shows, falling for what only a lamp does.
+fn steady(c: vec3<f32>) -> f32 {
+    return 1.0 / (1.0 + max(abs(c.r), max(abs(c.g), abs(c.b))) / LAMP);
+}
+
 fn resolve(frag: vec2<f32>, along: bool) -> vec4<f32> {
     let dim = vec2<i32>(textureDimensions(t_src));
     let here = vec2<i32>(frag);
@@ -96,8 +104,11 @@ fn resolve(frag: vec2<f32>, along: bool) -> vec4<f32> {
     let stride = axis * (0.5 * reach_px / f32(TAPS));
     let tolerance = 0.02 * dist + 0.05;
 
-    var sum = centre.rgb;
-    var total = 1.0;
+    // Each sample weighed down by its own brightness (Karis 2014): a lamp is hundreds of times brighter
+    // than what surrounds it, and one ray in the gather finding it or missing it, as the jitter has it,
+    // swung the whole lobe, so a polished floor's lamps blinked under a still camera.
+    var total = steady(centre.rgb);
+    var sum = centre.rgb * total;
     for (var k = 1; k <= TAPS; k++) {
         let x = f32(k) / f32(TAPS);
         let w = exp(-3.0 * x * x);
@@ -114,8 +125,9 @@ fn resolve(frag: vec2<f32>, along: bool) -> vec4<f32> {
             if (abs(dot(surface_at(at, there.x, full_dim) - position, normal)) > tolerance) {
                 continue;
             }
-            sum += found.rgb * w;
-            total += w;
+            let s = w * steady(found.rgb);
+            sum += found.rgb * s;
+            total += s;
         }
     }
     return vec4(sum / total, width);

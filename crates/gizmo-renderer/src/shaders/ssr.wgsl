@@ -64,8 +64,15 @@ fn vs_main(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {
     return vec4(pos[vi], 0.0, 1.0);
 }
 
+// What a pixel's ray brought: `ssr_blur.wgsl`'s source, and for `ssr_steady.wgsl` how far it went and how
+// bright what it found is (0 = nothing).
+struct Found {
+    @location(0) reflection: vec4<f32>,
+    @location(1) hit: vec4<f32>,
+};
+
 @fragment
-fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
+fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> Found {
     let iuv = vec2<i32>(i32(frag_coord.x) * 2, i32(frag_coord.y) * 2);
     let tex_dim = vec2<f32>(textureDimensions(t_hdr));
 
@@ -76,7 +83,7 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
 
     // Skip unwritten pixels or rough surfaces
     if (abs(pos_sample.w) < 0.5 || normal_roughness.w > params.roughness_cutoff) {
-        return vec4(0.0);
+        return Found(vec4(0.0), vec4(0.0));
     }
 
     // G-buffer position is camera-relative (see gbuffer.wgsl); put it back in world space.
@@ -130,7 +137,7 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
     let focal_px = 0.5 * tex_dim.y * length(vec3<f32>(scene.view_proj[0][1], scene.view_proj[1][1], scene.view_proj[2][1]));
     let view_distance = length(pos_sample.xyz);
     if (clip_origin.w <= near || reach <= 0.0) {
-        return vec4(unfound, blur_radius(normal_roughness.w, 0.0, view_distance, focal_px));
+        return Found(vec4(unfound, blur_radius(normal_roughness.w, 0.0, view_distance, focal_px)), vec4(0.0));
     }
     let clip_end = clip_origin + clip_dir * reach;
     let uv_origin = ndc_to_uv(clip_origin.xy / clip_origin.w);
@@ -156,9 +163,11 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
     // Perspective-correct: `1/w` and `t/w` are linear across the screen, `t` (metres along R) is not.
     let inv_w0 = 1.0 / clip_origin.w;
     let inv_w1 = 1.0 / clip_end.w;
-    // Where in its first step each pixel starts (interleaved gradient noise, moved each frame), so
-    // that the steps' banding becomes grain TAA averages away.
-    let noise_at = frag_coord.xy + 5.588238 * f32(params.frame % 64u);
+    // Where in its first step each pixel starts (interleaved gradient noise), so that the steps' banding
+    // becomes grain, which the glossy resolve spreads away. The same each frame: moved with it, a ray
+    // found a distant lamp in one frame and stepped over it in the next, and a still floor's reflections
+    // blinked for longer than TAA remembers. TAA's jitter still moves what each pixel reflects.
+    let noise_at = frag_coord.xy;
     let jitter = fract(52.9829189 * fract(dot(noise_at, vec2<f32>(0.06711056, 0.00583715))));
 
     var previous_f = 0.0;
@@ -186,7 +195,16 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
                     }
                 }
                 let screen_uv = mix(uv_origin, uv_end, hi);
-                let hit_color = textureLoad(t_hdr, uv_to_texel(screen_uv, tex_dim), 0).rgb;
+                // Held to a lamp's brightness: a crystal's glint, a pixel wide and there for one frame, lit
+                // the floor's whole lobe under it, and a polished floor sparkled as the camera moved.
+                //
+                // And the mean of five pixels: one alone, in the frame TAA has not smoothed yet, is a lamp's
+                // edge or what is behind it as the camera's least move has it.
+                let hit_at = uv_to_texel(screen_uv, tex_dim);
+                var hit_color = held(hit_at);
+                hit_color += held(hit_at + vec2<i32>(2, 0)) + held(hit_at - vec2<i32>(2, 0));
+                hit_color += held(hit_at + vec2<i32>(0, 2)) + held(hit_at - vec2<i32>(0, 2));
+                hit_color *= 0.2;
 
                 let ef = params.edge_fade;
                 let edge_fade = smoothstep(0.0, ef, screen_uv.x) * smoothstep(1.0, 1.0 - ef, screen_uv.x) *
@@ -196,10 +214,10 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
                 // pass that applies it takes light away: a dark thing reflected in a metal floor is
                 // dark. Added on top, a metal would have shown both pictures at once.
                 let travelled = params.start_offset + march_t(hi, inv_w0, inv_w1, reach);
-                return vec4(
+                return Found(vec4(
                     (hit_color - environment) * weight * fade_roughness * edge_fade + unfound,
                     blur_radius(normal_roughness.w, travelled, view_distance, focal_px),
-                );
+                ), vec4(travelled, max(hit_color.r, max(hit_color.g, hit_color.b)) * edge_fade, 0.0, 0.0));
             }
         }
         previous_f = f;
@@ -208,7 +226,7 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
 
     // Nothing found: the lobe is as wide as the ray went before it left the screen.
     let travelled = params.start_offset + march_t(on_screen, inv_w0, inv_w1, reach);
-    return vec4(unfound, blur_radius(normal_roughness.w, travelled, view_distance, focal_px));
+    return Found(vec4(unfound, blur_radius(normal_roughness.w, travelled, view_distance, focal_px)), vec4(travelled, 0.0, 0.0, 0.0));
 }
 
 // How wide, in full-resolution pixels, a surface of this roughness spreads what it reflects from
@@ -218,6 +236,15 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
 fn blur_radius(roughness: f32, travelled: f32, view_distance: f32, focal_px: f32) -> f32 {
     let alpha = roughness * roughness;
     return max(alpha * travelled / max(view_distance + travelled, 1e-3) * focal_px, 1e-3);
+}
+
+// The brightest thing a ray brings back, in its largest channel.
+const GLINT: f32 = 12.0;
+
+// The frame's pixel `at`, held to `GLINT`.
+fn held(at: vec2<i32>) -> vec3<f32> {
+    let c = textureLoad(t_hdr, clamp(at, vec2<i32>(0), vec2<i32>(textureDimensions(t_hdr)) - vec2<i32>(1)), 0).rgb;
+    return c * min(1.0, GLINT / max(max(c.r, max(c.g, c.b)), 1e-4));
 }
 
 fn ndc_to_uv(ndc: vec2<f32>) -> vec2<f32> {

@@ -6,11 +6,12 @@ use gizmo_math::{Mat3, Mat4, Vec3};
 #[repr(C)]
 #[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
 struct TaaParamsGpu {
-    jitter: [f32; 2], // NDC-space subpixel offset of this frame's projection
+    jitter: [f32; 2],  // NDC-space subpixel offset of this frame's projection
     alpha: f32, // 1 = no history to keep (the first frame, after a reset); below, history is kept
-    _pad: f32,
+    motion_share: f32, // `TaaState::motion_share`
     input: [f32; 2], // the size the scene is drawn at, which the blit writes back into
-    _pad2: [f32; 2],
+    motion_slack: f32, // `TaaState::motion_slack`
+    _pad2: f32,
     sky_to_last: [[f32; 4]; 3], // ndc (x, y, 1) of the sky → where it was: clip (x, y, w)
 }
 
@@ -116,6 +117,13 @@ pub struct TaaState {
     /// How many frames the jitter takes to come round: more when each frame's samples are spread over
     /// more output pixels ([`jitter_phases`]).
     phases: u32,
+    /// The most of a frame that goes into the picture where things move: 0.2 by default. Lower holds
+    /// reflections and thin bright edges steadier as the camera moves, and lets go of what changes slower.
+    pub motion_share: f32,
+    /// How many of its neighbourhood's spreads further than usual the history of a moving point may lie
+    /// before it is clipped: 0 by default. A scene of lamps and polished surfaces takes 1 to 2, as each
+    /// frame's few samples catch or miss a highlight; more leaves trails.
+    pub motion_slack: f32,
     /// Whether TAA runs. Off, the camera is not jittered either.
     pub enabled: bool,
 }
@@ -256,6 +264,8 @@ impl TaaState {
             width,
             height,
             input,
+            motion_share: 0.2,
+            motion_slack: 0.0,
             phases: jitter_phases(input, (width, height)),
             enabled: true,
         }
@@ -389,9 +399,10 @@ impl TaaState {
         let data = TaaParamsGpu {
             jitter,
             alpha,
-            _pad: 0.0,
+            motion_share: self.motion_share.clamp(0.02, 1.0),
             input: [self.input.0 as f32, self.input.1 as f32],
-            _pad2: [0.0; 2],
+            motion_slack: self.motion_slack.max(0.0),
+            _pad2: 0.0,
             sky_to_last: [
                 self.sky_to_last.x_axis.extend(0.0).to_array(),
                 self.sky_to_last.y_axis.extend(0.0).to_array(),

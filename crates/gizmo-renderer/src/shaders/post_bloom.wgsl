@@ -34,13 +34,25 @@ struct Taken {
     bright_only: bool,
     threshold: f32,
     soft_threshold: f32,
+    glint: f32,
 };
+
+// `c`, no brighter than `Renderer::bloom_glint_limit` (`params.dof_shape.w`, 0 = as it is), its hue kept. A
+// glint a pixel wide — a chandelier's crystal, polished metal — is thousands of times brighter than what
+// surrounds it for the one frame the jitter and a moving camera put it there, and the chain spread it as a
+// flash of light over a third of the picture.
+fn held(c: vec3<f32>, limit: f32) -> vec3<f32> {
+    if (limit <= 0.0) {
+        return c;
+    }
+    return c * min(1.0, limit / max(dot(c, vec3<f32>(0.2126, 0.7152, 0.0722)), 1e-4));
+}
 
 // A bilinear tap of `t_source`, between four of its texels: what of it is `taken`.
 fn bloom_tap(uv: vec2<f32>, taken: Taken) -> vec3<f32> {
     let c = textureSampleLevel(t_source, s_source, uv, 0.0).rgb;
     if (taken.bright_only) {
-        return bright_past(c, taken.threshold, taken.soft_threshold);
+        return bright_past(held(c, taken.glint), taken.threshold, taken.soft_threshold);
     }
     return c;
 }
@@ -71,13 +83,13 @@ fn filter13(uv: vec2<f32>, taken: Taken) -> vec3<f32> {
 // The first level, from the frame: its bright part, each tap's, filtered down to half its size.
 @fragment
 fn fs_bloom_prefilter(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
-    return vec4<f32>(filter13(in.uv, Taken(true, params.bloom_threshold, soft_threshold())), 1.0);
+    return vec4<f32>(filter13(in.uv, Taken(true, params.bloom_threshold, soft_threshold(), params.dof_shape.w)), 1.0);
 }
 
 // A level from the one above it.
 @fragment
 fn fs_bloom_down(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
-    return vec4<f32>(filter13(in.uv, Taken(false, 0.0, 0.0)), 1.0);
+    return vec4<f32>(filter13(in.uv, Taken(false, 0.0, 0.0, 0.0)), 1.0);
 }
 
 // A level's share of the one below it, `t_source`, spread by a 3×3 tent a texel of it wide: what the up

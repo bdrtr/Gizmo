@@ -407,6 +407,11 @@ pub struct Renderer {
     /// How far below `bloom_threshold` bloom starts, as a share of it: 0 is a hard edge, 1 starts from
     /// black. 0.3 is the curve this engine always had.
     pub bloom_softness: f32,
+    /// The most luminance one pixel brings to the bloom; `0.0` (the default) is no limit. A scene with
+    /// crystal or polished metal sets one (about 8): a glint a pixel wide, there for a single frame as the
+    /// camera moves, is otherwise spread as a flash over a third of the picture. What it costs is the
+    /// bloom of a steady light that small and brighter than it.
+    pub bloom_glint_limit: f32,
     /// Whether bloom replaces light rather than adding to it: the glow comes out of the light that made it,
     /// so a bright thing dims as it spreads and the total holds, where added it can only brighten.
     pub bloom_energy_conserving: bool,
@@ -2544,6 +2549,9 @@ impl Renderer {
         let swap_taa = self.taa.is_some() && history.taa.is_some();
         let swap_ssgi = self.ssgi.is_some() && history.ssgi.is_some();
         let swap_exposure = self.auto_exposure.is_some() && history.auto_exposure.is_some();
+        if let (Some(ssr), Some(view_ssr)) = (&mut self.ssr, &mut history.ssr) {
+            ssr.swap_steady_history(view_ssr);
+        }
         if swap_exposure {
             if let (Some(own), Some(view_ae)) = (&self.auto_exposure, &mut history.auto_exposure) {
                 view_ae.enabled = own.enabled;
@@ -2553,6 +2561,8 @@ impl Renderer {
         }
         if swap_taa {
             if let (Some(own), Some(view_taa)) = (&self.taa, &mut history.taa) {
+                view_taa.motion_share = own.motion_share;
+                view_taa.motion_slack = own.motion_slack;
                 view_taa.enabled = own.enabled;
             }
             std::mem::swap(&mut self.taa, &mut history.taa);
@@ -2569,6 +2579,9 @@ impl Renderer {
             &mut self.previous_view_proj,
             &mut history.previous_view_proj,
         );
+        if let (Some(ssr), Some(view_ssr)) = (&mut self.ssr, &mut history.ssr) {
+            ssr.swap_steady_history(view_ssr);
+        }
         if swap_taa {
             std::mem::swap(&mut self.taa, &mut history.taa);
         }
@@ -2631,11 +2644,15 @@ impl Renderer {
         let (w, h) = (self.size.width, self.size.height);
         // Built at another size — the view is drawn at its own (`with_view_targets`), and that changed:
         // made again, over the targets it is drawn with now.
-        if history.size != (w, h) {
+        // Or over targets since dropped: a size no view was drawn at for a frame gives its targets up
+        // (`retain_view_targets`), and the same size taken again is made anew. Told by the size alone, TAA
+        // went on resolving the dropped HDR target, and the picture stood still.
+        if history.size != (w, h) || history.hdr.as_ref() != Some(&self.post.hdr_texture_view) {
             history.taa = None;
             history.ssgi = None;
             history.auto_exposure = None;
             history.size = (w, h);
+            history.hdr = Some(self.post.hdr_texture_view.clone());
         }
         // TAA's kept at another size than it is shown at now (upscaling turned on or off, the view's
         // rectangle resized at the same scene size): made again.
@@ -2662,6 +2679,14 @@ impl Renderer {
                 }
             }
             _ => history.taa = None,
+        }
+        match (&self.ssr, &self.deferred) {
+            (Some(own), Some(def)) if own.enabled && own.steady => {
+                if !history.ssr.as_ref().is_some_and(|h| own.steadies_over(h)) {
+                    history.ssr = Some(own.new_steady_history(&self.device, def));
+                }
+            }
+            _ => history.ssr = None,
         }
         match (&self.ssgi, &self.deferred) {
             (Some(own), Some(def)) => {
@@ -3132,10 +3157,13 @@ mod tests {
 pub(crate) struct ViewHistory {
     taa: Option<crate::taa::TaaState>,
     ssgi: Option<crate::ssgi::SsgiState>,
+    ssr: Option<crate::ssr::SteadyHistory>,
     auto_exposure: Option<crate::auto_exposure::AutoExposureState>,
     previous_view_proj: Option<[[f32; 4]; 4]>,
     /// The size its states were built at: the view's (`Renderer::with_view_targets`).
     size: (u32, u32),
+    /// The HDR target they read: another one at the same size is not the one they were built over.
+    hdr: Option<wgpu::TextureView>,
     /// The `generation` of the renderer's own state each of the three was built beside — see
     /// [`Renderer::with_view_history`]. 0 for none.
     paired: PairedGenerations,

@@ -1717,7 +1717,7 @@ moved, not copied. What it *knew* is in §7 (measurements, refuted candidates, n
   hardware limit — it was the per-fragment loop over *every* light in the frame wearing a constant's
   clothing. `gizmo-renderer::clustered` cuts the view volume into 16×9×24 clusters, assigns each
   light to the clusters its sphere touches, and both lighting loops (deferred and forward) now walk
-  their own fragment's list, bounded by `MAX_LIGHTS_PER_CLUSTER` = 32 whatever the scene holds. The
+  their own fragment's list, bounded by `MAX_LIGHTS_PER_CLUSTER` = 128 (32 until 2027-01-01) whatever the scene holds. The
   hard ceiling left is the uniform block: `(65536 − 3440) / 68` = 913 lights (1015 at the 560 B
   fixed part this was written against, 1013 at 656 B), and the honest move
   past a few hundred is to put the light array in a storage buffer rather than inch toward that

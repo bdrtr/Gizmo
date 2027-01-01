@@ -57,6 +57,15 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Found drawing ten thousand.
 - **A crowd's instances are worked out by every core**, and every scene's are put in order before they are moved rather
   than moved into each order: 22.5 → 18.5 ms for the 50 000 pieces of ten thousand fish, and the same picture to the bit.
+- **`SsrState::steady`: reflections that hold still as the camera walks.** TAA finds a pixel's past by its surface's
+  motion, and a lamp seen in a floor does not move with the floor, so a polished floor blinked. On, each reflection is
+  blended into its own past, found by the reflected image's motion; each camera keeps its own. Off by default. A floor
+  under small lamps flickers by 0.0021 where it did by 0.0081. Found walking the street of the ship Likya, as the next
+  three.
+- **`Renderer::bloom_glint_limit`**: the most one pixel brings to the bloom, so that a crystal's glint, there for one
+  frame, is not a flash over a third of the picture. 0, the default, is no limit.
+- **`TaaState::motion_share` and `motion_slack`**: how much of a frame a moving point takes, and how far its history may
+  lie from what is round it. The defaults are what was fixed before.
 - **`Underwater::with_absorption`: what the water takes, by channel.** It was the clear sea's whatever the water's colour,
   so a red sea's sand was turquoise and a red coral eight metres off was brown. `Underwater::SEA` is the default, and
   draws what was drawn. Found writing Yem.
@@ -962,6 +971,14 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Walls and windows no longer light and darken at a step among many lamps.** A cluster kept 32 lights, a street put 97
+  in one, and which were dropped changed with the camera. `MAX_LIGHTS_PER_CLUSTER` is 128 (1.88 MB of light lists, from
+  553 KB).
+- **A still camera's picture is still.** Thin bright things — a lamp in a floor, a gilt edge — blinked with TAA's jitter:
+  its history is held more loosely where nothing moves, the reflection's march starts each pixel's steps at the same
+  place every frame, and its glossy resolve weighs a bare lamp down.
+- **A render scale taken up again shows the frame.** Lowered, raised and lowered again, the picture stood still: TAA went
+  on reading a target that had been dropped.
 - **On the forward-only path (the browser, a phone), views that see different lights are each lit.** The lit pipelines were
   built again for whichever view was drawn last, every frame: a lamp in one half of a split screen never lit it. They are
   built for all the frame's views together.
