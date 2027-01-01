@@ -382,7 +382,7 @@ the first write (Unity's material instance — a hidden un-sharing).
 >     without a server. (`gizmo-net/tests/rollback_invite.rs`.)
 > 29. ~~**A covered window stopped the game.**~~ The display gives an unseen window no image, the draw waits for it and
 >     the loop waited for the draw. `gizmo-app/src/windowed/unseen.rs`: such a frame is played undrawn. Measured on
->     Wayland; a minimized window on Windows takes the same path and has not been seen to.
+>     Wayland, and minimized and brought back on Windows (from a service's session, whose windows are given no paint).
 > 30. ~~**A closed game ended a rollback match for both.**~~ A peer started again was another match's.
 >     `RollbackSession::allow_rejoin` sends it the inputs it missed, which it replays; `InvitedTransport::host_again` lets
 >     the one who invited be found again. A match costs its length in ticks to come back to, not a state's size.
