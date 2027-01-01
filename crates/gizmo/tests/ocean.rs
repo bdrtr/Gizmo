@@ -1715,6 +1715,28 @@ fn water_is_seen_from_inside() {
     );
 }
 
+/// What the water takes is its own: silted water keeps the red of what stands in it and takes the blue.
+#[cfg(not(gizmo_forward_only))]
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn what_the_water_takes_is_chosen() {
+    let sea = Underwater::new(Vec3::splat(0.02), 30.0);
+    let board = |inside| {
+        board_seen_from(-6.0, 8.0, Some(inside)).map(|f| mean(&f, (0.47, 0.53), (0.47, 0.53)))
+    };
+    let (Some(sea), Some(silt)) = (
+        board(sea),
+        board(sea.with_absorption(Vec3::new(0.95, 1.08, 2.4))),
+    ) else {
+        return;
+    };
+    assert!(
+        sea[2] > sea[0] + 0.1,
+        "the sea takes a white board's red: {sea:?}"
+    );
+    assert!(silt[0] > silt[2] + 0.1, "silt takes its blue: {silt:?}");
+}
+
 /// The water of a flooded cellar, seen level from under its roof toward a shaft of sun through a hole in it
 /// nine metres off: the light in the shaft, and beside it.
 #[cfg(not(gizmo_forward_only))]

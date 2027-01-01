@@ -95,6 +95,9 @@ pub struct Underwater {
     pub shafts: f32,
     /// How far the water is closed over, `0..=1` ([`under_roof`](Self::under_roof)).
     pub roof: f32,
+    /// What the water takes of red, green and blue, one against another
+    /// ([`with_absorption`](Self::with_absorption)).
+    pub absorption: Vec3,
 }
 
 impl Underwater {
@@ -107,7 +110,23 @@ impl Underwater {
             caustics: 1.0,
             shafts: 1.0,
             roof: 0.0,
+            absorption: Self::SEA,
         }
+    }
+
+    /// What clear sea water takes: the red more than twice as fast as the blue.
+    pub const SEA: Vec3 = Vec3::new(2.4, 1.08, 0.95);
+
+    /// The same water, taking this much of red, green and blue ([`SEA`](Self::SEA) by default): `1` in a
+    /// channel leaves a twentieth of it at [`visibility`](Self::visibility), more takes it sooner.
+    ///
+    /// What [`colour`](Self::colour) cannot do: that is the light the water adds, and however red it is, the
+    /// sea's water takes the red of everything in it, near ones too. Rusty or silted water takes the blue
+    /// first, `Vec3::new(0.9, 1.6, 2.4)`; equal parts grey it all alike. Each at least `0.05`.
+    #[must_use]
+    pub fn with_absorption(mut self, absorption: Vec3) -> Self {
+        self.absorption = absorption.max(Vec3::splat(0.05));
+        self
     }
 
     /// The same water, its net of light and its shafts this strong (`0..=1` each).
@@ -136,7 +155,7 @@ impl Underwater {
 
     /// How much of what is seen a metre of this water takes, by channel.
     fn extinction(&self) -> Vec3 {
-        Vec3::new(2.4, 1.08, 0.95) * (3.0 / self.visibility.max(0.5))
+        self.absorption.max(Vec3::splat(0.05)) * (3.0 / self.visibility.max(0.5))
     }
 }
 
@@ -1561,6 +1580,11 @@ mod tests {
             0.0
         );
         assert!(u.extinction[0] > u.extinction[1] && u.extinction[1] > u.extinction[2]);
+        // Silted water takes the blue first; none takes nothing at all, which the shader divides by.
+        let silt = inside.with_absorption(Vec3::new(1.0, 1.5, 0.0));
+        let u = water.with_inside(silt).uniform();
+        assert!((u.extinction[0] - 0.1).abs() < 1e-6 && (u.extinction[1] - 0.15).abs() < 1e-6);
+        assert!(u.extinction[2] > 0.0);
         // The default is the four waves the shader used to carry.
         let old = Water::default();
         assert_eq!(old.sea.len(), 4);
