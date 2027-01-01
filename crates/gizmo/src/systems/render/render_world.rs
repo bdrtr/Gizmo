@@ -437,8 +437,20 @@ mod render_world_tests {
         ("Entities", "the game world's allocator, its birth numbers handed over as `UiRoots` by `order_ui_roots`; a copy's allocator hands the same ids out in another order"),
     ];
 
+    /// Every module of `src` that is there for tests alone, by either way of saying so: where its
+    /// attribute starts, and what follows its `mod `.
+    fn test_modules(src: &str) -> impl Iterator<Item = (usize, &str)> {
+        src.match_indices("#[cfg(").filter_map(move |(at, open)| {
+            let (of, rest) = src[at + open.len()..].split_once(")]")?;
+            (of == "test" || of.starts_with("all(test,")).then_some(())?;
+            let rest = rest.trim_start();
+            Some((at, rest.strip_prefix("mod ")?))
+        })
+    }
+
     /// Every `.rs` file under `dir`, the files that are test modules as a whole left out, each other
-    /// one cut at its `#[cfg(test)]`, and comment lines dropped: a doc example names what a game
+    /// one cut at its first test module (not at a test-only function before the rest of it), and comment
+    /// lines dropped: a doc example names what a game
     /// reads, not what the draw path does (`RenderWorld`'s own did, and failed this test).
     fn draw_path_source(dir: &std::path::Path) -> String {
         fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
@@ -460,14 +472,9 @@ mod render_world_tests {
         let test_files: BTreeSet<String> = sources
             .iter()
             .flat_map(|(_, src)| {
-                src.match_indices("#[cfg(test)]")
-                    .filter_map(|(i, a)| {
-                        let name = src[i + a.len()..]
-                            .trim_start()
-                            .strip_prefix("mod ")?
-                            .split(';')
-                            .next()?
-                            .trim();
+                test_modules(src)
+                    .filter_map(|(_, rest)| {
+                        let (name, _) = rest.split_once(';')?;
                         name.chars()
                             .all(|c| c.is_alphanumeric() || c == '_')
                             .then(|| name.to_string())
@@ -482,7 +489,13 @@ mod render_world_tests {
                     .and_then(|s| s.to_str())
                     .is_none_or(|s| !test_files.contains(s))
             })
-            .map(|(_, src)| src.find("#[cfg(test)]").map_or(src.as_str(), |i| &src[..i]))
+            .map(|(_, src)| {
+                let inline = test_modules(src).find(|(_, rest)| {
+                    let name = rest.trim_start_matches(|c: char| c.is_alphanumeric() || c == '_');
+                    name.trim_start().starts_with('{')
+                });
+                inline.map_or(src.as_str(), |(at, _)| &src[..at])
+            })
             .flat_map(|code| {
                 code.lines()
                     .filter(|line| !line.trim_start().starts_with("//"))
