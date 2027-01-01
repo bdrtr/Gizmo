@@ -50,6 +50,9 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`Underwater::with_absorption`: what the water takes, by channel.** It was the clear sea's whatever the water's colour,
+  so a red sea's sand was turquoise and a red coral eight metres off was brown. `Underwater::SEA` is the default, and
+  draws what was drawn. Found writing Yem.
 - **`RenderLayers`: which cameras see an entity**, and everything below it — each player's own ghost, marker or
   first-person arms in a split screen. An entity without one is seen by every camera and a camera without one sees layer
   0, so only the exception is marked. To a camera that does not see it, it is hidden as `IsHidden` hides: not drawn, no
