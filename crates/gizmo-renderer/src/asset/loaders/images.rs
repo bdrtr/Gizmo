@@ -6,6 +6,7 @@
 use std::borrow::Cow;
 
 use crate::asset::pace::Pace;
+use crate::block_compress::Texels;
 
 /// What is hashed or sent to the GPU of an image in one part, about: under a millisecond of either.
 const PIECE: usize = 2 << 20;
@@ -122,6 +123,41 @@ pub(super) fn classify_gltf_image_srgb(document: &gltf::Document, num_images: us
     is_srgb
 }
 
+/// Whether each image is a normal map and nothing else.
+pub(super) fn gltf_normal_maps(document: &gltf::Document, num_images: usize) -> Vec<bool> {
+    let (mut normal, mut other) = (vec![false; num_images], vec![false; num_images]);
+    let mark = |of: &mut Vec<bool>, texture: gltf::Texture| {
+        if let Some(seen) = of.get_mut(texture.source().index()) {
+            *seen = true;
+        }
+    };
+    for material in document.materials() {
+        let pbr = material.pbr_metallic_roughness();
+        let others = [
+            pbr.base_color_texture().map(|t| t.texture()),
+            pbr.metallic_roughness_texture().map(|t| t.texture()),
+            material.emissive_texture().map(|t| t.texture()),
+            material.occlusion_texture().map(|t| t.texture()),
+        ];
+        others
+            .into_iter()
+            .flatten()
+            .for_each(|t| mark(&mut other, t));
+        if let Some(t) = material.normal_texture() {
+            mark(&mut normal, t.texture());
+        }
+    }
+    normal.iter().zip(other).map(|(n, o)| *n && !o).collect()
+}
+
+/// Whether a texture of the file is magnified to its texels' squares (`NEAREST`): pixel art, of which every
+/// texel is seen.
+pub(super) fn wants_its_texels(document: &gltf::Document) -> bool {
+    document
+        .textures()
+        .any(|t| t.sampler().mag_filter() == Some(gltf::texture::MagFilter::Nearest))
+}
+
 /// What makes two glTF images one texture: the same pixels (a 128-bit hash of them as RGBA8), the
 /// same size, read in the same colour space. Files exported from one pipeline embed the same
 /// atlas each (a game's palette, 1024² — 5.6 MB on the GPU with its mips, per file loaded, until
@@ -132,6 +168,7 @@ pub(crate) struct GltfImageKey {
     width: u32,
     height: u32,
     srgb: bool,
+    texels: Texels,
 }
 
 /// Two independent FxHash-style passes over the bytes as words: not a cryptographic hash — no file
@@ -166,7 +203,9 @@ pub(super) async fn upload_gltf_images(
     file_path: &str,
     images: &[gltf::image::Data],
     srgb_flags: &[bool],
+    normal_maps: &[bool],
     shared: &mut std::collections::HashMap<GltfImageKey, GpuImage>,
+    compressor: Option<&crate::block_compress::BlockCompressor>,
     pace: &Pace,
 ) -> Vec<GpuImage> {
     let mut out = Vec::with_capacity(images.len());
@@ -181,6 +220,9 @@ pub(super) async fn upload_gltf_images(
     let mut srgb_blitter: Option<crate::texture_quality::MipmapBlitter> = None;
     let mut linear_blitter: Option<crate::texture_quality::MipmapBlitter> = None;
     let mut recorded_any = false;
+    // What is compressed is uploaded into one texture of its size and format, over and over, rather than each
+    // into its own: those, let go between the ones that stay, left the GPU's memory half holes.
+    let mut upload: std::collections::HashMap<_, wgpu::Texture> = std::collections::HashMap::new();
 
     for (i, image) in images.iter().enumerate() {
         pace.rest().await;
@@ -195,7 +237,13 @@ pub(super) async fn upload_gltf_images(
         };
 
         let srgb = srgb_flags.get(i).copied().unwrap_or(true);
+        let texels = match compressor {
+            None => Texels::Exact,
+            Some(_) if normal_maps.get(i) == Some(&true) => Texels::Normals,
+            Some(_) => Texels::Colours,
+        };
         let key = GltfImageKey {
+            texels,
             pixels: pixels_hash(&rgba, pace).await,
             width,
             height,
@@ -214,22 +262,33 @@ pub(super) async fn upload_gltf_images(
 
         let mip_level_count = crate::texture_quality::mip_level_count(width, height);
 
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            size: texture_size,
-            mip_level_count,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            // (a test reads it back)
-            usage: match cfg!(test) {
-                true => {
-                    crate::texture_quality::MIPPED_TEXTURE_USAGE | wgpu::TextureUsages::COPY_SRC
-                }
-                false => crate::texture_quality::MIPPED_TEXTURE_USAGE,
-            },
-            label: Some(&format!("{file_path}_tex_{i}")),
-            view_formats: &[],
-        });
+        let create = || {
+            device.create_texture(&wgpu::TextureDescriptor {
+                size: texture_size,
+                mip_level_count,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                // (a test reads it back)
+                usage: match cfg!(test) {
+                    true => {
+                        crate::texture_quality::MIPPED_TEXTURE_USAGE | wgpu::TextureUsages::COPY_SRC
+                    }
+                    false => crate::texture_quality::MIPPED_TEXTURE_USAGE,
+                },
+                label: Some(&format!("{file_path}_tex_{i}")),
+                view_formats: &[],
+            })
+        };
+        let compressor =
+            compressor.filter(|_| crate::block_compress::BlockCompressor::takes(width, height));
+        let texture = match compressor {
+            Some(_) => upload
+                .entry((width, height, format))
+                .or_insert_with(create)
+                .clone(),
+            None => create(),
+        };
 
         let row = 4 * width as usize;
         let rows = (PIECE / row.max(1)).max(1);
@@ -273,6 +332,22 @@ pub(super) async fn upload_gltf_images(
                 .record(device, &mut encoder, &texture, mip_level_count);
             recorded_any = true;
         }
+        let compressed = compressor.and_then(|c| {
+            let label = format!("{file_path}_tex_{i}");
+            c.compress(device, &mut encoder, &texture, texels, &label)
+        });
+        let texture = match compressed {
+            Some(held) => {
+                // (Now: the next image is written where this one was.)
+                let next = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("glTF mipmap encoder"),
+                });
+                queue.submit(Some(std::mem::replace(&mut encoder, next).finish()));
+                recorded_any = false;
+                held
+            }
+            None => texture,
+        };
 
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let image = GpuImage { texture, view };
@@ -333,7 +408,9 @@ mod tests {
             "house.glb",
             std::slice::from_ref(&atlas),
             &[true],
+            &[],
             &mut shared,
+            None,
             &Pace::default(),
         ));
         assert_eq!(shared.len(), 1);
@@ -343,7 +420,9 @@ mod tests {
             "barracks.glb",
             &[atlas.clone(), other],
             &[true, true],
+            &[],
             &mut shared,
+            None,
             &Pace::default(),
         ));
         assert_eq!(
@@ -357,7 +436,9 @@ mod tests {
             "normals.glb",
             &[atlas],
             &[false],
+            &[],
             &mut shared,
+            None,
             &Pace::default(),
         ));
         assert_eq!(
@@ -399,7 +480,9 @@ mod tests {
                 "large.glb",
                 images,
                 &[false],
+                &[],
                 &mut shared,
+                None,
                 &pace,
             ));
             loop {
@@ -417,7 +500,9 @@ mod tests {
             "again.glb",
             images,
             &[false],
+            &[],
             &mut shared,
+            None,
             &Pace::default(),
         ));
         assert_eq!((again.len(), shared.len()), (1, 1));

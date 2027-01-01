@@ -946,6 +946,8 @@ pub(crate) fn native_device_features(adapter: &wgpu::Adapter) -> wgpu::Features 
             & (crate::gpu_timer::GpuTimer::FEATURES
                 | wgpu::Features::INDIRECT_FIRST_INSTANCE
                 | wgpu::Features::MULTIVIEW
+                // (the materials' textures in a quarter of the memory: `crate::block_compress`)
+                | wgpu::Features::TEXTURE_COMPRESSION_BC
                 | wgpu::Features::DUAL_SOURCE_BLENDING
                 | wgpu::Features::SHADER_EARLY_DEPTH_TEST))
 }

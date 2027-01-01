@@ -74,6 +74,13 @@ fn surface_uv(uv: vec2<f32>) -> vec2<f32> {
     return rotated + offset;
 }
 
+// A normal map's texel as the normal it stands for, not of unit length. One held in two channels (BC5) reads
+// zero in the third, which no tangent-space normal does: it is what is left of the unit.
+fn unpack_normal(texel: vec4<f32>) -> vec3<f32> {
+    let n = texel.xyz * 2.0 - 1.0;
+    return vec3<f32>(n.xy, select(n.z, sqrt(max(1.0 - dot(n.xy, n.xy), 0.0)), texel.z <= 0.0));
+}
+
 // The material at a fragment. `uv` is `surface_uv`'s and `N`, `T`, `B` are `tangent_frame`'s,
 // interpolated.
 fn evaluate_surface(
@@ -93,7 +100,7 @@ fn evaluate_surface(
     // ── Normal map (tangent-space → world) ────────────────────────────────
     // Flat-default map (0.5,0.5,1.0) → (0,0,1) → geometric normal unchanged.
     let normal_scale = material.emissive_and_normal_scale.w;
-    var ts_normal = textureSample(t_normal, s_diffuse, uv).xyz * 2.0 - 1.0;
+    var ts_normal = unpack_normal(textureSample(t_normal, s_diffuse, uv));
     ts_normal = vec3<f32>(ts_normal.xy * normal_scale, max(ts_normal.z, 1e-4));
     let world_normal = T * ts_normal.x + B * ts_normal.y + N * ts_normal.z;
 

@@ -3095,6 +3095,7 @@ name = "gizmo-renderer"
 version = "0.15.0"
 dependencies = [
  "ab_glyph",
+ "ash",
  "bytemuck",
  "criterion",
  "getrandom 0.3.4",

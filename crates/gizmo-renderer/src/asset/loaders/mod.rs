@@ -28,7 +28,7 @@ mod skeleton;
 
 // Submodule helpers invoked (unqualified) by `load_gltf_from_import` below.
 use animation::parse_animations;
-use images::{classify_gltf_image_srgb, upload_gltf_images};
+use images::{classify_gltf_image_srgb, gltf_normal_maps, upload_gltf_images, wants_its_texels};
 pub(crate) use images::{GltfImageKey, GpuImage};
 use material::build_gltf_materials;
 use skeleton::parse_skeletons;
@@ -271,6 +271,11 @@ impl super::AssetManager {
         // Classify each image by usage so colour maps (base/emissive) are uploaded
         // as sRGB while data maps (normal/MR/AO) stay linear, then upload.
         self.ensure_material_defaults(device, queue);
+        // (A file that asks for its texels as they are, pixel art, keeps them.)
+        let compressor = self
+            .material_defaults()
+            .and_then(|d| d.packer.compressor.clone())
+            .filter(|_| !wants_its_texels(&document));
         let srgb_flags = classify_gltf_image_srgb(&document, images.len());
         let gpu_images = upload_gltf_images(
             device,
@@ -278,7 +283,9 @@ impl super::AssetManager {
             file_path,
             &images,
             &srgb_flags,
+            &gltf_normal_maps(&document, images.len()),
             &mut self.gltf_images,
+            compressor.as_ref(),
             pace,
         )
         .await;

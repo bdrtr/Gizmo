@@ -123,6 +123,7 @@ pub mod async_assets;
 /// Auto exposure: the luminance sensor fed back into the composite pass, on the GPU.
 pub mod auto_exposure;
 pub mod backdrop;
+pub(crate) mod block_compress;
 pub mod capture;
 /// Contrast-adaptive sharpening, the last post pass.
 pub mod cas;
@@ -149,6 +150,7 @@ pub mod frustum_cull;
 pub mod fxaa;
 pub mod gi;
 pub mod gltf_model;
+pub mod gpu_memory;
 pub mod ground;
 /// Impostors culled on the GPU where they are hidden (`MeshInstances::with_occlusion_culling`): on
 /// the full path, as the forward-only one draws no impostor.

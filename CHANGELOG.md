@@ -57,6 +57,15 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Found drawing ten thousand.
 - **A crowd's instances are worked out by every core**, and every scene's are put in order before they are moved rather
   than moved into each order: 22.5 → 18.5 ms for the 50 000 pieces of ten thousand fish, and the same picture to the bit.
+- **Materials' textures are held compressed**, BC7 and, for normal maps, BC5: a quarter of the memory. They are made on
+  the GPU when a texture is loaded, in no measurable time, on any device that reads them (every desktop's). Yem holds
+  704 MB on the GPU instead of 1 413 and never more than 1 282 while loading instead of 2 042. Not compressed: under
+  256 × 256 texels, sides that are not multiples of four, a glTF file that samples `NEAREST`, lightmaps, and what the
+  game writes itself. **A shader of your own that samples `t_normal`** passes the texel through `unpack_normal`, from
+  `gizmo::material`.
+- **`gpu_memory::GpuMemory`: how much of the GPU's memory there is and is taken**, as Vulkan's driver says. Once half is
+  taken, textures are loaded at half their size a side, and past three quarters at a quarter, rather than until an
+  allocation fails. `GIZMO_GPU_MEMORY_MB` tries a game on a smaller budget.
 - **`Underwater::with_absorption`: what the water takes, by channel.** It was the clear sea's whatever the water's colour,
   so a red sea's sand was turquoise and a red coral eight metres off was brown. `Underwater::SEA` is the default, and
   draws what was drawn. Found writing Yem.
