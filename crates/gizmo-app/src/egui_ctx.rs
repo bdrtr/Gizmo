@@ -530,7 +530,7 @@ mod egui_frame_ownership_tests {
     fn the_skipped_frame_still_absorbs_its_egui_output() {
         let src = include_str!("windowed/event.rs");
         let skip = src
-            .find("match acquire_backbuffer(renderer) {")
+            .find("match at_the_display(|| acquire_backbuffer(renderer)) {")
             .expect("the frame loop still skips through acquire_backbuffer");
         let epilogue_end = src[skip..]
             .find("};")

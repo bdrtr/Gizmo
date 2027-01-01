@@ -19,9 +19,10 @@ use gizmo_renderer::RenderContext;
 /// ([`App::set_render`](crate::App::set_render), [`App::set_simple_render`](crate::App::set_simple_render))
 /// cannot be split this way, and runs whole at the sync point.
 ///
-/// `prepare` runs on every frame the loop runs, including one whose swapchain image could not be
-/// acquired and so is never drawn: what it does to the game world is part of the game's frame, not
-/// of the picture.
+/// `prepare` runs on every frame the loop hands to a draw, including one whose swapchain image could
+/// not be acquired and so is never drawn: what it does to the game world is part of the game's frame,
+/// not of the picture. A frame played while the last draw still waits for the display is not handed to
+/// one: [`undrawn`](Self::undrawn) runs in its place.
 ///
 /// On native targets the draw runs on a render thread, overlapping the next frame's update, unless
 /// the app asks otherwise with [`App::with_render_thread`](crate::App::with_render_thread)`(false)`;
@@ -33,6 +34,14 @@ pub trait RenderStage: ConditionalSend + 'static {
     /// At the sync point: everything the frame does with the game world and the renderer before
     /// the draw — including keeping what the draw will need.
     fn prepare(&mut self, game: &mut World, renderer: &mut Renderer);
+
+    /// What a frame does with the game world when it is played and not drawn, the stage being away
+    /// with a draw that waits for the display (a covered window): the part of
+    /// [`prepare`](Self::prepare) that is the game's — clocks, sounds — and not the picture's.
+    /// Nothing by default. Asked for once, when the stage is installed.
+    fn undrawn(&self) -> fn(&mut World) {
+        |_| {}
+    }
 
     /// The draw, from what [`prepare`](Self::prepare) kept, into `view`.
     fn draw(

@@ -1649,6 +1649,18 @@ pub fn advance_frame_clocks(world: &mut World) {
     crate::renderer::screen_fade::screen_fade_system(world, real_dt);
 }
 
+/// What a frame that is not drawn still does to the game's world: its clocks
+/// ([`advance_frame_clocks`]), its sounds, and the end of its debug lines — a line drawn every frame is
+/// one line, not one more per frame for the whole run. A headless run's frames
+/// ([`HeadlessFrames`](crate::simple::HeadlessFrames)), and the windowed ones nobody sees
+/// (`RenderStage::undrawn`).
+pub(crate) fn undrawn_frame(world: &mut World) {
+    advance_frame_clocks(world);
+    #[cfg(feature = "audio")]
+    crate::systems::audio::game_audio_frame(world);
+    end_debug_line_frame(world);
+}
+
 /// The part of a frame that happens **once**, however many cameras then draw it, and **everything a
 /// frame writes that the game can see**: meshes for terrains, cloth and soft bodies, the frame
 /// clocks ([`advance_frame_clocks`]: tweens, typewriters, camera shakes, the screen fade),

@@ -494,15 +494,9 @@ impl HeadlessFrames {
         );
         update(&mut self.world, &mut self.state, dt, &self.input);
         self.world.apply_commands();
-        // What the draw path advances once a frame and game logic waits on: tweens, typewriters,
-        // the screen fade (`zindan` takes the stairs when its fade has gone dark).
-        crate::systems::render::advance_frame_clocks(&mut self.world);
-        // The game's sounds, as `RenderWorld::prepare` runs them in a window.
-        #[cfg(feature = "audio")]
-        crate::systems::audio::game_audio_frame(&mut self.world);
-        // And the frame's debug lines end, as `prepare_frame` ends them before a draw: a line drawn
-        // every frame is one line, not one more per frame for the whole run.
-        crate::systems::render::end_debug_line_frame(&mut self.world);
+        // What the draw path does to the game's world (`zindan` takes the stairs when its fade has
+        // gone dark).
+        crate::systems::render::undrawn_frame(&mut self.world);
         // The windowed loop ends a frame by turning this frame's edges into history: a key pressed
         // between two frames is "just pressed" for one frame, then only held.
         self.input.begin_frame();

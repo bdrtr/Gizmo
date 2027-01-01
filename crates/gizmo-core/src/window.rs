@@ -138,8 +138,8 @@ pub struct SafeArea {
 ///
 /// The windowed app writes it from the platform: the window's occlusion (`WindowEvent::Occluded`, which
 /// a browser gives from the tab's visibility) and, on Android, the app going to the background and
-/// coming back. A platform that never reports occlusion leaves it visible. No resource reads as
-/// visible.
+/// coming back. Where the platform does not say (Wayland, Windows), a window whose frames the display
+/// has not taken for a second is hidden, until it takes one. No resource reads as visible.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub struct WindowVisibility {

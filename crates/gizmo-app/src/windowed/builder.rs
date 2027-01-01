@@ -49,6 +49,12 @@ impl<State: 'static> App<State> {
             handed_at: None,
             frame_ended_at: None,
             next_frame_at: None,
+            unseen: Default::default(),
+            asked_at: None,
+            resized: None,
+            undrawn: |_| {},
+            #[cfg(feature = "egui")]
+            kept_textures: Default::default(),
             // The window is made with the platform's free, visible arrow.
             applied_cursor: Some(super::AppliedCursor::initial()),
             custom_cursors: std::collections::HashMap::new(),
@@ -402,6 +408,7 @@ impl<State: 'static> App<State> {
     /// could not be acquired, too — what it does to the game world does not depend on whether the
     /// window could be drawn to.
     pub fn set_render_stage(mut self, stage: impl RenderStage) -> Self {
+        self.undrawn = stage.undrawn();
         self.render = RenderHook::Stage(Box::new(stage));
         self
     }

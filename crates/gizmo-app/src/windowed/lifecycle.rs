@@ -135,8 +135,22 @@ impl<State: 'static> App<State> {
             // panic is at a sync point — dropping the pipeline joins the thread and has to discard
             // one — and the renderer, whose surface holds the window, goes before the window does.
             // On macOS the last handle on a window must not be dropped off the main thread.
+            #[cfg(feature = "egui")]
+            self.kept_textures.clear();
             if let Some(mut gpu) = self.gpu.take() {
-                gpu.sync();
+                // A draw held by a display that shows the window to nobody may never finish, and the
+                // game was asked to quit: it is left to the end of the process, with what it holds.
+                while !gpu.sync_within(std::time::Duration::from_millis(100)) {
+                    if super::unseen::waited()
+                        .is_some_and(|w| w > std::time::Duration::from_secs(2))
+                    {
+                        tracing::warn!(
+                            "[App::run] the last frame was never shown; quitting without it"
+                        );
+                        std::mem::forget(gpu);
+                        break;
+                    }
+                }
             }
             ran?;
             tracing::info!("[App::run] event loop exited");
