@@ -8,7 +8,7 @@
 
 // The scene block is the one `common.wgsl` declares, all of it: a partial copy here stopped at
 // `num_lights`, and the scene's rain (`wetness`) lies past it.
-#import gizmo::common::{project, SceneUniforms, instance_keeps, dielectric_f0, BAKED_SURFACE, fog_exempt}
+#import gizmo::common::{project, SceneUniforms, instance_keeps, dielectric_f0, BAKED_SURFACE, fog_exempt, pack_tint_hue}
 #ifdef COMPACT
 #import gizmo::compact::{CompactInstance, compact_color, compact_model}
 #endif
@@ -20,7 +20,7 @@
 #import gizmo::surface::{SurfaceInput}
 #import gizmo::custom_surface::{material_surface}
 #else
-#import gizmo::material::{evaluate_surface, surface_uv, baked_light, base_colour}
+#import gizmo::material::{evaluate_surface, evaluate_relief, relief_at, surface_uv, baked_light, base_colour}
 #endif
 
 fn inverse_transpose_3x3(m: mat3x3<f32>) -> mat3x3<f32> {
@@ -274,7 +274,8 @@ fn vs_main(@builtin(instance_index) instance_idx: u32, input: VertexInput) -> Ve
 //   RT2  world_position   Rgba16Float  — rgb=pos,     a=written-flag + packed subsurface/anisotropy
 //   RT3  world_tangent    Rgba16Float  — rgb=tangent, a=handedness + packed clear-coat
 //   RT4  velocity         Rgba16Float  — xy = screen-UV motion since last frame (`crate::motion`),
-//                                        zw = the specular tint's hue, `1 −` red and blue over luminance
+//                                        zw = the specular tint's hue, `1 −` red and blue over luminance,
+//                                        and the sun the relief keeps off (`pack_tint_hue`)
 //   RT5  emissive         Rgba16Float  — emitted light, added unlit after lighting; a = F0 × the tint's
 //                                        luminance, negative for no shadows (48 bytes in all)
 struct GBufferOut {
@@ -287,6 +288,18 @@ struct GBufferOut {
     // RT5: emitted light, linear HDR.
     @location(5) emissive:         vec4<f32>,
 };
+
+// Towards the viewer from `world_position`, and towards the sun: what the surface's relief is looked at and lit
+// by (`SurfaceInput::to_viewer`, `to_sun`).
+fn to_viewer(world_position: vec3<f32>) -> vec3<f32> {
+    // An orthographic projection leaves `w` at 1: every ray runs the way the camera looks.
+    let parallel = scene.view_proj[0].w == 0.0 && scene.view_proj[1].w == 0.0 && scene.view_proj[2].w == 0.0;
+    return select(scene.camera_pos.xyz - world_position, -scene.camera_forward.xyz, parallel);
+}
+
+fn to_sun() -> vec3<f32> {
+    return select(vec3<f32>(0.0), -scene.sun_direction.xyz, scene.sun_direction.w > 0.5);
+}
 
 // What the material is at this fragment: the engine's own, or the game's `material_surface`.
 fn fragment_surface(in: VertexOutput, front: bool) -> Surface {
@@ -309,10 +322,13 @@ fn fragment_surface(in: VertexOutput, front: bool) -> Surface {
     input.time = scene.cascade_params.z;
     input.camera_position = scene.camera_pos.xyz;
     input.behind_distance = -1.0;
+    input.to_viewer = to_viewer(in.world_position);
+    input.to_sun = to_sun();
     return material_surface(input);
 #else
-    return evaluate_surface(
-        in.tex_coords.xy, in.base_layer.x, in.normal, in.world_tangent.xyz, in.bitangent, in.color.rgb, in.inst_albedo, in.inst_pbr, in.inst_emissive.xyz,
+    return evaluate_relief(
+        relief_at(in.tex_coords.xy, in.world_position, in.normal, to_viewer(in.world_position), to_sun()),
+        in.base_layer.x, in.normal, in.world_tangent.xyz, in.bitangent, in.color.rgb, in.inst_albedo, in.inst_pbr, in.inst_emissive.xyz,
     );
 #endif
 }
@@ -429,9 +445,12 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> GBufferOut {
 #else
     let baked = baked_light(in.tex_coords.zw);
 #endif
+    // Under a height map what is seen is a point past the mesh (`Surface::beyond`), and it is that point
+    // the last frame's camera saw somewhere. On this frame's ray it is the same pixel.
+    let past = -normalize(to_viewer(in.world_position)) * surface.beyond;
     return lit_gbuffer(
         surface, front, in.world_tangent, in.inst_pbr, in.inst_coat_keep.x, baked, in.world_position,
-        in.base_layer.z != 0u, in.motion_now, in.motion_before, in.inst_tint, in.inst_emissive.w,
+        in.base_layer.z != 0u, in.motion_now, in.motion_before + motion.prev_view_proj * vec4<f32>(past, 0.0), in.inst_tint, in.inst_emissive.w,
     );
 }
 
@@ -509,7 +528,7 @@ fn lit_gbuffer(
     let tint = max(inst_tint, vec3<f32>(0.0));
     let tint_luminance = max(dot(tint, vec3<f32>(0.2126, 0.7152, 0.0722)), 1e-4);
     let hue = tint / tint_luminance;
-    out.velocity   = vec4<f32>((now_ndc - before_ndc) * vec2<f32>(0.5, -0.5), 1.0 - hue.r, 1.0 - hue.b);
+    out.velocity   = vec4<f32>((now_ndc - before_ndc) * vec2<f32>(0.5, -0.5), pack_tint_hue(hue.rb, surface.sun_shade));
     // .w: the F0 (`Material::reflectance`) times the tint's luminance, negative when
     // `MeshRenderer::receives_shadows == false`. The lighting pass reads both; see `dielectric_f0`.
     let f0 = dielectric_f0(f0_packed) * tint_luminance;

@@ -9,6 +9,9 @@
 //! A material whose metallic-roughness map is its occlusion map too — an ORM texture, the way most
 //! glTF exporters write them — needs nothing drawn: its red is the occlusion already.
 //!
+//! **A height map rides the alpha** ([`MaterialMaps::height`](crate::components::MaterialMaps::height)),
+//! which nothing else uses, for the same reason.
+//!
 //! **A surface's own textures are one array** ([`MaterialPacker::layers`]) at the slot occlusion
 //! left, binding 5: what a custom surface (`MaterialType::CustomSurface`) or a shader graph samples
 //! beyond the engine's maps — a terrain's grass, rock and sand. Its layers are drawn at the size of
@@ -69,6 +72,7 @@ impl MaterialPacker {
                     },
                     count: None,
                 },
+                texture(4),
             ],
         });
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -132,16 +136,17 @@ impl MaterialPacker {
     }
 
     /// The ORM texture of an occlusion map and a metallic-roughness map (white for either a material
-    /// does not have): red the occlusion, green and blue the metallic-roughness map's, at the size
-    /// of the larger, mipmapped.
+    /// does not have), and its height map in the alpha: red the occlusion, green and blue the
+    /// metallic-roughness map's, at the size of the largest, mipmapped.
     pub(crate) fn orm(
         &self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         occlusion: &wgpu::TextureView,
         metallic_roughness: &wgpu::TextureView,
+        height_map: &wgpu::TextureView,
     ) -> wgpu::TextureView {
-        let (width, height) = largest(&[occlusion, metallic_roughness]);
+        let (width, height) = largest(&[occlusion, metallic_roughness, height_map]);
         let texture = target(device, "material_orm", width, height, 1, ORM_FORMAT);
         let mips = mip_level_count(width, height);
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -151,7 +156,7 @@ impl MaterialPacker {
             device,
             &mut encoder,
             &self.orm,
-            (occlusion, metallic_roughness),
+            (occlusion, metallic_roughness, height_map),
             &texture,
             0,
             (width, height),
@@ -197,7 +202,7 @@ impl MaterialPacker {
                 device,
                 &mut encoder,
                 &self.copy,
-                (source, source),
+                (source, source, source),
                 &texture,
                 layer,
                 (width, height),
@@ -232,7 +237,7 @@ impl MaterialPacker {
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
         pipeline: &wgpu::RenderPipeline,
-        (first, second): (&wgpu::TextureView, &wgpu::TextureView),
+        (first, second, third): (&wgpu::TextureView, &wgpu::TextureView, &wgpu::TextureView),
         texture: &wgpu::Texture,
         layer: u32,
         (width, height): (u32, u32),
@@ -262,6 +267,10 @@ impl MaterialPacker {
                 wgpu::BindGroupEntry {
                     binding: 3,
                     resource: size.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(third),
                 },
             ],
         });
@@ -411,7 +420,7 @@ mod tests {
 
     /// The ORM texture is the occlusion map's red with the metallic-roughness map's green and blue,
     /// at the larger of the two sizes, every texel and every level: a 4×4 occlusion map and an 8×2
-    /// metallic-roughness map make an 8×4.
+    /// metallic-roughness map make an 8×4. Its alpha is the height map's red.
     #[test]
     fn the_orm_texture_is_occlusion_red_and_the_maps_green_and_blue() {
         let _gpu = crate::test_gpu::gpu_lock();
@@ -422,11 +431,12 @@ mod tests {
         let packer = MaterialPacker::new(&device);
         let ao = solid(&device, &queue, (4, 4), [64, 9, 9, 9], ORM_FORMAT);
         let mr = solid(&device, &queue, (8, 2), [9, 128, 192, 9], ORM_FORMAT);
-        let orm = packer.orm(&device, &queue, &ao, &mr);
+        let height = solid(&device, &queue, (2, 2), [77, 9, 9, 9], ORM_FORMAT);
+        let orm = packer.orm(&device, &queue, &ao, &mr, &height);
         assert_eq!((orm.texture().width(), orm.texture().height()), (8, 4));
         for level in 0..orm.texture().mip_level_count() {
             for t in read(&device, &queue, &orm, 0, level) {
-                assert_eq!(t, [64, 128, 192, 255], "level {level}");
+                assert_eq!(t, [64, 128, 192, 77], "level {level}");
             }
         }
     }

@@ -532,6 +532,7 @@ impl super::AssetManager {
         );
         let emissive = view(&maps.emissive, true, Texels::Colours, "emissive");
         let occlusion = view(&maps.occlusion, false, Texels::Colours, "occlusion");
+        let height = view(&maps.height, false, Texels::Colours, "height");
         // Baked light is a quantity of light, not a colour on a surface: read linear.
         let lightmap = view(&maps.lightmap, false, Texels::Exact, "lightmap");
         // The surface's own textures, one array (`material_pack`). A texture that does not load is
@@ -582,6 +583,9 @@ impl super::AssetManager {
         }
         if let Some(v) = occlusion.as_deref() {
             builder = builder.occlusion(v);
+        }
+        if let Some(v) = height.as_deref() {
+            builder = builder.height(v);
         }
         if let Some(v) = lightmap.as_deref() {
             builder = builder.lightmap(v);

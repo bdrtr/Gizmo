@@ -81,6 +81,7 @@ kurar.
 | Ağ: küp, küre, kendi üçgenlerin | `Mesh`, `MeshData`, `MeshRenderer`, `AssetManager` | |
 | Görünmez yapma | `IsHidden` | Altındakilerle birlikte |
 | PBR malzeme | `Material`, `MaterialDesc`, `MaterialMaps` | |
+| Yüzey kabartması (yükseklik haritası) | `MaterialMaps::with_height` | Girintiler yakından gerçekten derin görünür, çukura güneş gölgesi düşer; ağın dış çizgisi düz kalır, uzakta söner |
 | glTF / GLB model | `GltfModel` | Dosya adı yeter; canlandırmasıyla gelir |
 | Modeli önceden yükleme | `ModelPreloads` | |
 | Kendi yüzey gölgelendiricin | `CustomMaterial`, `Renderer::add_surface_material` | |

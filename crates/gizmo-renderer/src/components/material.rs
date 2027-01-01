@@ -355,7 +355,7 @@ pub fn reflectance_from_ior(ior: f32) -> f32 {
 /// applies — what [`Material::maps`] and [`MaterialDesc::maps`] hold, and what a scene saves.
 ///
 /// A path is read as [`Material::texture_source`] is (a file, an embedded asset or an asset's
-/// UUID). The normal, metallic-roughness and occlusion maps are data and are read linear; the
+/// UUID). The normal, metallic-roughness, occlusion and height maps are data and are read linear; the
 /// emissive map and the surface's own textures are colours and are read as sRGB, as the base colour
 /// is. A map that is `None`, or does not load, is the neutral one: flat, white, white, white.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -380,6 +380,16 @@ pub struct MaterialMaps {
     pub occlusion: Option<String>,
     /// How much of the occlusion map applies: 0 none, 1 all. glTF's `occlusionTexture.strength`.
     pub occlusion_strength: f32,
+    /// **The surface's relief**, as a picture: how high it stands at each texel, in red, white at the
+    /// mesh and black [`height_depth`](Self::height_depth) under it — what scanned materials call a
+    /// displacement map. The mesh stays as it is; the eye's ray is followed down into the texture
+    /// (parallax occlusion), so that from close by the crests stand in front of the hollows and throw the
+    /// sun's shadow into them. The mesh's outline stays flat, and so does the shadow it casts. Fades out
+    /// where the relief is under a pixel or so.
+    pub height: Option<String>,
+    /// How deep the height map's black lies under its white, in metres, whatever the texture's tiling
+    /// or the instance's scale. 0 is flat.
+    pub height_depth: f32,
     /// **Baked light**, as a picture: the light that reaches the surface from everything static —
     /// the sun bouncing off the walls, the lamps that never move — worked out ahead of time, in a
     /// baking tool, and laid over the mesh's **second** UV set (`Vertex::lightmap_uv`, glTF's
@@ -497,6 +507,8 @@ impl Default for MaterialMaps {
             emissive_factor: gizmo_math::Vec3::ONE,
             occlusion: None,
             occlusion_strength: 1.0,
+            height: None,
+            height_depth: 0.02,
             lightmap: None,
             lightmap_intensity: 1.0,
             uv_scale: [1.0, 1.0],
@@ -556,6 +568,7 @@ impl MaterialMaps {
             && self.metallic_roughness.is_none()
             && self.emissive.is_none()
             && self.occlusion.is_none()
+            && self.height.is_none()
             && self.lightmap.is_none()
             && self.surface.is_empty()
     }
@@ -582,6 +595,11 @@ impl MaterialMaps {
         )
         .with_lightmap(if self.lightmap.is_some() {
             self.lightmap_intensity
+        } else {
+            0.0
+        })
+        .with_relief(if self.height.is_some() {
+            self.height_depth
         } else {
             0.0
         })
@@ -623,6 +641,14 @@ impl MaterialMaps {
     pub fn with_occlusion(mut self, path: impl Into<String>, strength: f32) -> Self {
         self.occlusion = Some(path.into());
         self.occlusion_strength = strength;
+        self
+    }
+
+    /// A height map, its black `depth` metres under its white — see [`height`](Self::height).
+    #[must_use]
+    pub fn with_height(mut self, path: impl Into<String>, depth: f32) -> Self {
+        self.height = Some(path.into());
+        self.height_depth = depth;
         self
     }
 

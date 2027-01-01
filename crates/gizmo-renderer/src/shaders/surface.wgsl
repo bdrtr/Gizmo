@@ -26,6 +26,13 @@ struct Surface {
     // (`SurfaceInput::behind_distance`), and `albedo` is the colour the volume scatters where it is
     // too deep to see through — lit, so dark at night. Read only where there is a frame behind.
     absorption: vec3<f32>,
+    // How much of the sun the surface's own relief keeps from this point, 0 to 1: a hollow behind the
+    // crest beside it (`gizmo::material::relief_at`). On top of the sun's shadow maps, which know
+    // the mesh and not its height map.
+    sun_shade: f32,
+    // How far past the mesh, along the view ray, the point seen is, in metres: the bottom of that hollow.
+    // What moves with the camera is that point, so its motion vector is taken there.
+    beyond: f32,
 };
 
 // What a game's `material_surface` is handed: everything the engine's own material reads at a
@@ -69,6 +76,11 @@ struct SurfaceInput {
     // whose material lets light through, `Material::transmission`); `-1.0` everywhere else, and a
     // very large number where there is nothing behind but sky.
     behind_distance: f32,
+    // Towards the viewer from here — the camera, or against where an orthographic one looks — and
+    // towards the sun: neither of unit length, and zero where the pass has none (a shadow map looks
+    // from no eye; a scene may have no sun).
+    to_viewer: vec3<f32>,
+    to_sun: vec3<f32>,
 };
 
 struct TangentFrame {

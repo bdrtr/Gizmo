@@ -7,7 +7,7 @@
 // fullscreen pass, the procedural environment/IBL and contact shadows. The shadow lookups — the
 // sun's and the local lights' — are common.wgsl's, handed the textures, so the forward shader takes
 // the same ones.
-#import gizmo::common::{SceneUniforms, clouds_over, cloud_shadow, LightData, dielectric_f0, light_falloff, compute_direct_lighting, compute_sphere_lighting, compute_tube_lighting, compute_rect_lighting, rotate_by_quat, spot_cone, spot_cookie_uv, light_contact_length, gizmo_cluster_index, scene_environment, apply_fog, local_shadow_layer, local_shadow_visibility, light_source_radius, receiver_axes, sun_shadow_visibility, shadow_distance_fade, BAKED_SUN_SHARE, is_baked_surface, ReceiverAxes}
+#import gizmo::common::{SceneUniforms, clouds_over, cloud_shadow, LightData, dielectric_f0, light_falloff, compute_direct_lighting, compute_sphere_lighting, compute_tube_lighting, compute_rect_lighting, rotate_by_quat, spot_cone, spot_cookie_uv, light_contact_length, gizmo_cluster_index, scene_environment, apply_fog, local_shadow_layer, local_shadow_visibility, light_source_radius, receiver_axes, sun_shadow_visibility, shadow_distance_fade, BAKED_SUN_SHARE, is_baked_surface, ReceiverAxes, unpack_tint_hue, unpack_relief_sun}
 #import gizmo::fog::height_fog
 #import gizmo::surface::{WATER_F0}
 #import gizmo::pbr_ext::{approximate_env_brdf, compute_direct_lighting_anisotropic, subsurface_ambient, anisotropic_reflection, coat_env_attenuation, coat_env_specular, layer_clear_coat, subsurface_light}
@@ -570,7 +570,8 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
     let dielectric    = textureLoad(t_emissive_gbuf, iuv, 0).w;
     // `Material::specular_tint`: the hue from RT4, green put back from a luminance of 1; RT5's F0
     // carries the luminance.
-    let hue_rb        = vec2<f32>(1.0) - textureLoad(t_velocity_gbuf, iuv, 0).zw;
+    let packed_hue    = textureLoad(t_velocity_gbuf, iuv, 0).zw;
+    let hue_rb        = unpack_tint_hue(packed_hue);
     let tint          = vec3<f32>(hue_rb.x, max((1.0 - 0.2126 * hue_rb.x - 0.0722 * hue_rb.y) / 0.7152, 0.0), hue_rb.y);
     let f0            = mix(min(vec3<f32>(dielectric_f0(dielectric)) * tint, vec3<f32>(1.0)), albedo, metallic);
 
@@ -659,6 +660,8 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
     if (scene.sun_direction.w > 0.5 && shadow_visibility > 0.0) {
         shadow_visibility = min(shadow_visibility, contact_shadow(iuv, normalize(-scene.sun_direction.xyz), scene.cluster_depth.z));
     }
+    // What the surface's own height map keeps off it (`Surface::sun_shade`).
+    shadow_visibility *= unpack_relief_sun(packed_hue);
     // The clouds' shadow, over the cascades' and past where they end.
     let cloud_light = select(1.0, cloud_shadow(world_pos, normalize(-scene.sun_direction.xyz), t_clouds, s_clouds, scene.cloud_state), scene.sun_direction.w > 0.5);
     shadow_visibility *= cloud_light;

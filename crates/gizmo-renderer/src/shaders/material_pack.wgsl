@@ -14,19 +14,21 @@ fn vs_main(@builtin(vertex_index) vertex_index: u32) -> @builtin(position) vec4<
 @group(0) @binding(2) var samp: sampler;
 // xy: the size of the level being written.
 @group(0) @binding(3) var<uniform> target_size: vec4<f32>;
+@group(0) @binding(4) var third: texture_2d<f32>;
 
 fn at(pos: vec4<f32>) -> vec2<f32> {
     return pos.xy / target_size.xy;
 }
 
 // Occlusion, roughness, metalness: glTF's ORM packing. `first` is the occlusion map (red), `second`
-// the metallic-roughness map (green and blue); either is white where a material has none.
+// the metallic-roughness map (green and blue), and in the alpha the height map, `third` (red); each is white
+// where a material has none.
 @fragment
 fn fs_orm(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let uv = at(pos);
     let ao = textureSampleLevel(first, samp, uv, 0.0).r;
     let mr = textureSampleLevel(second, samp, uv, 0.0);
-    return vec4<f32>(ao, mr.g, mr.b, 1.0);
+    return vec4<f32>(ao, mr.g, mr.b, textureSampleLevel(third, samp, uv, 0.0).r);
 }
 
 // `first` as it is, at the target's size: one layer of a surface's own textures.

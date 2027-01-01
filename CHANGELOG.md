@@ -63,6 +63,15 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   1080p and takes 37. What the transform mirrors, skinned or not, is drawn by them as well, and
   `MeshRenderer::lod_bias` moves them. An orthographic view's are by how large a thing is in it. Not for a mesh in a
   `MeshArena`, which keeps its second level. `CoarserLevel` has a field more, `mirrored_index`.
+- **`MaterialMaps::height`: a surface with a height map is seen with its relief** (parallax occlusion). White lies at the
+  mesh, black `height_depth` metres under it, whatever the tiling or the instance's scale; pebbles stand in front of the
+  hollows behind them and throw the sun's shadow into them, and the point seen moves as itself for TAA. Deferred and
+  forward (a browser's and a phone's path), in a game's own surface through `standard_surface`, keyed, saved and in the inspector. The mesh's
+  outline and the shadow it casts stay flat, and the relief fades where it is a pixel or so. In the reef corner, its sand
+  and two of its rocks: 0.6 to 0.8 ms of a 1080p frame; a material without one pays nothing measurable. `Surface` has two
+  more fields (`sun_shade`, `beyond`) and `SurfaceInput` `to_viewer` and `to_sun`; `MaterialParams` is 64 bytes, was 48.
+- **An exported game ships its lightmaps and its surfaces' own textures**: the exporter listed four of a material's maps and
+  neither of these.
 - **Water, what the wind sways and a game's own vertex stage are drawn by all their triangles** whatever `Mesh::coarser`
   says: their vertices move as they are drawn. A sea's flat grid had come down to a few triangles and its waves with it.
   A coarser list also keeps where the lightmap is read.

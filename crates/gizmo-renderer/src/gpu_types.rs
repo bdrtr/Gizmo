@@ -1068,7 +1068,7 @@ fn pack_volume(t: gizmo_math::Vec3) -> u32 {
 /// * `uv` = KHR_texture_transform (offset / rotation / scale) applied to the UV
 ///   before every map is sampled; identity when the extension is absent.
 ///
-/// std140 layout: three 16-byte vec4 slots → 48 bytes total.
+/// std140 layout: four 16-byte vec4 slots → 64 bytes total.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Pod, Zeroable)]
 pub struct MaterialParams {
@@ -1080,6 +1080,9 @@ pub struct MaterialParams {
     /// the g-buffer hard-`discard`s texels with `alpha < cutoff`); w = the lightmap's strength,
     /// 0 when the material has no lightmap ([`with_lightmap`](Self::with_lightmap)).
     pub uv_scale: [f32; 4],
+    /// x = how deep the height map's black lies under its white, metres; 0 when the material has none
+    /// ([`with_relief`](Self::with_relief)). yzw unused.
+    pub relief: [f32; 4],
 }
 
 impl Default for MaterialParams {
@@ -1090,6 +1093,7 @@ impl Default for MaterialParams {
             emissive_and_normal_scale: [0.0, 0.0, 0.0, 1.0],
             occlusion_uv_rot_offset: [1.0, 0.0, 0.0, 0.0],
             uv_scale: [1.0, 1.0, 0.0, 0.0],
+            relief: [0.0; 4],
         }
     }
 }
@@ -1103,7 +1107,14 @@ impl MaterialParams {
         self
     }
 
-    /// Packs the glTF factors into the three `vec4` slots the shader reads, in the order
+    /// With a height map this many metres deep. 0 is none.
+    #[must_use]
+    pub fn with_relief(mut self, depth: f32) -> Self {
+        self.relief[0] = depth.max(0.0);
+        self
+    }
+
+    /// Packs the glTF factors into the first three `vec4` slots the shader reads, in the order
     /// documented on the fields.
     pub fn new(
         emissive: [f32; 3],
@@ -1116,6 +1127,7 @@ impl MaterialParams {
             emissive_and_normal_scale: [emissive[0], emissive[1], emissive[2], normal_scale],
             occlusion_uv_rot_offset: [occlusion_strength, uv.rotation, uv.offset[0], uv.offset[1]],
             uv_scale: [uv.scale[0], uv.scale[1], alpha_cutoff, 0.0],
+            relief: [0.0; 4],
         }
     }
 }
@@ -1315,8 +1327,8 @@ mod tests {
         assert_eq!(std::mem::size_of::<InstanceRaw>(), 176, "InstanceRaw");
         assert_eq!(
             std::mem::size_of::<MaterialParams>(),
-            48,
-            "MaterialParams = 3×vec4"
+            64,
+            "MaterialParams = 4×vec4"
         );
         assert_eq!(
             std::mem::size_of::<LocalShadowLayerRaw>(),

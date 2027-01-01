@@ -335,10 +335,15 @@ fn audit_scene_assets(world: &World, project_root: &std::path::Path) -> Vec<Miss
                 ("Metal-pürüzlülük haritası", &d.maps.metallic_roughness),
                 ("Emisyon haritası", &d.maps.emissive),
                 ("Oklüzyon haritası", &d.maps.occlusion),
+                ("Yükseklik haritası", &d.maps.height),
+                ("Işık haritası", &d.maps.lightmap),
             ] {
                 if let Some(t) = map {
                     refs.push((what.into(), t.clone(), RefKind::Texture));
                 }
+            }
+            for t in &d.maps.surface {
+                refs.push(("Yüzey dokusu".into(), t.clone(), RefKind::Texture));
             }
         }
     }

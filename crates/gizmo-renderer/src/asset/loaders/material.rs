@@ -335,7 +335,7 @@ pub(super) fn build_gltf_materials(
                 {
                     mr_view
                 } else {
-                    packed = defaults.packer.orm(device, queue, ao_view, mr_view);
+                    packed = defaults.packer.orm(device, queue, ao_view, mr_view, &defaults.white_view);
                     &packed
                 };
                 crate::asset::AssetManager::assemble_material_bind_group(
@@ -369,7 +369,10 @@ pub(super) fn build_gltf_materials(
                 emissive_factor: gizmo_math::Vec3::from(emissive),
                 occlusion: key(material.occlusion_texture().map(|t| t.texture().source().index())),
                 occlusion_strength,
-                // glTF has no lightmap of its own: a baking tool's goes on the material afterwards.
+                // glTF has no height map.
+                height: None,
+                height_depth: crate::components::MaterialMaps::default().height_depth,
+                // Nor a lightmap of its own: a baking tool's goes on the material afterwards.
                 lightmap: None,
                 lightmap_intensity: 1.0,
                 uv_scale: uv_transform.scale,

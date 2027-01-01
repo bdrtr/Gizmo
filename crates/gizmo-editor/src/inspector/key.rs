@@ -357,6 +357,7 @@ pub(crate) mod tests {
             .with_emissive("e.png", Vec3::ONE)
             .with_lightmap("l.png", 1.0);
         m.maps.occlusion = Some("o.png".into());
+        m.maps.height = Some("h.png".into());
         world.add_component(e, m);
         world.add_component(
             e,

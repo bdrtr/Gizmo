@@ -1494,3 +1494,21 @@ fn inverse_mat4(m: mat4x4<f32>) -> mat4x4<f32> {
         vec4<f32>(t14 * idet, t24 * idet, t34 * idet, t44 * idet)
     );
 }
+
+// ── RT4's `zw` ─────────────────────────────────────────────────────────────────────────────────
+// The specular tint's hue, `1 −` its red and its blue over their luminance, and above the red, in steps
+// of 5 (the red is between -3.71 and 1), how much of the sun the surface's own relief keeps off it
+// (`Surface::sun_shade`) in fifteenths. Zero is a white tint and no shade: a target nothing wrote.
+fn pack_tint_hue(hue_rb: vec2<f32>, sun_shade: f32) -> vec2<f32> {
+    return vec2<f32>(1.0 - hue_rb.x + 5.0 * round(clamp(sun_shade, 0.0, 1.0) * 15.0), 1.0 - hue_rb.y);
+}
+
+// The hue's red and blue out of it.
+fn unpack_tint_hue(packed: vec2<f32>) -> vec2<f32> {
+    return vec2<f32>(1.0 - (packed.x - 5.0 * floor((packed.x + 3.85) / 5.0)), 1.0 - packed.y);
+}
+
+// The sun's share the relief lets through.
+fn unpack_relief_sun(packed: vec2<f32>) -> f32 {
+    return 1.0 - clamp(floor((packed.x + 3.85) / 5.0) / 15.0, 0.0, 1.0);
+}

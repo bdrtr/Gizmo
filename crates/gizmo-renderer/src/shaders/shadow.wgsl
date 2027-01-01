@@ -220,6 +220,9 @@ fn fragment_surface(in: VertexOutput, front: bool) -> Surface {
     input.time = shadow_vs.params.x;
     input.camera_position = shadow_vs.camera_position.xyz;
     input.behind_distance = -1.0;
+    // No eye looks through a shadow map: the mesh casts, not its height map.
+    input.to_viewer = vec3<f32>(0.0);
+    input.to_sun = vec3<f32>(0.0);
     return material_surface(input);
 #else
     return evaluate_surface(

@@ -16,14 +16,16 @@ struct MaterialParams {
     occlusion_uv_rot_offset: vec4<f32>,
     // xy = UV scale; z = alpha cutoff (glTF Mask; 0 = no cutout); w = lightmap strength (0 = none).
     uv_scale: vec4<f32>,
+    // x = how deep the height map's black lies under its white, metres (0 = no height map).
+    relief: vec4<f32>,
 };
 
 @group(1) @binding(0) var t_diffuse:  texture_2d<f32>;
 @group(1) @binding(1) var s_diffuse:  sampler;
 @group(1) @binding(2) var t_normal:   texture_2d<f32>;
-// r=occlusion, g=roughness, b=metallic: glTF's ORM. The group has no occlusion texture of its own —
+// r=occlusion, g=roughness, b=metallic: glTF's ORM, and a=height (`relief_at`). The group has no occlusion texture of its own —
 // WebGPU's 16 textures a stage had one left on the forward-only path — and a material's occlusion map
-// is drawn into this one's red (`material_pack.rs`).
+// is drawn into this one's red, its height map into the alpha (`material_pack.rs`).
 @group(1) @binding(3) var t_mr:       texture_2d<f32>;
 @group(1) @binding(4) var t_emissive: texture_2d<f32>;
 // The surface's own textures, one per layer (`MaterialMaps::surface`): what a custom surface or a
@@ -81,10 +83,131 @@ fn unpack_normal(texel: vec4<f32>) -> vec3<f32> {
     return vec3<f32>(n.xy, select(n.z, sqrt(max(1.0 - dot(n.xy, n.xy), 0.0)), texel.z <= 0.0));
 }
 
+// Where the eye meets a surface with a height map (`MaterialMaps::height`), and what its maps are read by.
+struct Relief {
+    uv: vec2<f32>,
+    // How the mesh's own coordinate runs across the neighbouring pixels: `uv` jumps from crest to hollow,
+    // and a mip level taken from a jump is the smallest one — a line of grey along every edge.
+    dx: vec2<f32>,
+    dy: vec2<f32>,
+    // Whether `uv` is anywhere but where the mesh put it.
+    moved: bool,
+    // `Surface::sun_shade` and `Surface::beyond`.
+    sun_shade: f32,
+    beyond: f32,
+};
+
+// A surface seen where its mesh is: no height map asked.
+fn no_relief(uv: vec2<f32>) -> Relief {
+    return Relief(uv, vec2<f32>(0.0), vec2<f32>(0.0), false, 0.0, 0.0);
+}
+
+// How far under the mesh the surface lies at `uv`: 0 at it, 1 at the height map's black.
+fn sunk_at(uv: vec2<f32>, level: f32) -> f32 {
+    return 1.0 - textureSampleLevel(t_mr, s_diffuse, uv, level).a;
+}
+
+// **Parallax occlusion.** The mesh stays flat; the height map says how deep the surface lies under each
+// point of it, and the ray from the eye is followed down until it is under that surface: what is seen is
+// the texture there. Then from there towards the sun, for the shadow a crest throws into the hollow
+// beside it.
+//
+// How the texture lies on the surface is worked out from the triangle itself — how position and coordinate
+// run across a pixel — rather than from the tangents: so the depth is in metres whatever the tiling, the
+// UV transform, the instance's scale or a mirrored half, and a mesh without tangents has it too.
+//
+// A hollow less than a pixel across is nothing to see and costs as much to look for, so the relief lies down
+// with distance and past that is not looked for at all.
+fn relief_at(uv: vec2<f32>, world_position: vec3<f32>, N: vec3<f32>, to_viewer: vec3<f32>, to_sun: vec3<f32>) -> Relief {
+    var out = no_relief(uv);
+    // Outside the branch: derivatives are taken where every pixel of the four is.
+    out.dx = dpdx(uv);
+    out.dy = dpdy(uv);
+    let px = dpdx(world_position);
+    let py = dpdy(world_position);
+    if (material.relief.x > 0.0 && dot(to_viewer, to_viewer) > 0.0) {
+        let n = N / max(length(N), 1e-6);
+        let view = normalize(to_viewer);
+        let facing = dot(n, view);
+        // The triangle's plane, times its area under the pixel.
+        let plane = cross(px, py);
+        let area2 = dot(plane, plane);
+        // A pixel's width on the surface, the way it is not stretched by the slant.
+        let pixel = sqrt(min(dot(px, px), dot(py, py)));
+        let depth = material.relief.x * smoothstep(1.0, 4.0, material.relief.x / max(pixel, 1e-9));
+        if (facing > 0.02 && area2 > 0.0 && depth > 0.0) {
+            // Which way u and v grow along the surface, and how fast: u = dot(along_u, metres).
+            let a = cross(py, plane) / area2;
+            let b = cross(plane, px) / area2;
+            let along_u = a * out.dx.x + b * out.dy.x;
+            let along_v = a * out.dx.y + b * out.dy.y;
+            // (At the very edge of a shape the ray would run on for ever: no longer than at 9 degrees.)
+            let down = depth / max(facing, 0.15);
+            let run = -vec2<f32>(dot(along_u, view), dot(along_v, view)) * down;
+
+            let size = vec2<f32>(textureDimensions(t_mr));
+            let sx = out.dx * size;
+            let sy = out.dy * size;
+            let level = max(0.25 * log2(max(dot(sx, sx) * dot(sy, sy), 1e-12)), 0.0);
+            // A step a texel and a half, no more than thirty-two of them.
+            let texels = length(run * size) * exp2(-level);
+            let steps = clamp(ceil(texels / 1.5), 4.0, 32.0);
+            var before = 0.0;
+            var at = 0.0;
+            for (var i = 0.0; i < steps; i += 1.0) {
+                if (at >= sunk_at(uv + run * at, level)) { break; }
+                before = at;
+                at = min(at + 1.0 / steps, 1.0);
+            }
+            // Between the last step above the surface and the first under it.
+            for (var i = 0; i < 4; i++) {
+                let middle = 0.5 * (before + at);
+                if (middle >= sunk_at(uv + run * middle, level)) { at = middle; } else { before = middle; }
+            }
+            out.uv = uv + run * at;
+            out.moved = true;
+            out.beyond = down * at;
+
+            let sun = to_sun / max(length(to_sun), 1e-6);
+            let rise = dot(n, sun);
+            if (rise > 0.0 && at > 0.02) {
+                let over = vec2<f32>(dot(along_u, sun), dot(along_v, sun)) * (depth / max(rise, 0.15));
+                let reach = length(over * size) * exp2(-level) * at;
+                let taps = clamp(ceil(reach / 1.5), 4.0, 16.0);
+                var shade = 0.0;
+                for (var i = 1.0; i < taps; i += 1.0) {
+                    let up = at * i / taps;
+                    // How far the surface stands over the ray to the sun, against how far off it is: an
+                    // edge near by is sharp and a far one soft.
+                    let higher = (at - up) - sunk_at(out.uv + over * up, level) - 0.01;
+                    shade = max(shade, higher / up * 5.0);
+                }
+                out.sun_shade = clamp(shade, 0.0, 1.0);
+            }
+        }
+    }
+    return out;
+}
+
 // The material at a fragment. `uv` is `surface_uv`'s and `N`, `T`, `B` are `tangent_frame`'s,
-// interpolated.
+// interpolated. Where the mesh is: `evaluate_relief` is where its height map puts it.
 fn evaluate_surface(
     uv: vec2<f32>,
+    base_layer: u32,
+    N: vec3<f32>,
+    T: vec3<f32>,
+    B: vec3<f32>,
+    vertex_color: vec3<f32>,
+    inst_albedo: vec4<f32>,
+    inst_pbr: vec4<f32>,
+    inst_emissive: vec3<f32>,
+) -> Surface {
+    return evaluate_relief(no_relief(uv), base_layer, N, T, B, vertex_color, inst_albedo, inst_pbr, inst_emissive);
+}
+
+// `evaluate_surface` at where the eye meets the surface (`relief_at`).
+fn evaluate_relief(
+    relief: Relief,
     // `InstanceRaw::texture.x`: where the base colour is (`base_colour`).
     base_layer: u32,
     N: vec3<f32>,
@@ -95,18 +218,34 @@ fn evaluate_surface(
     inst_pbr: vec4<f32>,
     inst_emissive: vec3<f32>,
 ) -> Surface {
-    let tex_color = base_colour(uv, base_layer);
+    let uv = relief.uv;
+    var tex_color = base_colour(uv, base_layer);
+    var normal_texel = textureSample(t_normal, s_diffuse, uv);
+    var mr = textureSample(t_mr, s_diffuse, uv);
+    var emissive_texel = textureSample(t_emissive, s_diffuse, uv);
+    // Read again by the mesh's own derivatives where a height map moved the coordinate (`Relief::dx`).
+    // Above, unconditionally, for the reason `baked_light` gives; only a material with a height map
+    // pays for both.
+    if (relief.moved) {
+        if (base_layer > 0u) {
+            tex_color = textureSampleGrad(t_pool, s_diffuse, uv, i32(base_layer - 1u), relief.dx, relief.dy);
+        } else {
+            tex_color = textureSampleGrad(t_diffuse, s_diffuse, uv, relief.dx, relief.dy);
+        }
+        normal_texel = textureSampleGrad(t_normal, s_diffuse, uv, relief.dx, relief.dy);
+        mr = textureSampleGrad(t_mr, s_diffuse, uv, relief.dx, relief.dy);
+        emissive_texel = textureSampleGrad(t_emissive, s_diffuse, uv, relief.dx, relief.dy);
+    }
 
     // ── Normal map (tangent-space → world) ────────────────────────────────
     // Flat-default map (0.5,0.5,1.0) → (0,0,1) → geometric normal unchanged.
     let normal_scale = material.emissive_and_normal_scale.w;
-    var ts_normal = unpack_normal(textureSample(t_normal, s_diffuse, uv));
+    var ts_normal = unpack_normal(normal_texel);
     ts_normal = vec3<f32>(ts_normal.xy * normal_scale, max(ts_normal.z, 1e-4));
     let world_normal = T * ts_normal.x + B * ts_normal.y + N * ts_normal.z;
 
     // ── Metallic-roughness map (glTF: factor × texture) ───────────────────
     // White-default map → sampled g=b=1 → scalar factors preserved.
-    let mr = textureSample(t_mr, s_diffuse, uv);
 
     // ── Ambient occlusion (glTF: 1 + strength·(ao-1)), the ORM map's red ──
     // White-default map (r=1) → ao=1 → no darkening. The G-buffer has no channel of its own for AO,
@@ -129,7 +268,9 @@ fn evaluate_surface(
     // The material's own (`Material::emissive`, per instance) plus glTF's emissiveFactor × its texture
     // (white-default map × zero factor → nothing).
     surface.emissive = inst_emissive
-        + material.emissive_and_normal_scale.xyz * textureSample(t_emissive, s_diffuse, uv).rgb;
+        + material.emissive_and_normal_scale.xyz * emissive_texel.rgb;
+    surface.sun_shade = relief.sun_shade;
+    surface.beyond = relief.beyond;
     return surface;
 }
 
@@ -137,8 +278,8 @@ fn evaluate_surface(
 // would have drawn there, for a surface that changes some of it. The UV transform is worked out here,
 // per fragment, since the vertex stage of a custom surface cannot know what group 1 means to it.
 fn standard_surface(input: SurfaceInput) -> Surface {
-    return evaluate_surface(
-        surface_uv(input.uv),
+    return evaluate_relief(
+        relief_at(surface_uv(input.uv), input.world_position, input.N, input.to_viewer, input.to_sun),
         input.base_layer,
         input.N,
         input.T,

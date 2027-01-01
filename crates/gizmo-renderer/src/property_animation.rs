@@ -190,6 +190,14 @@ pub fn engine_properties(reg: &mut PropertyRegistry) -> Vec<PropertyError> {
     );
     taken.extend(
         reg.register::<Material, f32>(
+            "Material.maps.height_depth",
+            |m| m.maps.height_depth,
+            |m, v| m.maps.height_depth = v,
+        )
+        .err(),
+    );
+    taken.extend(
+        reg.register::<Material, f32>(
             "Material.maps.lightmap_intensity",
             |m| m.maps.lightmap_intensity,
             |m, v| m.maps.lightmap_intensity = v,

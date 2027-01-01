@@ -643,6 +643,7 @@ impl AssetManager {
             metallic_roughness: None,
             emissive: None,
             occlusion: None,
+            height: None,
             surface: None,
             params: None,
             label: None,
@@ -2090,6 +2091,7 @@ pub struct MaterialBuilder<'a> {
     metallic_roughness: Option<&'a wgpu::TextureView>,
     emissive: Option<&'a wgpu::TextureView>,
     occlusion: Option<&'a wgpu::TextureView>,
+    height: Option<&'a wgpu::TextureView>,
     surface: Option<&'a wgpu::TextureView>,
     lightmap: Option<&'a wgpu::TextureView>,
     params: Option<&'a wgpu::Buffer>,
@@ -2149,6 +2151,16 @@ impl<'a> MaterialBuilder<'a> {
         self
     }
 
+    /// The height map, read in red: how high the surface stands, white at the mesh. Shown only when the
+    /// params say how deep it is (`MaterialParams::with_relief`).
+    ///
+    /// Drawn into the metallic-roughness map's alpha, as occlusion is into its red.
+    #[must_use]
+    pub fn height(mut self, view: &'a wgpu::TextureView) -> Self {
+        self.height = Some(view);
+        self
+    }
+
     /// The surface's own textures: a 2D **array** view, each layer one of them, for a custom
     /// surface's or a shader graph's WGSL to sample at `t_surface` (`gizmo::material`). Unset, two
     /// white layers. [`AssetManager::load_material`] makes it from `MaterialMaps::surface`.
@@ -2171,7 +2183,7 @@ impl<'a> MaterialBuilder<'a> {
     /// which is also why materials built without one cannot disagree about their constants.
     ///
     /// A game's own uniforms may go here, for a shader of its own, but the buffer must hold at least
-    /// a [`MaterialParams`](crate::gpu_types::MaterialParams) (48 bytes): the engine draws a
+    /// a [`MaterialParams`](crate::gpu_types::MaterialParams) (64 bytes): the engine draws a
     /// material's group with its own shaders too — the wireframe overlay, the editor's debug views —
     /// and a smaller buffer is a validation error at that draw, far from here. [`build`](Self::build)
     /// checks it.
@@ -2220,15 +2232,16 @@ impl<'a> MaterialBuilder<'a> {
             .as_ref()
             .expect("material defaults ensured above");
         let packed;
-        let orm = match (self.occlusion, self.metallic_roughness) {
-            (None, None) => &d.white_view,
-            (Some(ao), Some(mr)) if ao.texture() == mr.texture() => mr,
-            (ao, mr) => {
+        let orm = match (self.occlusion, self.metallic_roughness, self.height) {
+            (None, None, None) => &d.white_view,
+            (Some(ao), Some(mr), None) if ao.texture() == mr.texture() => mr,
+            (ao, mr, height) => {
                 packed = d.packer.orm(
                     device,
                     queue,
                     ao.unwrap_or(&d.white_view),
                     mr.unwrap_or(&d.white_view),
+                    height.unwrap_or(&d.white_view),
                 );
                 &packed
             }

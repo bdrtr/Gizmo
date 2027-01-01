@@ -270,6 +270,17 @@ pub fn draw_material_section(
                                 ui.add(egui::Slider::new(&mut maps.occlusion_strength, 0.0..=1.0));
                             });
                         }
+                        if let Some(path) = texture_slot(ui, &mut state.borrow_mut(), "Height", maps.height.as_deref()) {
+                            maps.height = path;
+                        }
+                        if maps.height.is_some() {
+                            ui.horizontal_wrapped(|ui| {
+                                maps_key.diamond(ui, "height_depth");
+                                ui.label("Height depth:");
+                                super::key::fit_slider(ui);
+                                ui.add(egui::Slider::new(&mut maps.height_depth, 0.0..=0.5).suffix(" m"));
+                            });
+                        }
                         // Baked light, read at the mesh's second UV set (`MaterialMaps::lightmap`).
                         if let Some(path) = texture_slot(ui, &mut state.borrow_mut(), "Lightmap", maps.lightmap.as_deref()) {
                             maps.lightmap = path;

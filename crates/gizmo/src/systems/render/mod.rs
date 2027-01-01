@@ -2262,6 +2262,9 @@ mod layers_render_tests;
 mod shadow_indices_render_tests;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
+mod relief_render_tests;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod still_levels_render_tests;
 
 #[cfg(test)]

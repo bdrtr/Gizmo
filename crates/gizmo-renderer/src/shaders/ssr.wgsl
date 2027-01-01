@@ -1,6 +1,6 @@
 // SSR Raymarching Shader
 // SceneUniforms shared from gizmo::common (composed by load_shader_composed).
-#import gizmo::common::{SceneUniforms, dielectric_f0, scene_environment, is_baked_surface}
+#import gizmo::common::{SceneUniforms, dielectric_f0, scene_environment, is_baked_surface, unpack_tint_hue}
 #ifdef CLOUD_CUBES
 #import gizmo::common::{clouds_over}
 #endif
@@ -98,7 +98,7 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> Found {
     // shows nearly all of it in its own colour.
     let cos_theta = max(dot(-view_dir, normal), 0.001);
     let albedo_metallic = textureLoad(t_albedo_metallic, iuv, 0);
-    let hue_rb = vec2<f32>(1.0) - textureLoad(t_velocity_gbuf, iuv, 0).zw;
+    let hue_rb = unpack_tint_hue(textureLoad(t_velocity_gbuf, iuv, 0).zw);
     let tint = vec3<f32>(hue_rb.x, max((1.0 - 0.2126 * hue_rb.x - 0.0722 * hue_rb.y) / 0.7152, 0.0), hue_rb.y);
     let f0 = mix(min(vec3<f32>(dielectric_f0(textureLoad(t_emissive, iuv, 0).w)) * tint, vec3<f32>(1.0)), albedo_metallic.rgb, albedo_metallic.a);
     let brdf = approximate_env_brdf(cos_theta, normal_roughness.w);

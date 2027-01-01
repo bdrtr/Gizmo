@@ -2902,8 +2902,8 @@ mod tests {
         // Textured-PBR per-material params: three std140 vec4 slots.
         assert_eq!(
             std::mem::size_of::<crate::gpu_types::MaterialParams>(),
-            48,
-            "MaterialParams size shifted from target 48 bytes!"
+            64,
+            "MaterialParams size shifted from target 64 bytes!"
         );
         assert_eq!(
             std::mem::align_of::<crate::gpu_types::MaterialParams>(),

@@ -73,7 +73,7 @@
 #import gizmo::surface::{SurfaceInput}
 #import gizmo::custom_surface::{material_surface}
 #else
-#import gizmo::material::{evaluate_surface, surface_uv, baked_light}
+#import gizmo::material::{evaluate_relief, relief_at, surface_uv, baked_light}
 #endif
 #ifdef LOBES
 #import gizmo::surface::{surface_lobes}
@@ -543,6 +543,18 @@ fn rain_here(in: VertexOutput) -> vec3<f32> {
     return rain_on(scene.wetness, in.world_position, up, exposure, 1.0 - f32(in.inst_flat.z) / 255.0);
 }
 
+// Towards the viewer from `world_position`, and towards the sun: what the surface's relief is looked at and lit
+// by (`SurfaceInput::to_viewer`, `to_sun`).
+fn to_viewer(world_position: vec3<f32>) -> vec3<f32> {
+    // An orthographic projection leaves `w` at 1: every ray runs the way the camera looks.
+    let parallel = scene.view_proj[0].w == 0.0 && scene.view_proj[1].w == 0.0 && scene.view_proj[2].w == 0.0;
+    return select(scene.camera_pos.xyz - world_position, -scene.camera_forward.xyz, parallel);
+}
+
+fn to_sun() -> vec3<f32> {
+    return select(vec3<f32>(0.0), -scene.sun_direction.xyz, scene.sun_direction.w > 0.5);
+}
+
 fn fragment_surface(in: VertexOutput, front: bool) -> Surface {
 #ifdef CUSTOM_SURFACE
     var input: SurfaceInput;
@@ -567,10 +579,13 @@ fn fragment_surface(in: VertexOutput, front: bool) -> Surface {
 #else
     input.behind_distance = -1.0;
 #endif
+    input.to_viewer = to_viewer(in.world_position);
+    input.to_sun = to_sun();
     return material_surface(input);
 #else
-    return evaluate_surface(
-        in.tex_coords.xy, in.inst_flat.y, in.normal, in.tangent, in.bitangent, in.color.rgb, in.inst_albedo, in.inst_pbr, in.inst_emissive.xyz,
+    return evaluate_relief(
+        relief_at(in.tex_coords.xy, in.world_position, in.normal, to_viewer(in.world_position), to_sun()),
+        in.inst_flat.y, in.normal, in.tangent, in.bitangent, in.color.rgb, in.inst_albedo, in.inst_pbr, in.inst_emissive.xyz,
     );
 #endif
 }
@@ -815,6 +830,9 @@ fn shade(in: VertexOutput) -> vec4<f32> {
     }
 #endif
 #endif
+
+    // What the surface's own height map keeps off it (`Surface::sun_shade`).
+    shadow_visibility *= 1.0 - surface.sun_shade;
 
 #ifdef CLOUD_CUBES
     // The clouds' shadow, over the cascades' and past where they end.

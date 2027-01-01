@@ -411,6 +411,12 @@ the first write (Unity's material instance — a hidden un-sharing).
 > 36. ~~**A cascade drew a model as finely as the picture did.**~~ Each picks its own level (35) by its texels: two of
 >     them off at most, as far as a lookup is pushed off the surface. 13.7 → 4.4 ms of shadow maps in Köşe, whose wide
 >     view is at 29 ms. Open: the local lights' layers and a crowd's skinned meshes still cast by the view's level.
+> 37. ~~**A surface's relief was its normal map's shading.**~~ `MaterialMaps::height`, in the ORM texture's alpha: the
+>     eye's ray followed down into it, then one to the sun. How the texture lies on the surface comes from the triangle's
+>     derivatives, so the depth is in metres under any tiling. The G-buffer's position stays the mesh's (moved, the whole
+>     relief would stand in its own shadow map); the sun's share rides RT4. 0.6–0.8 ms in Köşe. (`relief_render_tests.rs`.)
+>     Open: the outline is flat; only the sun is shaded; a map that repeats the mesh's own shape sinks it twice — take
+>     out of it what the mesh holds.
 
 > **2026-11-22 — five open items, each a piece of work of its own** *(all closed by 2026-11-23, with the three added after them)*. Found while splitting the
 > god functions and building `misket` and `rampa`; written down here so they are not lost, not as
