@@ -1025,6 +1025,9 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **The engine starts on an Adreno 618 again.** Since 2026-12-29 the particles' shader handed a matrix it was handed on to
   another function, which that phone's driver crashes on as the pipeline is made, and every renderer makes it. The test
   that looks for the shape reads every shader the phone's path composes now, and not six of them.
+- **A game starts in 3 s on a phone where it took 29**, and its first lamp no longer stops it for 28: on the forward-only
+  path a mesh pipeline is made when something is first drawn by it. All of the lit ones, over twenty, were made at the
+  start and again whenever the scene's lights or probes were of another kind. Measured on an Adreno 618.
 - **A renderer without a window can be made on a phone** (`Renderer::new_headless`, `GpuFrames`): it asked for the desktop's
   six bind groups, where the windowed one asked for what the phone has. Its second scene is the size asked for too, and
   not the window's budget.

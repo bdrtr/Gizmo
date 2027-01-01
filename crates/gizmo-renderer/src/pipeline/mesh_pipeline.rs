@@ -14,11 +14,21 @@ use crate::gpu_types::GpuVertex;
 /// mesh's layout. The second is made the first time a compact mesh is drawn, since making one is slow on
 /// some drivers and most programs have no such mesh.
 ///
+/// On the forward-only path, which has no second, the first is made when it is first drawn: a phone's driver takes
+/// about a second for each of the lit ones, there are over twenty, and a scene draws two or three of them.
+///
 /// One made elsewhere, with `wgpu` alone ([`From`]), draws only the first kind.
 pub struct MeshPipeline {
-    full: wgpu::RenderPipeline,
+    full: Full,
     #[cfg(not(gizmo_forward_only))]
-    compact: Option<Compact>,
+    compact: Option<Described>,
+}
+
+/// The pipeline for [`GpuVertex`]s.
+enum Full {
+    Made(wgpu::RenderPipeline),
+    #[cfg(gizmo_forward_only)]
+    Described(Box<Described>),
 }
 
 impl MeshPipeline {
@@ -29,13 +39,22 @@ impl MeshPipeline {
         described: &wgpu::RenderPipelineDescriptor<'_>,
     ) -> Self {
         debug_assert!(described.vertex.buffers.is_empty());
-        let mut full = described.clone();
-        let buffers = [Some(GpuVertex::desc())];
-        full.vertex.buffers = &buffers;
-        Self {
-            full: device.create_render_pipeline(&full),
-            #[cfg(not(gizmo_forward_only))]
-            compact: Some(Compact::new(described)),
+        #[cfg(gizmo_forward_only)]
+        {
+            let _ = device;
+            Self {
+                full: Full::Described(Box::new(Described::new(described, ""))),
+            }
+        }
+        #[cfg(not(gizmo_forward_only))]
+        {
+            let mut full = described.clone();
+            let buffers = [Some(GpuVertex::desc())];
+            full.vertex.buffers = &buffers;
+            Self {
+                full: Full::Made(device.create_render_pipeline(&full)),
+                compact: Some(Described::new(described, " (compact)")),
+            }
         }
     }
 
@@ -45,13 +64,17 @@ impl MeshPipeline {
     #[must_use]
     pub fn for_mesh(&self, device: &wgpu::Device, compact: bool) -> Option<&wgpu::RenderPipeline> {
         if !compact {
-            return Some(&self.full);
+            return Some(match &self.full {
+                Full::Made(pipeline) => pipeline,
+                #[cfg(gizmo_forward_only)]
+                Full::Described(later) => later.pipeline(device, &[Some(GpuVertex::desc())]),
+            });
         }
         #[cfg(not(gizmo_forward_only))]
-        return self.compact.as_ref().map(|c| c.pipeline(device));
+        return (self.compact.as_ref())
+            .map(|c| c.pipeline(device, &CompactVertex::desc().map(Some)));
         #[cfg(gizmo_forward_only)]
         {
-            let _ = device;
             None
         }
     }
@@ -71,16 +94,15 @@ impl MeshPipeline {
 impl From<wgpu::RenderPipeline> for MeshPipeline {
     fn from(full: wgpu::RenderPipeline) -> Self {
         Self {
-            full,
+            full: Full::Made(full),
             #[cfg(not(gizmo_forward_only))]
             compact: None,
         }
     }
 }
 
-/// The pipeline for compact vertices: what it is made of, until it is asked for.
-#[cfg(not(gizmo_forward_only))]
-struct Compact {
+/// A pipeline not made yet: what it is made of, until it is asked for.
+struct Described {
     made: std::sync::OnceLock<wgpu::RenderPipeline>,
     label: String,
     layout: Option<wgpu::PipelineLayout>,
@@ -92,15 +114,13 @@ struct Compact {
 }
 
 /// A shader's entry point.
-#[cfg(not(gizmo_forward_only))]
 struct Stage {
     module: wgpu::ShaderModule,
     entry: Option<String>,
 }
 
-#[cfg(not(gizmo_forward_only))]
-impl Compact {
-    fn new(of: &wgpu::RenderPipelineDescriptor<'_>) -> Self {
+impl Described {
+    fn new(of: &wgpu::RenderPipelineDescriptor<'_>, kind: &str) -> Self {
         let stage = |module: &wgpu::ShaderModule,
                      entry: Option<&str>,
                      options: &wgpu::PipelineCompilationOptions<'_>| {
@@ -113,7 +133,7 @@ impl Compact {
         let (v, f) = (&of.vertex, &of.fragment);
         Self {
             made: std::sync::OnceLock::new(),
-            label: format!("{} (compact)", of.label.unwrap_or_default()),
+            label: format!("{}{kind}", of.label.unwrap_or_default()),
             layout: of.layout.cloned(),
             vertex: stage(v.module, v.entry_point, &v.compilation_options),
             fragment: f.as_ref().map(|f| {
@@ -126,7 +146,11 @@ impl Compact {
         }
     }
 
-    fn pipeline(&self, device: &wgpu::Device) -> &wgpu::RenderPipeline {
+    fn pipeline(
+        &self,
+        device: &wgpu::Device,
+        buffers: &[Option<wgpu::VertexBufferLayout<'_>>],
+    ) -> &wgpu::RenderPipeline {
         self.made.get_or_init(|| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(&self.label),
@@ -135,7 +159,7 @@ impl Compact {
                     module: &self.vertex.module,
                     entry_point: self.vertex.entry.as_deref(),
                     compilation_options: Default::default(),
-                    buffers: &CompactVertex::desc().map(Some),
+                    buffers,
                 },
                 fragment: self
                     .fragment
