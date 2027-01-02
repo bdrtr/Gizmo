@@ -143,6 +143,7 @@ impl<T: Component> Step for ComponentStep<T> {
             let heard = render.hears_overwrites::<T>();
             let changed = Query::<(Entity, &T), Changed<T>>::new_since(main, self.last);
             let mut held = render.query_mut::<&mut T>();
+            let mut held = held.lookup();
             for (entity, value) in changed.iter() {
                 match held.get_mut(entity).filter(|_| !heard) {
                     Some(mut slot) => *slot = (self.copy)(value),

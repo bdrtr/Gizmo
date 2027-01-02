@@ -56,7 +56,7 @@ pub const MAX_JOINTS: usize = 128;
 pub struct CrowdAnimation;
 
 /// A crowd model's root once its clips are baked: the bake, and the entities drawn from it (its
-/// skinned meshes), whose skeletons [`update_crowd_frames`] tells each frame which poses to show.
+/// skinned meshes), which read each frame from [`CrowdFrames`] which poses to show.
 /// Made by `resolve_gltf_models` when the model is built; not saved — it is made again.
 #[derive(Clone)]
 pub struct Crowd {
@@ -64,7 +64,34 @@ pub struct Crowd {
     pub bake: Arc<CrowdBake>,
     /// Its meshes drawn from the bake.
     pub members: Vec<Entity>,
+    /// Its place in [`CrowdFrames`], once its members know it.
+    at: Option<u32>,
+    /// Whether its members were given the root's own skeleton ([`PosedLive`]).
+    live: bool,
 }
+
+impl Crowd {
+    /// `members`, meshes with a [`crowd_skeleton`] of `bake`, that show what the player of the entity this
+    /// is put on plays.
+    #[must_use]
+    pub fn new(bake: Arc<CrowdBake>, members: Vec<Entity>) -> Self {
+        Self {
+            bake,
+            members,
+            at: None,
+            live: false,
+        }
+    }
+}
+
+/// What every crowd model shows this frame: the lane ([`frame`]) of each root with a player, one after
+/// another ([`update_crowd_frames`]). A resource; a mesh reads its root's by
+/// [`Skeleton::crowd_lane`].
+///
+/// One small list, rather than a lane in every mesh's skeleton: ten thousand fish of five meshes had fifty
+/// thousand skeletons written each frame, and copied for the draw, for sixteen bytes of each.
+#[derive(Clone, Default)]
+pub struct CrowdFrames(pub(crate) Arc<Vec<(Entity, [f32; 4])>>);
 
 /// Put on the root of a crowd model ([`CrowdAnimation`]) to have it posed live while it is there, as a
 /// model that is no crowd's is; taken off, it is drawn from the bake again. Nothing is built or read for
@@ -153,8 +180,8 @@ pub fn upload(renderer: &crate::Renderer, poses: &BakedPoses) -> CrowdBake {
 }
 
 /// The skeleton a mesh of a crowd model is drawn with: the bake's bind group, shared, and the
-/// hierarchy it was baked from; its pose is never computed. Its `crowd_frame` says which baked poses
-/// it shows, written each frame by [`update_crowd_frames`].
+/// hierarchy it was baked from; its pose is never computed. Which baked poses it shows is its [`Crowd`]'s
+/// to say ([`Skeleton::crowd_lane`]); the first until then.
 #[must_use]
 pub fn crowd_skeleton(bake: &CrowdBake, hierarchy: Arc<SkeletonHierarchy>) -> Skeleton {
     let locals = hierarchy
@@ -242,7 +269,7 @@ pub(crate) fn build(world: &mut World, renderer: &crate::Renderer, root: Entity,
     for &member in &members {
         world.add_component(member, crowd_skeleton(&bake, hierarchy.clone()));
     }
-    world.add_component(root, Crowd { bake, members });
+    world.add_component(root, Crowd::new(bake, members));
 }
 
 /// Gives the meshes of every crowd model that was marked [`PosedLive`] its root's own skeleton, and those
@@ -250,14 +277,17 @@ pub(crate) fn build(world: &mut World, renderer: &crate::Renderer, root: Entity,
 pub(crate) fn switch_posed_live(world: &mut World) {
     let mut switches: Vec<(Entity, Crowd, bool)> = Vec::new();
     {
-        let marked = world.query::<&PosedLive>();
         let skeletons = world.query::<&Skeleton>();
-        for (root, crowd) in world.query::<(Entity, &Crowd)>().iter() {
+        let crowds = world.query::<(Entity, &Crowd, Option<&PosedLive>)>();
+        for (root, crowd, marked) in crowds.iter() {
+            let live = marked.is_some();
+            if live == crowd.live {
+                continue;
+            }
             let baked = |s: &Skeleton| Arc::ptr_eq(&s.buffer, &crowd.bake.uniform);
             let Some(own) = skeletons.get(root).filter(|s| !baked(s)) else {
                 continue;
             };
-            let live = marked.get(root).is_some();
             let differs = |&m: &Entity| {
                 (skeletons.get(m)).is_some_and(|s| live != Arc::ptr_eq(&s.buffer, &own.buffer))
             };
@@ -269,7 +299,10 @@ pub(crate) fn switch_posed_live(world: &mut World) {
     if switches.is_empty() {
         return;
     }
-    let mut skeletons = world.query_mut::<&mut Skeleton>();
+    // SAFETY: exclusive `&mut World`; the two queries are of distinct component types.
+    let mut skeletons = unsafe { world.query_unchecked::<&mut Skeleton>() };
+    // SAFETY: as above.
+    let mut crowds = unsafe { world.query_unchecked::<&mut Crowd>() };
     for (root, crowd, live) in switches {
         let Some(mut own) = skeletons.get_mut(root) else {
             continue;
@@ -286,10 +319,13 @@ pub(crate) fn switch_posed_live(world: &mut World) {
                 *skeleton = given.clone();
             }
         }
+        if let Some(mut crowd) = crowds.get_mut(root) {
+            (crowd.live, crowd.at) = (live, None);
+        }
     }
 }
 
-/// Tells every crowd model's meshes which baked poses to show this frame, from its player: after the
+/// Works out which baked poses every crowd model shows this frame ([`CrowdFrames`]), from its player: after the
 /// players' clocks have run (`animation_update_system`).
 ///
 /// A bone that something in the world is attached to (`BoneAttachment`) is put, in the root's skeleton,
@@ -301,27 +337,50 @@ pub fn update_crowd_frames(world: &mut World) {
         .iter()
         .map(|a| a.bone_index)
         .collect();
-    let frames: Vec<(Entity, Crowd, [f32; 4])> = world
-        .query::<(Entity, &Crowd, &AnimationPlayer)>()
-        .iter()
-        .map(|(root, crowd, player)| {
-            let bake = &crowd.bake;
-            let lane = frame(&bake.clips, bake.fps, bake.joints, player);
-            (root, crowd.clone(), lane)
-        })
-        .collect();
+    let mut lanes = Vec::new();
+    // Whose place in the list is new, for their meshes to be told: when they came, or another went.
+    let mut moved: Vec<(Entity, Crowd, u32)> = Vec::new();
+    for (root, mut crowd, player) in world
+        .query_mut::<(Entity, &mut Crowd, &AnimationPlayer)>()
+        .iter_mut()
+    {
+        let at = lanes.len() as u32;
+        if crowd.at != Some(at) {
+            crowd.at = Some(at);
+            moved.push((root, crowd.clone(), at));
+        }
+        let bake = &crowd.bake;
+        lanes.push((root, frame(&bake.clips, bake.fps, bake.joints, player)));
+    }
+    if lanes.is_empty() && world.get_resource::<CrowdFrames>().is_none() {
+        return;
+    }
+    let lanes = CrowdFrames(Arc::new(lanes));
+    world.insert_resource(lanes.clone());
+    if moved.is_empty() && carrying.is_empty() {
+        return;
+    }
+    let roots: Vec<(Entity, Crowd, [f32; 4])> = match carrying.is_empty() {
+        true => Vec::new(),
+        false => {
+            let crowds = world.query::<&Crowd>();
+            let of =
+                |&(root, lane): &(Entity, [f32; 4])| Some((root, crowds.get(root)?.clone(), lane));
+            lanes.0.iter().filter_map(of).collect()
+        }
+    };
     let mut skeletons = world.query_mut::<&mut Skeleton>();
-    for (root, Crowd { bake, members }, lane) in frames {
-        let mut baked = false;
-        for member in members {
+    for (root, crowd, at) in moved {
+        for member in crowd.members {
             // (One posed live is drawn from its own joints: no baked pose for it.)
             let skeleton = skeletons.get_mut(member);
-            if let Some(mut s) = skeleton.filter(|s| Arc::ptr_eq(&s.buffer, &bake.uniform)) {
-                s.crowd_frame = lane;
-                baked = true;
+            if let Some(mut s) = skeleton.filter(|s| Arc::ptr_eq(&s.buffer, &crowd.bake.uniform)) {
+                s.crowd_at = Some((root, at));
             }
         }
-        if !baked || carrying.is_empty() {
+    }
+    for (root, Crowd { bake, live, .. }, lane) in roots {
+        if live {
             continue;
         }
         if let Some(mut skeleton) = skeletons.get_mut(root) {
@@ -598,33 +657,7 @@ mod tests {
         }
 
         let (device, queue) = noop_device();
-        let layout = crate::pipeline::layouts::build_layouts(&device).skeleton;
-        let uniform = Arc::new(device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: 128 * 64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        }));
-        let poses = device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: 64,
-            usage: wgpu::BufferUsages::STORAGE,
-            mapped_at_creation: false,
-        });
-        let group = Arc::new(device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: None,
-            layout: &layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: uniform.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: poses.as_entire_binding(),
-                },
-            ],
-        }));
+        let (uniform, group) = joints_of(&device);
         for (clip, frame) in [(0usize, 7u32), (0, 15), (0, 29), (1, 13), (1, 22)] {
             let mut world = World::new();
             let hierarchy = arm();
@@ -659,6 +692,121 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// What a skeleton is drawn with: its uniform, and the group that binds it.
+    fn joints_of(device: &wgpu::Device) -> (Arc<wgpu::Buffer>, Arc<wgpu::BindGroup>) {
+        let layout = crate::pipeline::layouts::build_layouts(device).skeleton;
+        let uniform = Arc::new(device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 128 * 64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        }));
+        let poses = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 64,
+            usage: wgpu::BufferUsages::STORAGE,
+            mapped_at_creation: false,
+        });
+        let group = Arc::new(device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: uniform.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: poses.as_entire_binding(),
+                },
+            ],
+        }));
+        (uniform, group)
+    }
+
+    /// **Every mesh of a crowd shows what its own root plays**: read from one list, with nothing written to the
+    /// mesh itself from frame to frame; and it still does when a root before it in the list is gone, or a mesh
+    /// of a root that is gone stays.
+    #[test]
+    fn a_crowds_meshes_show_what_their_root_plays() {
+        let clips: Arc<[AnimationClip]> = Arc::from(vec![wave(1.0), wave(0.71)]);
+        let baked = bake(&arm(), &clips, BAKE_FPS);
+        let (device, queue) = noop_device();
+        let (uniform, bind_group) = joints_of(&device);
+        let bake = Arc::new(CrowdBake {
+            joints: baked.joints,
+            fps: baked.fps,
+            clips: baked.clips,
+            uniform,
+            bind_group,
+            globals: baked.globals,
+        });
+        let mut world = World::new();
+        let models: Vec<(Entity, [Entity; 2])> = (0..4)
+            .map(|i| {
+                let members = [world.spawn(), world.spawn()];
+                for member in members {
+                    world.add_component(member, crowd_skeleton(&bake, arm()));
+                }
+                let root = world.spawn();
+                world.add_component(root, crowd_skeleton(&bake, arm()));
+                world.add_component(
+                    root,
+                    AnimationPlayer {
+                        active_animation: i % 2,
+                        current_time: i as f32 * 0.1,
+                        animations: clips.clone(),
+                        ..Default::default()
+                    },
+                );
+                world.add_component(root, Crowd::new(bake.clone(), members.to_vec()));
+                (root, members)
+            })
+            .collect();
+        let shown = |world: &World, of: Entity| {
+            let frames = world.get_resource::<CrowdFrames>();
+            let skeleton = world.get::<Skeleton>(of).expect("a mesh of the crowd");
+            skeleton.crowd_lane(frames.as_deref())
+        };
+        let check = |world: &World, models: &[(Entity, [Entity; 2])]| {
+            for (root, members) in models {
+                let plays = world.get::<AnimationPlayer>(*root).expect("it plays");
+                let lane = frame(&bake.clips, bake.fps, bake.joints, plays);
+                for member in members {
+                    assert_eq!(shown(world, *member), lane);
+                }
+            }
+        };
+        crate::animation_system::animation_update_system(&mut world, 0.05, &queue);
+        check(&world, &models);
+        assert_eq!(
+            world
+                .get::<AnimationPlayer>(models[1].0)
+                .unwrap()
+                .current_time,
+            0.15,
+            "its clock runs, once"
+        );
+        let before = shown(&world, models[2].1[0]);
+
+        let since = world.tick;
+        world.begin_change_frame(since);
+        crate::animation_system::animation_update_system(&mut world, 0.05, &queue);
+        check(&world, &models);
+        assert_ne!(shown(&world, models[2].1[0]), before, "they move");
+        let changed = world.query_since::<Entity, gizmo_core::query::Changed<Skeleton>>(since);
+        assert_eq!(changed.iter().count(), 0, "a frame writes no skeleton");
+
+        world.despawn(models[0].0);
+        crate::animation_system::animation_update_system(&mut world, 0.05, &queue);
+        check(&world, &models[1..]);
+        assert_eq!(
+            shown(&world, models[0].1[0]),
+            [1.0, 1.0, 0.0, 2.0],
+            "the first pose, with no root to say which"
+        );
     }
 
     /// **An instance shows the poses either side of its playhead, and through a fade the two clips'.**

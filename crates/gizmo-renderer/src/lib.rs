@@ -190,6 +190,7 @@ pub mod text_sync;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod texture_levels;
 pub mod texture_pool;
+pub mod upload;
 // The wgpu descriptors written once (`compute_pipeline`, `buffer_entry`, `texture_2d_entry`).
 pub(crate) mod descriptors;
 pub mod gpu_context;

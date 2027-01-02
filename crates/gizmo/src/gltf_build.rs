@@ -429,17 +429,15 @@ fn place_requested_models(world: &mut World, renderer: &Renderer) -> bool {
     use gizmo_core::component::Children;
     use gizmo_renderer::gltf_model::GltfModelResolved;
     let pending: Vec<(Entity, String)> = {
-        let resolved = world.query::<&GltfModelResolved>();
-        let children = world.query::<&Children>();
+        use gizmo_core::query::Without;
         world
-            .query::<(Entity, &GltfModel)>()
+            .query_filtered::<(Entity, &GltfModel, Option<&Children>), Without<GltfModelResolved>>()
             .iter()
-            .filter(|(e, m)| {
-                resolved.get(*e).is_none()
-                    && children.get(*e).is_none_or(|c| c.0.is_empty())
+            .filter(|(_, m, children)| {
+                children.is_none_or(|c| c.0.is_empty())
                     && !gizmo_renderer::asset::preload::on_its_way(world, &m.path)
             })
-            .map(|(e, m)| (e, m.path.clone()))
+            .map(|(e, m, _)| (e, m.path.clone()))
             .collect()
     };
     if pending.is_empty() {

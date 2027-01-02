@@ -30,7 +30,7 @@ use gizmo::renderer::asset::AssetManager;
 use gizmo::renderer::components::{
     AnimationPlayer, Material, Mesh, MeshRenderer, RenderStats, Skeleton,
 };
-use gizmo::renderer::crowd::{bake, crowd_skeleton, upload, Crowd, BAKE_FPS};
+use gizmo::renderer::crowd::{bake, crowd_skeleton, upload, Crowd, CrowdFrames, BAKE_FPS};
 use gizmo::renderer::gpu_types::Vertex;
 use gizmo::renderer::{
     AnimationClip, InterpolationMode, Keyframe, SkeletonHierarchy, SkeletonJoint, Track,
@@ -212,13 +212,9 @@ fn build(scene: &mut SceneBuilder, crowd: bool) {
             scene
                 .world
                 .add_component(soldier, crowd_skeleton(&bake, rig()));
-            scene.world.add_component(
-                soldier,
-                Crowd {
-                    bake: bake.clone(),
-                    members: vec![soldier],
-                },
-            );
+            scene
+                .world
+                .add_component(soldier, Crowd::new(bake.clone(), vec![soldier]));
         } else {
             scene
                 .world
@@ -268,9 +264,10 @@ fn measure(crowd: bool) -> Option<Drawn> {
         .min_by_key(|e| e.id())?;
     // What says where its legs are: its crowd row, or its posed joints.
     let pose = |world: &World| {
+        let frames = world.get_resource::<CrowdFrames>();
         world.query::<&Skeleton>().get(first).map(|s| {
             if crowd {
-                s.crowd_frame.to_vec()
+                s.crowd_lane(frames.as_deref()).to_vec()
             } else {
                 s.global_poses
                     .iter()

@@ -33,10 +33,21 @@ pub fn animation_update_system_seen(
 ) {
     // Who steps out of a crowd or back into it does so before anyone is posed.
     crate::crowd::switch_posed_live(world);
+    run_crowd_clocks(world, dt);
     let entities: Vec<Entity> = world
-        .query::<(Entity, &AnimationPlayer)>()
+        .query::<(
+            Entity,
+            &AnimationPlayer,
+            Option<&crate::crowd::Crowd>,
+            Option<&crate::crowd::PosedLive>,
+            Option<&AnimationLayers>,
+            Option<&RootMotion>,
+        )>()
         .iter()
-        .map(|(entity, _)| entity)
+        .filter(|(_, _, crowd, live, layers, motion)| {
+            crowd.is_none() || live.is_some() || layers.is_some() || motion.is_some()
+        })
+        .map(|(entity, ..)| entity)
         .collect();
     tracing::trace!(
         players = entities.len(),
@@ -93,22 +104,10 @@ pub fn animation_update_system_seen(
             let mut root_motion = root_motions.get_mut(entity);
             let before = player.current_time;
 
-            // Advance FIRST, then normalize. Clamping to `.max(0.0)` *before* adding
-            // `dt*speed` pinned reverse playback (speed < 0) at frame 0 forever. rem_euclid
-            // wraps negative times back into [0, duration) so a looping clip plays backward;
-            // non-looping clips clamp into range. Forward playback is unchanged (t % dur).
-            player.current_time += dt * player.speed;
-            if anim.duration > 0.0 {
-                if player.loop_anim {
-                    player.current_time = player.current_time.rem_euclid(anim.duration);
-                } else {
-                    player.current_time = player.current_time.clamp(0.0, anim.duration);
-                }
-            } else {
-                player.current_time = player.current_time.max(0.0);
-            }
+            run_clock(&mut player, dt, anim.duration);
 
-            skeleton.driven = Some((key, player.current_time));
+            // (For this driver alone: no news to whoever follows what the skeleton shows.)
+            skeleton.bypass_change_detection().driven = Some((key, player.current_time));
             if let Some(layers) = layers.as_mut() {
                 layers.advance(dt, &animations);
             }
@@ -130,23 +129,7 @@ pub fn animation_update_system_seen(
                 )
             {
                 // Not posed this frame: the fade's clocks run all the same, so it ends when it would.
-                if let Some(prev_idx) = player.prev_animation {
-                    if player.blend_time < player.blend_duration {
-                        player.blend_time += dt;
-                        if let Some(prev_anim) = animations.get(prev_idx) {
-                            let (speed, looped) = (player.speed, player.loop_anim);
-                            advance_and_sample_prev(
-                                &mut player.prev_time,
-                                dt,
-                                speed,
-                                prev_anim.duration,
-                                looped,
-                            );
-                        }
-                    } else {
-                        player.prev_animation = None;
-                    }
-                }
+                run_fade_clock(&mut player, dt);
                 continue;
             }
             let poses_trs = sample_clip(
@@ -243,6 +226,63 @@ fn normalize_anim_time(time: f32, duration: f32, looped: bool) -> f32 {
     } else {
         time.clamp(0.0, duration.max(0.0))
     }
+}
+
+/// Moves a player's playhead on by `dt` in its clip, `duration` seconds long.
+fn run_clock(player: &mut AnimationPlayer, dt: f32, duration: f32) {
+    // Advance FIRST, then normalize. Clamping to `.max(0.0)` *before* adding
+    // `dt*speed` pinned reverse playback (speed < 0) at frame 0 forever. rem_euclid
+    // wraps negative times back into [0, duration) so a looping clip plays backward;
+    // non-looping clips clamp into range. Forward playback is unchanged (t % dur).
+    player.current_time += dt * player.speed;
+    if duration > 0.0 {
+        if player.loop_anim {
+            player.current_time = player.current_time.rem_euclid(duration);
+        } else {
+            player.current_time = player.current_time.clamp(0.0, duration);
+        }
+    } else {
+        player.current_time = player.current_time.max(0.0);
+    }
+}
+
+/// Runs the clocks of a player's fade, if one is in flight, without a pose.
+fn run_fade_clock(player: &mut AnimationPlayer, dt: f32) {
+    let Some(from) = player.prev_animation else {
+        return;
+    };
+    if player.blend_time < player.blend_duration {
+        player.blend_time += dt;
+        if let Some(duration) = player.animations.get(from).map(|clip| clip.duration) {
+            let (speed, looped) = (player.speed, player.loop_anim);
+            advance_and_sample_prev(&mut player.prev_time, dt, speed, duration, looped);
+        }
+    } else {
+        player.prev_animation = None;
+    }
+}
+
+/// The clocks of every player whose model is drawn from its bake (`crate::crowd`): all there is to do for
+/// one, by every core.
+fn run_crowd_clocks(world: &mut World, dt: f32) {
+    use gizmo_core::query::{With, Without};
+    type Baked = (
+        With<crate::crowd::Crowd>,
+        With<Skeleton>,
+        Without<crate::crowd::PosedLive>,
+        Without<AnimationLayers>,
+        Without<RootMotion>,
+    );
+    let mut players = world.query_filtered_mut::<&mut AnimationPlayer, Baked>();
+    players.par_for_each_mut(|mut player| {
+        // (One whose clip is not in its model stands still: `crate::crowd::frame` shows the first.)
+        let Some(duration) = (player.animations.get(player.active_animation)).map(|c| c.duration)
+        else {
+            return;
+        };
+        run_clock(&mut player, dt, duration);
+        run_fade_clock(&mut player, dt);
+    });
 }
 
 /// Advance the fading-out ("previous") clip during a crossfade and return the

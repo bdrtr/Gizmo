@@ -17,7 +17,6 @@ impl gizmo_core::system::System for TransformSyncSystem {
     fn run(&mut self, world: &gizmo_core::world::World, _dt: f32) {
         // SAFETY: scheduled system; the scheduler guarantees no other system mutably
         // aliases Transform while this runs (see `World::query_unchecked`).
-        let mut updated = 0usize;
         {
             // SAFETY: see the note above — scheduled system, no other system aliases Transform.
             let mut transforms =
@@ -28,7 +27,8 @@ impl gizmo_core::system::System for TransformSyncSystem {
             // moving or not — the same mistake `set_global_matrix` below was written to undo for
             // `GlobalTransform` — and on a static scene of 60 000 entities it was most of this
             // pass's cost (measured 2026-11-03).
-            for mut trans in transforms.iter_mut() {
+            // By every core: a row is its own.
+            transforms.par_for_each_mut(|mut trans| {
                 let next = crate::math::Mat4::from_scale_rotation_translation(
                     trans.scale,
                     trans.rotation,
@@ -36,11 +36,9 @@ impl gizmo_core::system::System for TransformSyncSystem {
                 );
                 if trans.local_matrix != next {
                     trans.bypass_change_detection().local_matrix = next;
-                    updated += 1;
                 }
-            }
+            });
         }
-        tracing::trace!(updated, "transform_sync: yerel matrisler güncellendi");
     }
 }
 
@@ -122,6 +120,8 @@ pub struct PropagationState {
     since: Option<u32>,
     /// How many bodies there were after the last run.
     bodies: usize,
+    /// The memory a level of the hierarchy is listed in.
+    level: Vec<(crate::math::Mat4, Entity)>,
 }
 
 /// [`TransformPropagateSystem`]'s run, keeping where it left off ([`PropagationState`]) so that the next
@@ -226,7 +226,6 @@ fn is_body(world: &gizmo_core::world::World, entity: Entity) -> bool {
 
 /// The nodes of one level a thread takes at a time: about 40 µs of them, well over what handing them
 /// to it costs.
-#[cfg(not(target_arch = "wasm32"))]
 const NODES_PER_TASK: usize = 256;
 
 /// Puts each of `nodes` where its parent's world matrix, given with it, leaves it, and returns their
@@ -253,6 +252,7 @@ unsafe fn place_nodes(
             Option<&Body>,
         )>()
     };
+    let mut query = query.lookup();
     let mut below = Vec::new();
     for &(parent_matrix, node) in nodes {
         let Some((local, mut global, children, body)) = query.get_mut(node) else {
@@ -311,7 +311,10 @@ impl gizmo_core::system::System for TransformPropagateSystem {
             world.query_filtered_unchecked::<(Entity, &Transform, &mut GlobalTransform, Option<&Children>), gizmo_core::query::Without<Parent>>()
         };
 
-        let mut queue = Vec::new();
+        let mut queue = (world.get_resource_mut::<PropagationState>())
+            .map(|mut state| std::mem::take(&mut state.level))
+            .unwrap_or_default();
+        queue.clear();
         // A `Children` cycle (reachable if the editor reparents an entity onto its own
         // descendant) would otherwise grow `queue` forever — this system runs EVERY
         // frame, so a single cyclic edit hangs the whole app. Track visited ids and
@@ -346,25 +349,38 @@ impl gizmo_core::system::System for TransformPropagateSystem {
         // The children, a level at a time. No entity is in a level twice, nor in two (`visited`), so the
         // nodes of one are written on as many threads as there are; which of their children come next is
         // decided here, in the order of the level, whatever the threads did.
-        while !queue.is_empty() {
-            #[cfg(not(target_arch = "wasm32"))]
-            if queue.len() >= 2 * NODES_PER_TASK {
-                use rayon::prelude::*;
-                // SAFETY: exclusive system, the roots' query is dropped, and the parts of a level
-                // share no entity (above), so no two threads reach the same row.
-                let below: Vec<Vec<(crate::math::Mat4, Entity)>> = queue
-                    .par_chunks(NODES_PER_TASK)
-                    .map(|part| unsafe { place_nodes(world, part) })
-                    .collect();
-                queue.clear();
-                let fresh = below.into_iter().flatten();
-                queue.extend(fresh.filter(|(_, child)| visited.insert(child.id())));
-                continue;
+        let mut level = vec![queue];
+        let mut kept = Vec::new();
+        loop {
+            let nodes: usize = level.iter().map(Vec::len).sum();
+            if nodes == 0 {
+                break;
             }
-            // SAFETY: as above, on this thread alone.
-            let mut below = unsafe { place_nodes(world, &queue) };
-            below.retain(|(_, child)| visited.insert(child.id()));
-            queue = below;
+            let parts: Vec<&[(crate::math::Mat4, Entity)]> = (level.iter())
+                .flat_map(|nodes| nodes.chunks(NODES_PER_TASK))
+                .collect();
+            // SAFETY: exclusive system, the roots' query is dropped, and the parts of a level share no
+            // entity (above), so no two threads reach the same row.
+            let place = |part: &&[(crate::math::Mat4, Entity)]| unsafe { place_nodes(world, part) };
+            #[cfg(not(target_arch = "wasm32"))]
+            let mut below: Vec<Vec<_>> = if nodes >= 2 * NODES_PER_TASK {
+                use rayon::prelude::*;
+                parts.par_iter().map(place).collect()
+            } else {
+                parts.iter().map(place).collect()
+            };
+            #[cfg(target_arch = "wasm32")]
+            let mut below: Vec<Vec<_>> = parts.iter().map(place).collect();
+            for nodes in &mut below {
+                nodes.retain(|(_, child)| visited.insert(child.id()));
+            }
+            if let Some(first) = level
+                .pop()
+                .filter(|first| first.capacity() > kept.capacity())
+            {
+                kept = first;
+            }
+            level = below;
         }
 
         if let Some(mut state) = world.get_resource_mut::<PropagationState>() {
@@ -373,6 +389,7 @@ impl gizmo_core::system::System for TransformPropagateSystem {
                 world: world.id(),
                 since: Some(tick.wrapping_sub(1)),
                 bodies: bodies_now,
+                level: kept,
             };
         }
         // Aggregate: bu frame'de dünya-matrisi güncellenen düğüm sayısı (kök + çocuklar).

@@ -46,7 +46,7 @@ kurar.
 | Nesne başına çizim mesafesi, uzaktaki yedek model | `DrawDistance` | `with_crossfade` ile eriyerek değişir |
 | Bir ağın ayrıntı basamakları | `LodGroup` | |
 | Uzaktaki modelin az üçgeni | `CoarserLevel`, `Mesh::coarser` | Kendiliğinden: iskeletliler ve 20.000 köşeden büyük sabitler; sabitler güneş gölgesinde daha da az; `MeshArena` ve tarayıcı dışında |
-| Kalabalık: aynı modelden binlerce | `Crowd`, `CrowdAnimation` | Canlandırma önceden pişer |
+| Kalabalık: aynı modelden binlerce | `Crowd`, `CrowdAnimation`, `CrowdFrames` | Canlandırma önceden pişer; 10.000 balık işlemcide 60 kareye sığar |
 | Aynı ağdan çok sayıda, varlıksız | `MeshInstances` | Çimen, çakıl |
 | Uzakta resme dönüşen model | `Impostor` | |
 | Arkada kalanı çizmeme | `Occluder` | Engeli oyun işaretler; kameranın görmediği yöndekiler kendiliğinden elenir |
@@ -57,6 +57,8 @@ kurar.
 | Dokunun yalnız görünen ayrıntısını tutma | `Renderer::set_texture_levels`, `TextureLevels` | Dokulardan önce açılır; masaüstünde; çalışırken diskte geçici dosya tutar |
 | Yakındakinin dokusunu sonradan yükleme | `TextureStreamingSystem` | |
 | Kamera başına ayrıntı | `CameraDetail` | Tam ya da sade |
+| Büyük veriyi her kare karta yazma | `Uploads` | Belleği kareden kareye saklar |
+| Çok varlığı tek tek ya da bütün çekirdeklerle dolaşma | `Query::lookup`, `Query::par_extend_into` | |
 | Kare istatistikleri | `RenderStats`, `FrameProfiler`, `GpuTimer` | |
 
 ## Işık ve gölge
@@ -293,4 +295,4 @@ Bilerek yapılmayan ya da sırada bekleyenler; aramaya gerek yok.
 - **Dolu bellekte küçülen dokunun yer açılınca büyümesi** (`set_texture_levels` açıkken var).
 - **Telefon için doku sıkıştırma** (ASTC, ETC2).
 - **DirectX 12 ve Metal'de** ekran kartı belleğinin ne kadarının dolu olduğu.
-- **Kalabalıkta 10.000'den sonrası** 60 karede: oyun ve çizim işlemcide yaklaşık 20 ms.
+- **Kalabalıkta 10.000'den sonrası** 60 karede: işlemci 13-16 ms, RTX 4060 4-5 ms.

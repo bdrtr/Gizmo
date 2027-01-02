@@ -350,6 +350,7 @@ pub fn render_extractor() -> Extractor {
         .component::<super::LocalizedLabel>()
         // What the frame's preparation handed over, and settings the draw reads.
         .resource::<crate::core::time::Time>()
+        .resource::<crate::renderer::crowd::CrowdFrames>()
         .resource::<super::ParticleSpawns>()
         .resource::<crate::renderer::GizmoFrame>()
         // An editor's own lines, which its Scene panel draws over the game's (`EditorLines`).

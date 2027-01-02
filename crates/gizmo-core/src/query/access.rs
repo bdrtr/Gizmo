@@ -264,6 +264,30 @@ impl<'w, D: QueryData, F: QueryFilter> Query<'w, D, F> {
         self.get_inner(entity)
     }
 
+    /// [`get_mut`](Self::get_mut) for one entity after another: where the next is of the same archetype as
+    /// the last, its columns are not looked up again. For ten thousands of them a frame.
+    ///
+    /// ```
+    /// # use gizmo_core::prelude::*;
+    /// # #[derive(Clone)] struct Hp(u32);
+    /// # gizmo_core::impl_component!(Hp);
+    /// # let mut world = World::new();
+    /// # let hit: Vec<Entity> = (0..3).map(|i| { let e = world.spawn(); world.add_component(e, Hp(i)); e }).collect();
+    /// let mut alive = world.query_mut::<&mut Hp>();
+    /// let mut alive = alive.lookup();
+    /// for entity in hit {
+    ///     if let Some(mut hp) = alive.get_mut(entity) {
+    ///         hp.0 += 1;
+    ///     }
+    /// }
+    /// ```
+    pub fn lookup(&mut self) -> QueryLookup<'_, 'w, D, F> {
+        QueryLookup {
+            query: self,
+            last: None,
+        }
+    }
+
     /// Every unordered `K`-element combination of matching rows, **all of them writable**.
     ///
     /// The writing counterpart of [`iter_combinations`](Self::iter_combinations). An n-body force
@@ -499,6 +523,61 @@ impl<'w, D: QueryData + ReadOnlyQuery, F: QueryFilter> Query<'w, D, F> {
     {
         self.par_inner(|(_, item)| func(item));
     }
+
+    /// Appends what `of` makes of each row to `out`, in the order [`iter`](Self::iter) goes, by every core.
+    ///
+    /// # Panics
+    ///
+    /// As [`iter_chunks`](Self::iter_chunks), on a query that filters row by row (`Changed`, `Added`, `Or`,
+    /// a component stored sparsely): which rows there are is not known before they are looked at.
+    pub fn par_extend_into<'a, R, Of>(&'a self, out: &mut Vec<R>, of: Of)
+    where
+        R: Send,
+        Of: Fn(D::Item<'a>) -> R + Send + Sync,
+    {
+        #[cfg(target_arch = "wasm32")]
+        use crate::parallel_compat::*;
+        #[cfg(not(target_arch = "wasm32"))]
+        use rayon::prelude::*;
+
+        /// As in `par_inner`, and for its reasons.
+        #[derive(Copy, Clone)]
+        struct FetchWrapper<T>(T);
+        // SAFETY: pointers into component storage, whose values are `Send + Sync`; a `ReadOnlyQuery` only
+        // reads them.
+        unsafe impl<T> Send for FetchWrapper<T> {}
+        // SAFETY: as above.
+        unsafe impl<T> Sync for FetchWrapper<T> {}
+        impl<T: Copy> FetchWrapper<T> {
+            fn get(&self) -> T {
+                self.0
+            }
+        }
+
+        assert!(
+            !<(D, F)>::has_row_filter(),
+            "par_extend_into does not support per-row-filtered queries; use iter() instead"
+        );
+        for &arch_idx in self.matching() {
+            let arch = &self.world.archetype_index.archetypes[arch_idx];
+            // SAFETY: an archetype this query walks, borrowed with the world for `'a`.
+            let Some(fetch) = (unsafe { <(D, F)>::fetch_raw(self.world, arch, self.world.tick) })
+            else {
+                continue;
+            };
+            let fetch = FetchWrapper(fetch);
+            let (entities, of) = (arch.entities(), &of);
+            let rows = (0..arch.len()).into_par_iter().with_min_len(512);
+            // SAFETY: `row` is a live row of the archetype, and there is no row filter to ask.
+            let made = rows.map(move |row| unsafe {
+                of(<(D, F)>::get_item(fetch.get(), row, entities[row].id()).0)
+            });
+            #[cfg(not(target_arch = "wasm32"))]
+            out.par_extend(made);
+            #[cfg(target_arch = "wasm32")]
+            out.extend(made);
+        }
+    }
 }
 
 impl<'a, 'w, D: QueryData + ReadOnlyQuery, F: QueryFilter> IntoIterator for &'a Query<'w, D, F>
@@ -522,6 +601,53 @@ where
 
     fn into_iter(self) -> Self::IntoIter {
         self.iter_mut()
+    }
+}
+
+/// One entity of a [`Query`] after another ([`Query::lookup`]).
+pub struct QueryLookup<'q, 'w, D: QueryData, F: QueryFilter = ()> {
+    query: &'q mut Query<'w, D, F>,
+    /// The last one's archetype, and where its columns are: `None` if the query does not walk it.
+    last: Option<(u32, Option<<(D, F) as WorldQuery>::Fetch<'q>>)>,
+}
+
+impl<'q, 'w, D: QueryData, F: QueryFilter> QueryLookup<'q, 'w, D, F> {
+    /// One row, as [`Query::get_mut`].
+    #[inline]
+    pub fn get_mut(&mut self, entity: crate::entity::Entity) -> Option<D::Item<'_>> {
+        let world = self.query.world;
+        let loc = world.entity_location(entity.id());
+        if !loc.is_valid() {
+            return None;
+        }
+        let arch = &world.archetype_index.archetypes[loc.archetype_id as usize];
+        let fetch = match self.last {
+            Some((id, fetch)) if id == loc.archetype_id => fetch,
+            _ => {
+                let fetch = match self.query.walks(loc.archetype_id as usize) {
+                    // SAFETY: the query walks this archetype, and both are borrowed for longer than
+                    // the fetch is kept.
+                    true => unsafe { <(D, F)>::fetch_raw(world, arch, world.tick) },
+                    false => None,
+                };
+                self.last = Some((loc.archetype_id, fetch));
+                fetch
+            }
+        }?;
+        let row = loc.row as usize;
+        if !super::RowKey::means(entity, arch, row) {
+            return None;
+        }
+        // SAFETY: the same type but for a lifetime, here shortened to this borrow's. (`Fetch` is an associated
+        // type, so the compiler takes it for invariant.)
+        let fetch: <(D, F) as WorldQuery>::Fetch<'_> = unsafe { std::mem::transmute_copy(&fetch) };
+        // SAFETY: `row` is the entity's own, live in the archetype the fetch is of. The item borrows this
+        // exclusively, and this the query, so no other is out; the query's own aliasing was settled by
+        // `check_aliasing` when it was made.
+        unsafe {
+            <(D, F)>::filter_row(fetch, row, entity.id(), self.query.ref_tick)
+                .then(|| <(D, F)>::get_item(fetch, row, entity.id()).0)
+        }
     }
 }
 

@@ -1005,6 +1005,13 @@ impl crate::Device for super::Device {
         let is_cpu_read = desc.usage.contains(wgt::BufferUses::MAP_READ);
         let is_cpu_write = desc.usage.contains(wgt::BufferUses::MAP_WRITE);
 
+        // GIZMO PATCH: what the CPU writes only for the GPU to copy from stays in the system's memory. The
+        // allocator prefers the GPU's own for `CpuToGpu`, which the CPU then writes across the bus.
+        let host = requirements.memory_type_bits & self.host_memory_types;
+        if desc.usage == wgt::BufferUses::MAP_WRITE | wgt::BufferUses::COPY_SRC && host != 0 {
+            requirements.memory_type_bits = host;
+        }
+
         let location = match (is_cpu_read, is_cpu_write) {
             (true, true) => gpu_allocator::MemoryLocation::CpuToGpu,
             (true, false) => gpu_allocator::MemoryLocation::GpuToCpu,

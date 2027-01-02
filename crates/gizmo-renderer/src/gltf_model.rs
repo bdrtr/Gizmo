@@ -133,20 +133,19 @@ pub fn sync_clip_edits(world: &mut World) {
         Remove,
     }
     let changes: Vec<(Entity, Change)> = {
-        let file = world.query::<&FileClips>();
-        let synced = world.query::<&SyncedClips>();
-        let edits = world.query::<&GltfClipEdits>();
         world
-            .query::<(Entity, &AnimationPlayer)>()
+            .query::<(
+                Entity,
+                &AnimationPlayer,
+                &FileClips,
+                Option<&SyncedClips>,
+                Option<&GltfClipEdits>,
+            )>()
             .iter()
-            .filter_map(|(e, player)| {
-                let file = file.get(e)?;
+            .filter_map(|(e, player, file, synced, edits)| {
                 if Arc::ptr_eq(&player.animations, &file.0) {
-                    edits.get(e).is_some().then_some((e, Change::Remove))
-                } else if synced
-                    .get(e)
-                    .is_some_and(|s| Arc::ptr_eq(&s.0, &player.animations))
-                {
+                    edits.is_some().then_some((e, Change::Remove))
+                } else if synced.is_some_and(|s| Arc::ptr_eq(&s.0, &player.animations)) {
                     None
                 } else {
                     Some((e, Change::Write(player.animations.clone())))
@@ -182,17 +181,12 @@ pub fn sync_clip_edits(world: &mut World) {
 /// load is warned about, and the model stays as it was.
 pub fn resolve_gltf_models(world: &mut World, renderer: &crate::Renderer) {
     let pending: Vec<(Entity, String)> = {
-        let resolved = world.query::<&GltfModelResolved>();
-        // (Still being built: its meshes are looked at once they are all there.)
-        let unfinished = world.query::<&BuildOverFrames>();
+        use gizmo_core::query::Without;
+        // (One still being built: its meshes are looked at once they are all there.)
         world
-            .query::<(Entity, &GltfModel)>()
+            .query_filtered::<(Entity, &GltfModel), (Without<GltfModelResolved>, Without<BuildOverFrames>)>()
             .iter()
-            .filter(|(e, m)| {
-                resolved.get(*e).is_none()
-                    && unfinished.get(*e).is_none()
-                    && !crate::asset::preload::on_its_way(world, &m.path)
-            })
+            .filter(|(_, m)| !crate::asset::preload::on_its_way(world, &m.path))
             .map(|(e, m)| (e, m.path.clone()))
             .collect()
     };

@@ -83,12 +83,64 @@ impl MotionHistory {
     /// take its id: the newcomer was drawn for one frame with motion vectors from the dead one's
     /// position to its own — a blur streak, a TAA ghost.)
     pub fn previous(&mut self, entity: u32, generation: u32, current: Cols) -> Cols {
-        let frame = self.frame;
         let slot = entity as usize;
         if slot >= self.entries.len() {
             self.entries.resize_with(slot + 1, Entry::default);
         }
-        let e = &mut self.entries[slot];
+        self.entries[slot].previous(self.frame, generation, current)
+    }
+
+    /// The same for many at once, from any thread; `ids` is more than the id of any of them.
+    pub fn shared(&mut self, ids: usize) -> SharedHistory<'_> {
+        if ids > self.entries.len() {
+            self.entries.resize_with(ids, Entry::default);
+        }
+        SharedHistory {
+            frame: self.frame,
+            entries: self.entries.as_mut_ptr(),
+            len: self.entries.len(),
+            _of: std::marker::PhantomData,
+        }
+    }
+}
+
+/// [`MotionHistory`] asked by many threads, each about entities of its own ([`MotionHistory::shared`]).
+#[derive(Debug)]
+pub struct SharedHistory<'a> {
+    frame: u64,
+    entries: *mut Entry,
+    len: usize,
+    _of: std::marker::PhantomData<&'a mut MotionHistory>,
+}
+
+// SAFETY: it holds the history's exclusive borrow, `Entry` is plain data, and no entry is reached by two
+// threads at once: `previous`'s contract.
+unsafe impl Send for SharedHistory<'_> {}
+// SAFETY: as above.
+unsafe impl Sync for SharedHistory<'_> {}
+
+impl SharedHistory<'_> {
+    /// [`MotionHistory::previous`].
+    ///
+    /// # Panics
+    ///
+    /// If `entity` is not less than the `ids` the history was shared for.
+    ///
+    /// # Safety
+    ///
+    /// No two threads may ask about one `entity` at once.
+    pub unsafe fn previous(&self, entity: u32, generation: u32, current: Cols) -> Cols {
+        let slot = entity as usize;
+        assert!(slot < self.len);
+        // SAFETY: inside the list, and no other thread is at this entry (the caller's contract).
+        let entry = unsafe { &mut *self.entries.add(slot) };
+        entry.previous(self.frame, generation, current)
+    }
+}
+
+impl Entry {
+    fn previous(&mut self, frame: u64, generation: u32, current: Cols) -> Cols {
+        let e = self;
         let same = e.generation == generation;
         let seen = *e.seen.get_mut();
         if same && seen == frame && frame != 0 {
@@ -136,6 +188,7 @@ pub struct MotionGpu {
     still_uniform: wgpu::Buffer,
     previous: wgpu::Buffer,
     capacity: usize,
+    uploads: crate::upload::Uploads,
 }
 
 impl MotionGpu {
@@ -199,6 +252,7 @@ impl MotionGpu {
             still_uniform,
             previous,
             capacity,
+            uploads: Default::default(),
         }
     }
 
@@ -270,7 +324,12 @@ impl MotionGpu {
                 Self::bind(device, &self.layout, &self.still_uniform, &self.previous);
         }
         if !previous_models.is_empty() {
-            queue.write_buffer(&self.previous, 0, bytemuck::cast_slice(previous_models));
+            self.uploads.write(
+                device,
+                queue,
+                &self.previous,
+                bytemuck::cast_slice(previous_models),
+            );
         }
     }
 }
@@ -281,6 +340,35 @@ mod tests {
 
     fn at(x: f32) -> Cols {
         gizmo_math::Mat4::from_translation(gizmo_math::Vec3::new(x, 0.0, 0.0)).to_cols_array_2d()
+    }
+
+    /// Asked by many threads, it says what it says to one.
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn a_shared_history_is_the_same() {
+        use rayon::prelude::*;
+        let (mut one, mut many) = (MotionHistory::default(), MotionHistory::default());
+        for frame in 0..3 {
+            one.begin_frame();
+            many.begin_frame();
+            // (Another generation of every tenth in the last frame.)
+            let now = |id: u32| {
+                let generation = u32::from(frame == 2 && id % 10 == 0);
+                (id, generation, at(id as f32 + frame as f32))
+            };
+            let alone: Vec<_> = (0..5000)
+                .map(now)
+                .map(|(id, g, m)| one.previous(id, g, m))
+                .collect();
+            let shared = many.shared(5000);
+            let together: Vec<_> = (0..5000u32)
+                .into_par_iter()
+                .map(now)
+                // SAFETY: each id once.
+                .map(|(id, g, m)| unsafe { shared.previous(id, g, m) })
+                .collect();
+            assert_eq!(alone, together, "frame {frame}");
+        }
     }
 
     /// The history advances once per frame, however often it is asked; a newcomer has no motion; and

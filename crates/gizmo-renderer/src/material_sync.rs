@@ -189,11 +189,10 @@ pub fn sync_material_descriptions(world: &mut World) {
 /// group an untextured material already draws with, and a warning rather than a missing object.
 pub fn resolve_material_descriptions(world: &mut World, renderer: &crate::Renderer) {
     let pending: Vec<(u32, MaterialDesc)> = {
-        let materials = world.query::<&Material>();
+        // (By archetype: no look-up for each that has its material, which is all of them on most frames.)
         world
-            .query::<(Entity, &MaterialDesc)>()
+            .query_filtered::<(Entity, &MaterialDesc), gizmo_core::query::Without<Material>>()
             .iter()
-            .filter(|(entity, _)| materials.get(*entity).is_none())
             .map(|(entity, desc)| (entity.id(), desc.clone()))
             .collect()
     };

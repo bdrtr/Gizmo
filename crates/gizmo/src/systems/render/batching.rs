@@ -72,6 +72,10 @@ pub struct RenderCache {
     kept: super::kept::KeptScene,
     /// Every `MeshInstances` set's instances, uploaded — see [`instance_sets`].
     sets: instance_sets::SetStore,
+    /// The memory a crowd is listed in ([`emptied`]): it is megabytes, and new ones are slow to come by.
+    crowd: Vec<Walked<'static>>,
+    /// And what is noted of its records.
+    noted: Vec<Noted>,
 }
 
 thread_local! {
@@ -1204,6 +1208,9 @@ pub(super) fn collect_draw_items_to(
         let mut walk = Walk {
             hidden: &hidden,
             hidden_any,
+            crowd_frames: world
+                .get_resource::<crate::renderer::crowd::CrowdFrames>()
+                .map(|frames| frames.clone()),
             dissolving: &dissolving,
             frustum,
             shadow_frusta: &shadow_frusta,
@@ -1297,6 +1304,7 @@ pub(super) fn collect_draw_items_to(
                 // A crowd's meshes are worked out together, by every core (`Walk::crowd`).
                 // (Of what has a skeleton: a city's walls are not gone over for it.)
                 use crate::renderer::components::{MeshInstances, Skeleton};
+                use gizmo_core::query::Without;
                 let skinned = world.query_filtered::<(
                     Entity,
                     &Mesh,
@@ -1310,29 +1318,27 @@ pub(super) fn collect_draw_items_to(
                     Option<&crate::core::component::EditorOnly>,
                     Option<&crate::renderer::components::Occluder>,
                 ), gizmo_core::query::Without<MeshInstances>>();
-                let mut crowd: Vec<Walked<'_>> = Vec::new();
+                let mut crowd: Vec<Walked<'_>> = emptied(std::mem::take(&mut cache.crowd));
+                // What else has a skeleton.
+                let mut others: Vec<Walked<'_>> = Vec::new();
                 if skinned.entity_count() >= A_CROWD {
-                    let all =
-                        skinned
-                            .iter()
-                            .map(|(e, mesh, at, mat, shown, skeleton, a, b, c, d, f)| {
-                                (e, mesh, at, mat, shown, Some(skeleton), a, b, c, d, f)
-                            });
-                    crowd.extend(all.filter(|walked| walk.of_crowd(walked)));
+                    skinned.par_extend_into(
+                        &mut crowd,
+                        |(e, mesh, at, mat, shown, skeleton, a, b, c, d, f)| {
+                            (e, mesh, at, mat, shown, Some(skeleton), a, b, c, d, f)
+                        },
+                    );
+                    walk.part_strangers(&mut crowd, &mut others);
                 }
                 if crowd.len() < A_CROWD {
                     crowd.clear();
                 }
-                walk.crowd(cache, renderer, &crowd);
                 let mut found = std::mem::take(&mut cache.found);
                 found.clear();
-                for walked in q.iter() {
-                    if !crowd.is_empty() && walk.of_crowd(&walked) {
-                        continue;
-                    }
+                let find = |walk: &Walk<'_>, found: &mut Vec<Found>, walked: Walked<'_>| {
                     let (e, .., skeleton, group, mirror, pooled, editor_only, occluder) = walked;
                     if pooled.is_some() || (editor_only.is_some() && !walk.furniture) {
-                        continue;
+                        return;
                     }
                     found.push(Found {
                         e,
@@ -1341,6 +1347,33 @@ pub(super) fn collect_draw_items_to(
                         is_occluder: occluder.is_some(),
                         keepable: walk.keepable(e, skeleton.is_some()),
                     });
+                };
+                if crowd.is_empty() {
+                    for walked in q.iter() {
+                        find(&walk, &mut found, walked);
+                    }
+                } else {
+                    walk.crowd(cache, renderer, &crowd);
+                    for walked in others {
+                        walk.component_entity(cache, renderer, walked);
+                    }
+                    let unskinned = world.query_filtered::<(
+                        Entity,
+                        &Mesh,
+                        &gizmo_physics_core::components::GlobalTransform,
+                        &Material,
+                        &MeshRenderer,
+                        Option<&Skeleton>,
+                        Option<&crate::renderer::components::LodGroup>,
+                        Option<&crate::renderer::components::PlanarReflection>,
+                        Option<&gizmo_core::pool::Pooled>,
+                        Option<&crate::core::component::EditorOnly>,
+                        Option<&crate::renderer::components::Occluder>,
+                    ), (Without<MeshInstances>, Without<Skeleton>)>(
+                    );
+                    for walked in unskinned.iter() {
+                        find(&walk, &mut found, walked);
+                    }
                 }
                 walk.kept_walk(cache, renderer, &found, |walk, cache, renderer, e| {
                     if let Some(walked) = q.get(e) {
@@ -1348,6 +1381,7 @@ pub(super) fn collect_draw_items_to(
                     }
                 });
                 cache.found = found;
+                cache.crowd = emptied(crowd);
             }
         }
 
@@ -1427,6 +1461,8 @@ pub(super) fn collect_draw_items_to(
 struct Walk<'a> {
     hidden: &'a std::collections::HashSet<Entity>,
     hidden_any: bool,
+    /// What every crowd model shows this frame.
+    crowd_frames: Option<crate::renderer::crowd::CrowdFrames>,
     /// What is in a `DrawDistance`'s crossfade (`hidden::collect_dissolving`).
     dissolving: &'a std::collections::HashMap<Entity, crate::renderer::components::LodFade>,
     frustum: crate::math::Frustum,
@@ -1539,6 +1575,48 @@ impl<'o> KeyOf<'o> {
     }
 }
 
+/// What is asked of a crowd's record once all are made.
+struct Noted {
+    slot: u32,
+    /// How tall it is drawn, in pixels.
+    tall: f32,
+    bounds: crate::math::Aabb,
+}
+
+impl Noted {
+    /// Of one that is no instance ([`Record::nothing`]).
+    fn nothing(why: u32) -> Self {
+        Self {
+            slot: why,
+            tall: 0.0,
+            bounds: crate::math::Aabb::empty(),
+        }
+    }
+}
+
+/// What one core made of its part of a crowd ([`Walk::crowd`]).
+#[derive(Default)]
+struct CrowdPart<'o> {
+    extent: crate::renderer::SceneExtent,
+    occluded: u32,
+    /// Each bake's skeleton, and how tall the tallest drawn from it is.
+    tallest: Vec<(&'o crate::renderer::components::Skeleton, f32)>,
+    /// Who has no batch yet.
+    unplaced: Vec<usize>,
+}
+
+impl<'o> CrowdPart<'o> {
+    fn drawn(&mut self, skeleton: &'o crate::renderer::components::Skeleton, tall: f32) {
+        let same = |s: &&mut (&crate::renderer::components::Skeleton, f32)| {
+            std::sync::Arc::ptr_eq(&s.0.bind_group, &skeleton.bind_group)
+        };
+        match self.tallest.iter_mut().rev().find(same) {
+            Some(known) => known.1 = known.1.max(tall),
+            None => self.tallest.push((skeleton, tall)),
+        }
+    }
+}
+
 /// What an object is, and what the view makes of it ([`Walk::look`]).
 struct Looked {
     prepared: kept::Prepared,
@@ -1565,6 +1643,13 @@ type Walked<'q> = (
     Option<&'q crate::core::component::EditorOnly>,
     Option<&'q crate::renderer::components::Occluder>,
 );
+
+/// The memory of `list`, for another.
+fn emptied<'b>(mut list: Vec<Walked<'_>>) -> Vec<Walked<'b>> {
+    list.clear();
+    // (Collected in place: no element is there to be made, and none is.)
+    list.into_iter().map(|_| unreachable!()).collect()
+}
 
 impl Walk<'_> {
     /// Whether `e`, which no pattern can dissolve, is left out: past the middle of its
@@ -1683,6 +1768,20 @@ impl Walk<'_> {
             && !self.wire_any
     }
 
+    /// Takes who is not [`of_crowd`](Self::of_crowd) out of `crowd`, into `others`: asked by every core, each
+    /// skeleton a line of memory nobody has read yet.
+    fn part_strangers<'o>(&self, crowd: &mut Vec<Walked<'o>>, others: &mut Vec<Walked<'o>>) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            use rayon::prelude::*;
+            let asked = crowd.par_iter().with_min_len(1024);
+            if asked.all(|walked| self.of_crowd(walked)) {
+                return;
+            }
+        }
+        others.extend(crowd.extract_if(.., |walked| !self.of_crowd(walked)));
+    }
+
     /// Every one of a `crowd`'s meshes ([`of_crowd`](Self::of_crowd)), as
     /// [`component_entity`](Self::component_entity) would do them one by one: what each is, what the view
     /// makes of it and its record are worked out by all the cores, each record where it stays. Ten
@@ -1706,22 +1805,28 @@ impl Walk<'_> {
         debug_assert!(cache.records.is_empty());
         let (height, shading_mode) = (renderer.size.height as f32, renderer.shading_mode);
         let (walk, hints, batches) = (&*self, &cache.hints, &cache.batches);
-        // One for each, in order: of what is not drawn, or has no batch yet, one in no slot.
-        let order: Vec<u32> = (0..crowd.len() as u32).collect();
-        gather(&mut cache.records, &order, |i| {
+        // (Whoever has a batch has a hint, so its id is less than there are of them.)
+        let history =
+            (renderer.motion_history).shared(if self.velocity_read { hints.len() } else { 0 });
+        // One for each, in order: of what is not drawn, or has no batch yet, one in no slot. And apart from
+        // it, in a list a seventh as long, what the next loop asks of it.
+        let of = |i: usize| -> (Record, Noted) {
             let obj = object(&crowd[i]);
             let Some(looked) = walk.look(&obj, height) else {
-                return Record::nothing(MISSING);
+                return (Record::nothing(MISSING), Noted::nothing(MISSING));
             };
+            let bounds = looked.prepared.aabb;
             let Seen::Drawn { camera, occluded } = looked.seen else {
                 // (the scene's box takes it in all the same)
-                return Record {
-                    bounds: looked.prepared.aabb,
-                    ..Record::nothing(match looked.seen {
-                        Seen::Occluded => HIDDEN,
-                        _ => CULLED,
-                    })
+                let why = match looked.seen {
+                    Seen::Occluded => HIDDEN,
+                    _ => CULLED,
                 };
+                let noted = Noted {
+                    bounds,
+                    ..Noted::nothing(why)
+                };
+                return (Record::nothing(why), noted);
             };
             // The batch it went to last time, if it goes there again: nearly every one does.
             let plain = looked.lod == 0 && !looked.prepared.mirrored && !occluded;
@@ -1736,66 +1841,95 @@ impl Walk<'_> {
                 })
                 .unwrap_or(UNPLACED);
             let mut instance = looked.prepared.instance;
-            instance.skin = obj.skeleton.map_or([0.0; 4], |s| s.crowd_frame);
-            Record {
+            instance.skin =
+                (obj.skeleton).map_or([0.0; 4], |s| s.crowd_lane(walk.crowd_frames.as_ref()));
+            let previous = match walk.velocity_read && slot != UNPLACED {
+                // SAFETY: the crowd is a query's rows, so no entity is in it twice.
+                true => unsafe { history.previous(obj.e.id(), obj.e.generation(), instance.model) },
+                false => [[0.0; 4]; 4],
+            };
+            let record = Record {
                 slot,
                 camera,
                 instance,
-                // How tall it is, until the next loop takes it out.
-                previous: [[looked.tall; 4]; 4],
-                bounds: looked.prepared.aabb,
+                previous,
+                bounds,
                 range: looked.range,
                 casts: 0,
-            }
-        });
-        // What the cores cannot share: last frame's places, and how tall each bake was drawn — one
-        // skeleton to all that are drawn from it.
-        let mut tallest: Vec<(&crate::renderer::components::Skeleton, f32)> = Vec::new();
-        for (i, walked) in crowd.iter().enumerate() {
-            let record = &mut cache.records[i];
-            if record.slot == MISSING {
-                continue;
-            }
-            if record.slot != UNPLACED
-                && crate::renderer::SceneExtent::takes(walked.3.material_type)
-            {
-                self.drawn_extent.include(record.bounds);
-            }
-            match record.slot {
-                CULLED => continue,
-                HIDDEN => {
-                    self.occluded_objects += 1;
-                    continue;
-                }
-                UNPLACED => {
-                    let obj = object(walked);
-                    if let Some(looked) = self.look(&obj, height) {
-                        self.place(cache, renderer, obj, looked, false);
-                    }
-                    continue;
-                }
-                _ => {}
-            }
-            if let Some(skeleton) = walked.5 {
-                let tall = record.previous[0][0];
-                let same = |s: &&mut (&crate::renderer::components::Skeleton, f32)| {
-                    std::sync::Arc::ptr_eq(&s.0.bind_group, &skeleton.bind_group)
-                };
-                match tallest.iter_mut().rev().find(same) {
-                    Some(known) => known.1 = known.1.max(tall),
-                    None => tallest.push((skeleton, tall)),
-                }
-            }
-            record.previous = match self.velocity_read {
-                true => renderer.motion_history.previous(
-                    walked.0.id(),
-                    walked.0.generation(),
-                    record.instance.model,
-                ),
-                false => [[0.0; 4]; 4],
             };
+            let noted = Noted {
+                slot,
+                tall: looked.tall,
+                bounds,
+            };
+            (record, noted)
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            use rayon::prelude::*;
+            let each = (0..crowd.len()).into_par_iter().with_min_len(1024);
+            each.map(of)
+                .unzip_into_vecs(&mut cache.records, &mut cache.noted);
         }
-        for (skeleton, tall) in tallest {
+        #[cfg(target_arch = "wasm32")]
+        {
+            cache.noted.clear();
+            for (record, noted) in (0..crowd.len()).map(of) {
+                cache.records.push(record);
+                cache.noted.push(noted);
+            }
+        }
+        // The box round them all, how tall each bake was drawn (one skeleton to all that are drawn from it),
+        // and who the cores cannot place: a part of the crowd at a time, and the parts put together after.
+        let part = |first: usize, noted: &[Noted]| {
+            let mut of = CrowdPart::default();
+            for (i, noted) in noted.iter().enumerate() {
+                if noted.slot == MISSING {
+                    continue;
+                }
+                let walked = &crowd[first + i];
+                if noted.slot != UNPLACED
+                    && crate::renderer::SceneExtent::takes(walked.3.material_type)
+                {
+                    of.extent.include(noted.bounds);
+                }
+                match noted.slot {
+                    CULLED => {}
+                    HIDDEN => of.occluded += 1,
+                    UNPLACED => of.unplaced.push(first + i),
+                    _ => {
+                        if let Some(skeleton) = walked.5 {
+                            of.drawn(skeleton, noted.tall);
+                        }
+                    }
+                }
+            }
+            of
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        let parts: Vec<CrowdPart<'_>> = {
+            use rayon::prelude::*;
+            const SOME: usize = 2048;
+            let noted = cache.noted.par_chunks(SOME).enumerate();
+            noted.map(|(n, r)| part(n * SOME, r)).collect()
+        };
+        #[cfg(target_arch = "wasm32")]
+        let parts = vec![part(0, &cache.noted)];
+        let mut tallest = CrowdPart::default();
+        for part in parts {
+            self.drawn_extent.absorb(part.extent);
+            self.occluded_objects += part.occluded;
+            for (skeleton, tall) in part.tallest {
+                tallest.drawn(skeleton, tall);
+            }
+            for i in part.unplaced {
+                let obj = object(&crowd[i]);
+                if let Some(looked) = self.look(&obj, height) {
+                    self.place(cache, renderer, obj, looked, false);
+                }
+            }
+        }
+        for (skeleton, tall) in tallest.tallest {
             renderer.skeletons_seen.record(skeleton, tall);
         }
     }
@@ -2217,7 +2351,7 @@ impl Walk<'_> {
         // A crowd model's mesh: which of its model's baked poses it shows (`gizmo_renderer::crowd`).
         // Skinned objects are never kept, so this is this frame's.
         if let Some(skeleton) = obj.skeleton {
-            prepared.instance.skin = skeleton.crowd_frame;
+            prepared.instance.skin = skeleton.crowd_lane(self.crowd_frames.as_ref());
             renderer.skeletons_seen.record(skeleton, tall);
         }
         let drawn_world_aabb = prepared.aabb;
@@ -3061,11 +3195,7 @@ fn upload_instances(
 
     if !instances_slice.is_empty() {
         // The active view's own buffer: its instances are what its camera sees.
-        renderer.queue.write_buffer(
-            renderer.scene.view_instance_buffer(),
-            0,
-            bytemuck::cast_slice(instances_slice),
-        );
+        renderer.upload_instances(instances_slice);
     }
     // Last frame's models, in the same order and cut at the same length as the instances — when
     // anything reads the velocity they make.

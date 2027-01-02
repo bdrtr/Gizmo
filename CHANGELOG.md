@@ -1033,6 +1033,22 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   fade in flight, triggers, transitions, the fade's end — as a method, out of the posing driver,
   which now calls it.
 
+### Changed
+
+- **Ten thousand animated fish are within a 60 Hz frame on the processor** (two threads, side by side, which had 29 and 24.5 ms
+  of it; now 12 to 16 and 13 to 15; i5, Windows). What a crowd's mesh shows is read from one list (`CrowdFrames`,
+  `Skeleton::crowd_lane`), not written to fifty thousand skeletons and copied with them; its clocks, its motion history,
+  its list, the local matrices and the levels of the hierarchy are every core's work; large lists keep their memory from
+  frame to frame. **Breaking:** `Crowd` is made by `Crowd::new`, and `Skeleton::crowd_frame` is only what a mesh shows
+  before its root has played: read `Skeleton::crowd_lane`.
+- **What goes up to the GPU goes through the system's memory**, on Vulkan: wgpu's staging buffers were the GPU's own
+  memory wherever the processor can map that, written across the bus (`vendor/wgpu-hal.patch`). Eleven megabytes of
+  instances a frame: 8.8 ms, now 1.0. Every upload gains by it. A crate published from here does not carry the patch;
+  an application patches wgpu-hal as the root `Cargo.toml` does.
+- `Query::lookup`: one entity after another, its archetype's columns looked up once for a run of them;
+  `Query::par_extend_into`: a list of what every row gives, in order, by every core. `Uploads`
+  (`gizmo_renderer::upload`): large writes to a buffer every frame, through memory that is kept.
+
 ### Fixed
 
 - **Walls and windows no longer light and darken at a step among many lamps.** A cluster kept 32 lights, a street put 97

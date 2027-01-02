@@ -39,9 +39,12 @@ pub struct Skeleton {
     /// editor scrubbed a paused playhead, a scene was reopened — poses it whatever its size on screen
     /// says (`crate::animation_lod`); `None` until a driver has posed it.
     pub(crate) driven: Option<(u64, f32)>,
-    /// A crowd model's mesh: which of its model's baked poses it shows, as its instance's `skin`
-    /// (`crate::crowd::frame`), written each frame; all zero for a skeleton posed live.
+    /// A crowd model's mesh: the baked pose it shows until its root has a player's, as an instance's
+    /// `skin` (`crate::crowd::frame`); all zero for a skeleton posed live. What it shows in a frame is
+    /// [`crowd_lane`](Self::crowd_lane).
     pub crowd_frame: [f32; 4],
+    /// Where in [`CrowdFrames`](crate::crowd::CrowdFrames) its root's lane is, and the root.
+    pub(crate) crowd_at: Option<(gizmo_core::Entity, u32)>,
 }
 
 /// The [`ClipBinding`](gizmo_animation::skeletal::ClipBinding)s a skeleton has made, by joint
@@ -115,6 +118,7 @@ impl Skeleton {
             bindings: ClipBindings::default(),
             driven: None,
             crowd_frame: [0.0; 4],
+            crowd_at: None,
         }
     }
 
@@ -132,7 +136,20 @@ impl Skeleton {
             bindings: ClipBindings::default(),
             driven: None,
             crowd_frame: self.crowd_frame,
+            crowd_at: self.crowd_at,
         }
+    }
+
+    /// Which of its model's baked poses a crowd model's mesh shows this frame, as its instance's `skin`;
+    /// all zero for a skeleton posed live. `frames` is the world's.
+    #[must_use]
+    pub fn crowd_lane(&self, frames: Option<&crate::crowd::CrowdFrames>) -> [f32; 4] {
+        let Some((root, at)) = self.crowd_at else {
+            return self.crowd_frame;
+        };
+        (frames.and_then(|f| f.0.get(at as usize)))
+            .filter(|(of, _)| *of == root)
+            .map_or(self.crowd_frame, |(_, lane)| *lane)
     }
 }
 

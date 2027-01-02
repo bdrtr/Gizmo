@@ -229,6 +229,7 @@ pub struct Renderer {
     /// The skeletons the last frames drew and how big, which sets how often each is posed — see
     /// [`crate::animation_lod`]. The game path's draw records it.
     pub skeletons_seen: crate::animation_lod::SkeletonsSeen,
+    instance_uploads: crate::upload::Uploads,
     /// The textures held by the levels that are seen ([`set_texture_levels`](Self::set_texture_levels)).
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) texture_levels: Option<crate::texture_levels::TextureLevels>,
@@ -1472,6 +1473,17 @@ impl Renderer {
     /// reallocated (in which case any bind group referring to the old buffer is stale).
     pub fn ensure_instance_capacity(&mut self, needed: usize) -> bool {
         self.scene.ensure_instance_capacity(&self.device, needed)
+    }
+
+    /// Writes the active view's instances, which [`ensure_instance_capacity`](Self::ensure_instance_capacity)
+    /// made room for.
+    pub fn upload_instances(&mut self, instances: &[crate::gpu_types::InstanceRaw]) {
+        self.instance_uploads.write(
+            &self.device,
+            &self.queue,
+            self.scene.view_instance_buffer(),
+            bytemuck::cast_slice(instances),
+        );
     }
 
     /// Reconfigure the surface with the current config — the first-line recovery when

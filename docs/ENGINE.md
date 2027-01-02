@@ -434,6 +434,12 @@ the first write (Unity's material instance — a hidden un-sharing).
 >     on the CPU. (`texture_levels_render_tests.rs`.) Open: a `MeshInstances` set, a mesh by handle and a game's own
 >     surface hold all of theirs; a texture array (`MaterialMaps::surface`) is held whole; the file is the process's
 >     own, so the next start reads the pictures again.
+> 40. ~~**Ten thousand animated models were two frames' work for the processor.**~~ Yem's `--suru 10000`, 50 000 meshes on
+>     an i5 under Windows: the game and the frame's preparation 29 ms, the recording 24.5; now 12 to 16 and 13 to 15, side by side.
+>     The dearest was a surprise: wgpu's staging buffers were in the GPU's own memory and the processor wrote them
+>     across the bus (`vendor/wgpu-hal`, 8.8 → 1.0 ms, and every other upload with it). Then what each mesh shows, in one
+>     list (`CrowdFrames`) in place of every skeleton; look-ups that remember the archetype (`Query::lookup`); lists
+>     that keep their memory, which Windows is slow to give; and the rest of the walk on every core.
 
 > **2026-11-22 — five open items, each a piece of work of its own** *(all closed by 2026-11-23, with the three added after them)*. Found while splitting the
 > god functions and building `misket` and `rampa`; written down here so they are not lost, not as

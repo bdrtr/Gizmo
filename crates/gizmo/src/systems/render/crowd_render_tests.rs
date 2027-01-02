@@ -157,13 +157,7 @@ fn scene_of(renderer: &Renderer, crowd: bool, count: usize, mesh: Mesh, far: f32
             // The root and its mesh are one entity here: its skeleton never posed, its mesh drawn
             // from the bake.
             world.add_component(body, crowd_skeleton(&bake, arm()));
-            world.add_component(
-                body,
-                Crowd {
-                    bake: bake.clone(),
-                    members: vec![body],
-                },
-            );
+            world.add_component(body, Crowd::new(bake.clone(), vec![body]));
         } else {
             world.add_component(body, renderer.create_skeleton(arm()));
         }
@@ -305,6 +299,59 @@ fn a_crowd_model_draws_as_it_would_live_in_one_draw() {
         "three crowd instances of one model: one draw"
     );
     assert_eq!(calls(false), (3, 3), "three posed live: a draw each");
+}
+
+/// What goes up through kept memory (`Uploads`) is what the buffer then holds, one write after another: the
+/// later over the earlier, a shorter one over the start of a longer, and a little as well as much.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn what_is_uploaded_through_kept_memory_arrives() {
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available()) {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    let renderer = pollster::block_on(crate::test_gpu::headless_renderer(SIZE, SIZE));
+    let (device, queue) = (&renderer.device, &renderer.queue);
+    const LONG: usize = 1 << 20;
+    let buffer = |usage| {
+        device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: LONG as u64 * 4,
+            usage: usage | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        })
+    };
+    let (to, back) = (
+        buffer(wgpu::BufferUsages::COPY_SRC),
+        buffer(wgpu::BufferUsages::MAP_READ),
+    );
+    let mut uploads = crate::renderer::upload::Uploads::default();
+    let mut expected = vec![0u32; LONG];
+    for (write, many) in [LONG, LONG, LONG / 2, 1000, LONG, LONG / 3]
+        .into_iter()
+        .enumerate()
+    {
+        let words: Vec<u32> = (0..many)
+            .map(|i| (i * 7 + write * 1_000_003) as u32)
+            .collect();
+        uploads.write(device, queue, &to, bytemuck::cast_slice(&words));
+        expected[..many].copy_from_slice(&words);
+        let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.copy_buffer_to_buffer(&to, 0, &back, 0, LONG as u64 * 4);
+        queue.submit([encoder.finish()]);
+        back.map_async(wgpu::MapMode::Read, .., |mapped| mapped.expect("mapped"));
+        let _ = device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: None,
+        });
+        let held = back.get_mapped_range(..).expect("mapped").to_vec();
+        back.unmap();
+        assert!(
+            held == bytemuck::cast_slice::<u32, u8>(&expected),
+            "write {write}, of {many} words"
+        );
+    }
 }
 
 /// A finely cut ball of radius 1 standing on the origin, all of it skinned to the shoulder.

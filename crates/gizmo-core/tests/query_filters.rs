@@ -9,8 +9,10 @@
 //! returned whole contiguous archetype slices and never called `filter_row`, silently
 //! ignoring those filters.
 
+use gizmo_core::component::Parent;
 use gizmo_core::component::{Component, StorageType};
-use gizmo_core::{Or, With, Without, World};
+use gizmo_core::query::Changed;
+use gizmo_core::{Entity, Or, With, Without, World};
 
 #[derive(Clone)]
 struct Marker(u32);
@@ -155,4 +157,86 @@ fn iter_chunks_works_on_plain_data_and_table_filter() {
         total2, 1,
         "table With selects the archetype; chunks yields only it"
     );
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Load(u32);
+#[derive(Clone)]
+struct Marked;
+gizmo_core::impl_component!(Load, Marked);
+
+/// Three thousand entities of three archetypes, the last of them without a `Load`.
+fn loads(world: &mut World) -> Vec<Entity> {
+    (0..3000)
+        .map(|i| {
+            let e = world.spawn();
+            match i % 3 {
+                0 => world.add_component(e, Load(i)),
+                1 => {
+                    world.add_component(e, Load(i));
+                    world.add_component(e, Marked);
+                }
+                _ => world.add_component(e, Marked),
+            }
+            e
+        })
+        .collect()
+}
+
+/// A lookup finds what `get_mut` does whatever archetype comes after which, marks what it writes, and knows a
+/// dead entity from the one that took its slot.
+#[test]
+fn a_lookup_finds_what_get_mut_does() {
+    let mut world = World::new();
+    let all = loads(&mut world);
+    world.despawn(all[0]);
+    let heir = world.spawn();
+    world.add_component(heir, Load(7));
+    let asked: Vec<Entity> = all.iter().copied().chain([heir]).collect();
+
+    let mut query = world.query_mut::<&mut Load>();
+    let one_by_one: Vec<_> = asked
+        .iter()
+        .map(|e| query.get_mut(*e).map(|l| l.0))
+        .collect();
+    let mut lookup = query.lookup();
+    let found: Vec<_> = asked
+        .iter()
+        .map(|e| lookup.get_mut(*e).map(|l| l.0))
+        .collect();
+    assert_eq!(found, one_by_one);
+    assert_eq!(found[0], None, "the dead one");
+    assert_eq!(found[2], None, "one with no Load");
+    assert_eq!(found.last(), Some(&Some(7)));
+
+    let since = world.tick;
+    world.begin_change_frame(since);
+    let mut query = world.query_mut::<&mut Load>();
+    let mut lookup = query.lookup();
+    lookup.get_mut(all[4]).unwrap().0 = 1;
+    let _ = lookup.get_mut(all[3]).unwrap().0;
+    let changed = world.query_since::<Entity, Changed<Load>>(since);
+    assert_eq!(changed.iter().collect::<Vec<_>>(), [all[4]]);
+}
+
+/// Every core at once makes the list one of them would, in its order, after what was there.
+#[test]
+fn rows_gathered_by_every_core_are_in_order() {
+    let mut world = World::new();
+    let heir = loads(&mut world)[0];
+    let query = world.query_filtered::<(Entity, &Load, Option<&Marked>), Without<Parent>>();
+    let row = |(e, load, marked): (Entity, &Load, Option<&Marked>)| (e, load.0, marked.is_some());
+    let mut out = vec![(heir, 9, true)];
+    query.par_extend_into(&mut out, row);
+    assert_eq!(out.len(), 2001);
+    assert_eq!(out[1..], query.iter().map(row).collect::<Vec<_>>());
+}
+
+#[test]
+#[should_panic(expected = "per-row-filtered")]
+fn rows_filtered_one_by_one_are_not_gathered_by_every_core() {
+    let world = World::new();
+    world
+        .query_filtered::<&Load, Changed<Load>>()
+        .par_extend_into(&mut Vec::new(), |load| load.0);
 }

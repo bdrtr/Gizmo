@@ -1,6 +1,6 @@
-diff --color -ru a/wgpu-hal/src/dx12/adapter.rs b/wgpu-hal/src/dx12/adapter.rs
---- a/wgpu-hal/src/dx12/adapter.rs	2026-12-13 19:38:28.712123282 +0300
-+++ b/wgpu-hal/src/dx12/adapter.rs	2026-12-13 19:38:36.500594373 +0300
+diff --color '--color=never' -ru a/wgpu-hal/src/dx12/adapter.rs b/wgpu-hal/src/dx12/adapter.rs
+--- a/wgpu-hal/src/dx12/adapter.rs	2027-01-02 13:54:52.609177123 +0300
++++ b/wgpu-hal/src/dx12/adapter.rs	2027-01-02 13:54:52.617071922 +0300
 @@ -458,6 +458,8 @@
  
          // these should always be available on d3d12
@@ -10,9 +10,9 @@ diff --color -ru a/wgpu-hal/src/dx12/adapter.rs b/wgpu-hal/src/dx12/adapter.rs
              | wgt::Features::DEPTH_CLIP_CONTROL
              | wgt::Features::DEPTH32FLOAT_STENCIL8
              | wgt::Features::INDIRECT_FIRST_INSTANCE
-diff --color -ru a/wgpu-hal/src/metal/adapter.rs b/wgpu-hal/src/metal/adapter.rs
---- a/wgpu-hal/src/metal/adapter.rs	2026-12-13 19:38:28.719210521 +0300
-+++ b/wgpu-hal/src/metal/adapter.rs	2026-12-13 19:38:36.501822268 +0300
+diff --color '--color=never' -ru a/wgpu-hal/src/metal/adapter.rs b/wgpu-hal/src/metal/adapter.rs
+--- a/wgpu-hal/src/metal/adapter.rs	2027-01-02 13:54:52.610366159 +0300
++++ b/wgpu-hal/src/metal/adapter.rs	2027-01-02 13:54:52.618529565 +0300
 @@ -1195,7 +1195,9 @@
              | F::DEPTH32FLOAT_STENCIL8
              | F::BGRA8UNORM_STORAGE
@@ -24,10 +24,26 @@ diff --color -ru a/wgpu-hal/src/metal/adapter.rs b/wgpu-hal/src/metal/adapter.rs
  
          features.set(F::FLOAT32_FILTERABLE, self.supports_float_filtering);
          features.set(F::FLOAT32_BLENDABLE, true);
-diff --color -ru a/wgpu-hal/src/vulkan/adapter.rs b/wgpu-hal/src/vulkan/adapter.rs
---- a/wgpu-hal/src/vulkan/adapter.rs	2026-12-13 19:38:28.721492756 +0300
-+++ b/wgpu-hal/src/vulkan/adapter.rs	2026-12-13 19:38:36.502211127 +0300
-@@ -2927,6 +2927,7 @@
+diff --color '--color=never' -ru a/wgpu-hal/src/vulkan/adapter.rs b/wgpu-hal/src/vulkan/adapter.rs
+--- a/wgpu-hal/src/vulkan/adapter.rs	2027-01-02 13:54:52.611076275 +0300
++++ b/wgpu-hal/src/vulkan/adapter.rs	2027-01-02 13:54:52.618871232 +0300
+@@ -2587,6 +2587,15 @@
+             }
+         };
+         let memory_types = &mem_properties.memory_types_as_slice();
++        // (GIZMO PATCH: see `Device::host_memory_types`)
++        let host_memory_types = memory_types.iter().enumerate().fold(0, |u, (i, mem)| {
++            let flags = mem.property_flags;
++            let mapped = vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT;
++            let host = flags.contains(mapped)
++                && !flags.contains(vk::MemoryPropertyFlags::DEVICE_LOCAL)
++                && self.known_memory_flags.contains(flags);
++            if host { u | (1 << i) } else { u }
++        });
+         let valid_ash_memory_types = memory_types.iter().enumerate().fold(0, |u, (i, mem)| {
+             if self.known_memory_flags.contains(mem.property_flags) {
+                 u | (1 << i)
+@@ -2927,6 +2936,7 @@
              features,
              workarounds: self.workarounds,
              render_passes: Mutex::new(Default::default()),
@@ -35,9 +51,17 @@ diff --color -ru a/wgpu-hal/src/vulkan/adapter.rs b/wgpu-hal/src/vulkan/adapter.
              sampler_cache: Mutex::new(super::sampler::SamplerCache::new(
                  self.private_caps.maximum_samplers,
              )),
-diff --color -ru a/wgpu-hal/src/vulkan/command.rs b/wgpu-hal/src/vulkan/command.rs
---- a/wgpu-hal/src/vulkan/command.rs	2026-12-13 19:38:28.722237761 +0300
-+++ b/wgpu-hal/src/vulkan/command.rs	2026-12-13 19:38:36.502322301 +0300
+@@ -2975,6 +2985,7 @@
+             mem_allocator: Mutex::new(mem_allocator),
+             desc_allocator: Mutex::new(desc_allocator),
+             valid_ash_memory_types,
++            host_memory_types,
+             naga_options,
+             #[cfg(feature = "renderdoc")]
+             render_doc: Default::default(),
+diff --color '--color=never' -ru a/wgpu-hal/src/vulkan/command.rs b/wgpu-hal/src/vulkan/command.rs
+--- a/wgpu-hal/src/vulkan/command.rs	2027-01-02 13:54:52.611076275 +0300
++++ b/wgpu-hal/src/vulkan/command.rs	2027-01-02 13:54:52.618871232 +0300
 @@ -56,7 +56,9 @@
          &mut self,
          key: super::FramebufferKey,
@@ -61,10 +85,24 @@ diff --color -ru a/wgpu-hal/src/vulkan/command.rs b/wgpu-hal/src/vulkan/command.
          let _ = unsafe {
              self.device
                  .raw
-diff --color -ru a/wgpu-hal/src/vulkan/device.rs b/wgpu-hal/src/vulkan/device.rs
---- a/wgpu-hal/src/vulkan/device.rs	2026-12-13 19:38:28.723000320 +0300
-+++ b/wgpu-hal/src/vulkan/device.rs	2026-12-13 19:38:36.502437313 +0300
-@@ -1302,6 +1302,14 @@
+diff --color '--color=never' -ru a/wgpu-hal/src/vulkan/device.rs b/wgpu-hal/src/vulkan/device.rs
+--- a/wgpu-hal/src/vulkan/device.rs	2027-01-02 13:54:52.611076275 +0300
++++ b/wgpu-hal/src/vulkan/device.rs	2027-01-02 13:54:52.618871232 +0300
+@@ -1005,6 +1005,13 @@
+         let is_cpu_read = desc.usage.contains(wgt::BufferUses::MAP_READ);
+         let is_cpu_write = desc.usage.contains(wgt::BufferUses::MAP_WRITE);
+ 
++        // GIZMO PATCH: what the CPU writes only for the GPU to copy from stays in the system's memory. The
++        // allocator prefers the GPU's own for `CpuToGpu`, which the CPU then writes across the bus.
++        let host = requirements.memory_type_bits & self.host_memory_types;
++        if desc.usage == wgt::BufferUses::MAP_WRITE | wgt::BufferUses::COPY_SRC && host != 0 {
++            requirements.memory_type_bits = host;
++        }
++
+         let location = match (is_cpu_read, is_cpu_write) {
+             (true, true) => gpu_allocator::MemoryLocation::CpuToGpu,
+             (true, false) => gpu_allocator::MemoryLocation::GpuToCpu,
+@@ -1302,6 +1309,14 @@
          })
      }
      unsafe fn destroy_texture_view(&self, view: super::TextureView) {
@@ -79,7 +117,7 @@ diff --color -ru a/wgpu-hal/src/vulkan/device.rs b/wgpu-hal/src/vulkan/device.rs
          unsafe { self.shared.raw.destroy_image_view(view.raw, None) };
  
          self.counters.texture_views.sub(1);
-@@ -1396,7 +1404,6 @@
+@@ -1396,7 +1411,6 @@
              discarded: Vec::new(),
              rpass_debug_marker_active: false,
              end_of_pass_timer_query: None,
@@ -87,9 +125,9 @@ diff --color -ru a/wgpu-hal/src/vulkan/device.rs b/wgpu-hal/src/vulkan/device.rs
              temp_texture_views: Default::default(),
              counters: Arc::clone(&self.counters),
              current_pipeline_is_multiview: false,
-diff --color -ru a/wgpu-hal/src/vulkan/mod.rs b/wgpu-hal/src/vulkan/mod.rs
---- a/wgpu-hal/src/vulkan/mod.rs	2026-12-13 19:38:28.723701801 +0300
-+++ b/wgpu-hal/src/vulkan/mod.rs	2026-12-13 19:38:36.502562884 +0300
+diff --color '--color=never' -ru a/wgpu-hal/src/vulkan/mod.rs b/wgpu-hal/src/vulkan/mod.rs
+--- a/wgpu-hal/src/vulkan/mod.rs	2027-01-02 13:54:52.611076275 +0300
++++ b/wgpu-hal/src/vulkan/mod.rs	2027-01-02 13:54:52.618871232 +0300
 @@ -518,6 +518,14 @@
      workarounds: Workarounds,
      features: wgt::Features,
@@ -116,7 +154,17 @@ diff --color -ru a/wgpu-hal/src/vulkan/mod.rs b/wgpu-hal/src/vulkan/mod.rs
          for &raw in self.render_passes.lock().values() {
              unsafe { self.raw.destroy_render_pass(raw, None) };
          }
-@@ -1080,7 +1092,6 @@
+@@ -559,6 +571,9 @@
+     mem_allocator: Mutex<gpu_allocator::vulkan::Allocator>,
+     desc_allocator: Mutex<descriptor::DescriptorAllocator>,
+     valid_ash_memory_types: u32,
++    /// GIZMO PATCH: of them, the system's memory that the CPU maps (what is not the GPU's own); 0 where all
++    /// of it is the GPU's.
++    host_memory_types: u32,
+     naga_options: naga::back::spv::Options<'static>,
+     #[cfg(feature = "renderdoc")]
+     render_doc: crate::auxil::renderdoc::RenderDoc,
+@@ -1080,7 +1095,6 @@
      /// the given pool & location.
      end_of_pass_timer_query: Option<(vk::QueryPool, u32)>,
  
@@ -124,7 +172,7 @@ diff --color -ru a/wgpu-hal/src/vulkan/mod.rs b/wgpu-hal/src/vulkan/mod.rs
      temp_texture_views: FastHashMap<TempTextureViewKey, IdentifiedTextureView>,
  
      counters: Arc<wgt::HalCounters>,
-@@ -1107,11 +1118,16 @@
+@@ -1107,11 +1121,16 @@
              self.device.raw.destroy_command_pool(self.raw, None);
          }
  

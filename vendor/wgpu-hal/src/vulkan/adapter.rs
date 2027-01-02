@@ -2587,6 +2587,15 @@ impl super::Adapter {
             }
         };
         let memory_types = &mem_properties.memory_types_as_slice();
+        // (GIZMO PATCH: see `Device::host_memory_types`)
+        let host_memory_types = memory_types.iter().enumerate().fold(0, |u, (i, mem)| {
+            let flags = mem.property_flags;
+            let mapped = vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT;
+            let host = flags.contains(mapped)
+                && !flags.contains(vk::MemoryPropertyFlags::DEVICE_LOCAL)
+                && self.known_memory_flags.contains(flags);
+            if host { u | (1 << i) } else { u }
+        });
         let valid_ash_memory_types = memory_types.iter().enumerate().fold(0, |u, (i, mem)| {
             if self.known_memory_flags.contains(mem.property_flags) {
                 u | (1 << i)
@@ -2976,6 +2985,7 @@ impl super::Adapter {
             mem_allocator: Mutex::new(mem_allocator),
             desc_allocator: Mutex::new(desc_allocator),
             valid_ash_memory_types,
+            host_memory_types,
             naga_options,
             #[cfg(feature = "renderdoc")]
             render_doc: Default::default(),

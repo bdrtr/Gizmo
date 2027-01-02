@@ -571,6 +571,9 @@ pub struct Device {
     mem_allocator: Mutex<gpu_allocator::vulkan::Allocator>,
     desc_allocator: Mutex<descriptor::DescriptorAllocator>,
     valid_ash_memory_types: u32,
+    /// GIZMO PATCH: of them, the system's memory that the CPU maps (what is not the GPU's own); 0 where all
+    /// of it is the GPU's.
+    host_memory_types: u32,
     naga_options: naga::back::spv::Options<'static>,
     #[cfg(feature = "renderdoc")]
     render_doc: crate::auxil::renderdoc::RenderDoc,

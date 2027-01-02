@@ -16,7 +16,7 @@ mod default_filters;
 mod fetch;
 mod iter;
 
-pub use access::{QueryCombinations, QueryCombinationsMut};
+pub use access::{QueryCombinations, QueryCombinationsMut, QueryLookup};
 pub use default_filters::DefaultQueryFilters;
 pub use fetch::{FetchComponent, Mut};
 pub use iter::{QueryChunksIter, QueryIter};
@@ -124,7 +124,8 @@ pub unsafe trait WorldQuery {
     /// `Copy` is required because the same fetch is handed to every row of the archetype and is
     /// copied into each worker task of a parallel iteration. It holds no borrow of its own: it
     /// is valid only while the `&'w World` it was derived from is still borrowed and the
-    /// archetype has not been structurally modified.
+    /// archetype has not been structurally modified. Its lifetime may be shortened
+    /// ([`Query::lookup`] does): one `'w` must be laid out, and mean, as any other.
     type Fetch<'w>: Copy;
     /// What one row yields: `&'w T` for `&T`, [`Mut<'w, T>`](Mut) for `&mut T`, and `()` for
     /// every filter — `With`/`Without`/`Changed`/`Added`/`Or` decide membership but carry no
