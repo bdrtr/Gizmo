@@ -24712,13 +24712,13 @@ async fn draw_save_reopen_with(
     let mut drawn = Vec::new();
     for _ in 0..3 {
         step(&mut world);
-        drawn = render_world(&mut renderer, &mut world).await;
+        drawn = render_world_settled(&mut renderer, &mut world).await;
     }
     crate::scene::SceneData::save(&world, &scene_path, &registry).expect("saves");
     if dt.is_some() {
         for _ in 0..3 {
             step(&mut world);
-            drawn = render_world(&mut renderer, &mut world).await;
+            drawn = render_world_settled(&mut renderer, &mut world).await;
         }
     }
     let occluded_saved = renderer.occluded_objects;
@@ -24735,7 +24735,7 @@ async fn draw_save_reopen_with(
     let mut reopened = Vec::new();
     for _ in 0..3 {
         step(&mut world);
-        reopened = render_world(&mut renderer, &mut world).await;
+        reopened = render_world_settled(&mut renderer, &mut world).await;
     }
     let _ = std::fs::remove_file(&scene_path);
     Reopened {
