@@ -8449,6 +8449,12 @@ fn a_mip_chain_kept_in_a_file_is_drawn_from_the_level_asked_for() {
             let i = (SIDE / 2 * SIDE + SIDE / 2) * 4;
             let c = [0, 1, 2].map(|k| i32::from(frame[i + k]));
             eprintln!("{file}: {c:?}");
+            // (the forward-only path asks its device for no BC7: a texture that does not load is white)
+            let features = renderer.device.features();
+            if file.contains(".bc7") && !features.contains(wgpu::Features::TEXTURE_COMPRESSION_BC) {
+                assert!(c.iter().all(|&k| k > 200), "{file}: {c:?}");
+                continue;
+            }
             let rest = (0..3).filter(|&k| k != channel).map(|k| c[k]).max();
             assert!(c[channel] > rest.unwrap() + 100, "{file}: {c:?}");
         }
