@@ -185,6 +185,8 @@ pub mod shader_graph;
 pub mod shadow_culling;
 pub mod sprite_sync;
 pub mod text_sync;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod texture_levels;
 pub mod texture_pool;
 // The wgpu descriptors written once (`compute_pipeline`, `buffer_entry`, `texture_2d_entry`).
 pub(crate) mod descriptors;

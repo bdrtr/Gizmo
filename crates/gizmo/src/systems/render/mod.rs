@@ -431,6 +431,7 @@ pub fn draw_ahead_of_views(world: &World, renderer: &mut Renderer, detail: Simul
     renderer.retain_view_histories(|camera| world.get::<Camera>(camera).is_some());
     renderer.retain_view_targets();
     renderer.skeletons_seen.begin_frame();
+    renderer.advance_texture_levels();
     let mut cameras = Vec::new();
     let detail = match detail {
         SimulationDetail::NearestOf(views) => {
@@ -2227,6 +2228,8 @@ pub(crate) use batching::kept_batches;
 pub use batching::{clear_render_cache, draws_blended, DrawItem, RenderCache};
 use batching::{BakedRoute, CullStep};
 mod kept;
+#[cfg(not(target_arch = "wasm32"))]
+mod texture_levels;
 
 mod passes;
 pub mod visibility_index;
@@ -2316,6 +2319,8 @@ mod live_irradiance_render_tests;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod relief_render_tests;
+#[cfg(all(test, not(gizmo_forward_only)))]
+mod texture_levels_render_tests;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod still_levels_render_tests;

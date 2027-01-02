@@ -54,6 +54,7 @@ kurar.
 | Sıkıştırılmış dokular (BC7/BC5) | | Kendiliğinden, masaüstünde |
 | Ekran kartı belleği ne kadar | `GpuMemory` | Dolarken yeni dokular küçük yüklenir |
 | Dokuları ortak dizide tutma | `TexturePool` | |
+| Dokunun yalnız görünen ayrıntısını tutma | `Renderer::set_texture_levels`, `TextureLevels` | Dokulardan önce açılır; masaüstünde; çalışırken diskte geçici dosya tutar |
 | Yakındakinin dokusunu sonradan yükleme | `TextureStreamingSystem` | |
 | Kamera başına ayrıntı | `CameraDetail` | Tam ya da sade |
 | Kare istatistikleri | `RenderStats`, `FrameProfiler`, `GpuTimer` | |
@@ -288,7 +289,7 @@ Bilerek yapılmayan ya da sırada bekleyenler; aramaya gerek yok.
 
 - **MSAA:** yapılmayacak, karar `CAPABILITY_GAPS.md` A6'da.
 - **Hazır kalite düzeyi** (düşük/orta/yüksek tek düğme).
-- **Dolu bellekte küçülen dokunun yer açılınca büyümesi.**
+- **Dolu bellekte küçülen dokunun yer açılınca büyümesi** (`set_texture_levels` açıkken var).
 - **Telefon için doku sıkıştırma** (ASTC, ETC2).
 - **DirectX 12 ve Metal'de** ekran kartı belleğinin ne kadarının dolu olduğu.
 - **Kalabalıkta 10.000'den sonrası** 60 karede: oyun ve çizim işlemcide yaklaşık 20 ms.

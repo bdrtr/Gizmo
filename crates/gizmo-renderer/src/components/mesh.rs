@@ -113,6 +113,10 @@ pub struct Mesh {
     /// joints or has more than [`LOD_MIN_CORNERS`] corners; it has no [`lod_vbufs`](Self::lod_vbufs) then.
     /// Empty for any other mesh, and in a browser, which has no meshopt to make them.
     pub coarser: Arc<[CoarserLevel]>,
+    /// How much of a texture, whose side is 1, its triangles lay on a model-space metre where they lay least
+    /// (all but the twentieth of its surface that lays less): with how near it is seen, which of a texture's
+    /// levels are ([`TextureLevels`](crate::Renderer::set_texture_levels)). 0 where it is not known.
+    pub uv_per_metre: f32,
     /// The `MeshArena` ranges this mesh draws from, held by every clone and given back with the
     /// last. `None` for a mesh with buffers of its own.
     leases: Option<Arc<[crate::mesh_arena::Lease]>>,
@@ -213,6 +217,55 @@ pub fn triangles_close(positions: &[Vec3]) -> bool {
         from.sort_unstable();
         to == from
     })
+}
+
+/// [`Mesh::uv_per_metre`] of `vertices`, three by three or as `indices` say.
+fn uv_per_metre_of(vertices: &[crate::gpu_types::Vertex], indices: Option<&[u32]>) -> f32 {
+    let corners = indices.map_or(vertices.len(), <[u32]>::len);
+    uv_per_metre(corners / 3, |i| {
+        let at = indices.map_or(i, |indices| indices[i] as usize);
+        (Vec3::from(vertices[at].position), vertices[at].tex_coords)
+    })
+}
+
+/// [`Mesh::uv_per_metre`] of `triangles`, whose corners `corner` gives. Of a mesh of many, as many as tell: evenly
+/// taken.
+fn uv_per_metre(triangles: usize, corner: impl Fn(usize) -> (Vec3, [f32; 2])) -> f32 {
+    const ENOUGH: usize = 8192;
+    let step = triangles.div_ceil(ENOUGH).max(1);
+    let mut laid: Vec<(f32, f32)> = Vec::with_capacity(triangles.min(ENOUGH));
+    for t in (0..triangles).step_by(step) {
+        let [(a, ua), (b, ub), (c, uc)] = [0, 1, 2].map(|i| corner(3 * t + i));
+        let (e, f) = (b - a, c - a);
+        let normal = e.cross(f);
+        let twice = normal.length();
+        let along = e.length();
+        if !twice.is_finite() || twice <= 0.0 || along <= 0.0 {
+            continue;
+        }
+        // The map from the triangle's plane to the texture's, on the plane's axes `e` and the one across it.
+        let (fx, fy) = (f.dot(e) / along, twice / along);
+        let (du, dv) = (ub[0] - ua[0], ub[1] - ua[1]);
+        let (gu, gv) = (uc[0] - ua[0], uc[1] - ua[1]);
+        let (xu, xv) = (du / along, dv / along);
+        let (yu, yv) = ((gu - xu * fx) / fy, (gv - xv * fx) / fy);
+        // Its smaller singular value: a texel is widest that way, and the finest level is read there.
+        let sum = xu * xu + xv * xv + yu * yu + yv * yv;
+        let det = xu * yv - xv * yu;
+        let least = ((sum - (sum * sum - 4.0 * det * det).max(0.0).sqrt()) * 0.5)
+            .max(0.0)
+            .sqrt();
+        laid.push((if least.is_finite() { least } else { 0.0 }, twice));
+    }
+    laid.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+    let mut left = laid.iter().map(|l| l.1).sum::<f32>() * 0.05;
+    for (least, area) in &laid {
+        left -= area;
+        if left <= 0.0 {
+            return *least;
+        }
+    }
+    0.0
 }
 
 /// A mesh draws a simplified LOD1 far away once it has more than this many triangle corners
@@ -336,6 +389,7 @@ impl Mesh {
             bounds,
             cpu_vertices,
             cpu_lightmap,
+            uv_per_metre: uv_per_metre_of(vertices, None),
             lod_first_vertices: vec![0; lod_vbufs.len()],
             lod_vbufs,
             lod_vertex_counts,
@@ -417,6 +471,7 @@ impl Mesh {
             bounds: gizmo_math::Aabb::empty(),
             cpu_vertices: Arc::new(Vec::new()),
             cpu_lightmap: None,
+            uv_per_metre: 0.0,
             lod_vbufs: Vec::new(),
             lod_vertex_counts: Vec::new(),
             closed: false,
@@ -588,6 +643,10 @@ impl Mesh {
             closed: triangles && triangles_close(&cpu_vertices),
             cpu_vertices,
             cpu_lightmap: lightmap_corners(vertices),
+            uv_per_metre: match triangles {
+                true => uv_per_metre_of(vertices, None),
+                false => 0.0,
+            },
             lod_vbufs: Vec::new(),
             lod_vertex_counts: Vec::new(),
             lod_first_vertices: Vec::new(),

@@ -29,6 +29,7 @@ pub(crate) struct PreparedMesh {
     shadow_indices: Option<Vec<u32>>,
     /// Its coarser index lists, with what each is off by ([`Mesh::coarser`]).
     coarser: Vec<(Vec<u32>, f32)>,
+    uv_per_metre: f32,
 }
 
 #[derive(Debug)]
@@ -107,7 +108,14 @@ impl PreparedMesh {
     /// `vertices` as they are, not even copied, where the pipelines read them so; written out in full
     /// where they do not. Nothing is kept for the CPU but the bounds.
     fn compact(vertices: &Arc<[CompactVertex]>, indices: Option<Arc<[u32]>>) -> Self {
+        let corners = indices.as_ref().map_or(vertices.len(), |i| i.len());
+        let uv_per_metre = super::uv_per_metre(corners / 3, |i| {
+            let at = indices.as_ref().map_or(i, |indices| indices[i] as usize);
+            let vertex = Vertex::from(&vertices[at]);
+            (Vec3::from(vertex.position), vertex.tex_coords)
+        });
         Self {
+            uv_per_metre,
             bounds: Aabb::from_points(vertices.iter().map(CompactVertex::position)),
             indices: indices.map(|indices| Indices::of(indices, vertices.len())),
             vertices: if crate::pipeline::READS_COMPACT {
@@ -130,6 +138,10 @@ impl PreparedMesh {
     pub(crate) fn flat(vertices: &[Vertex], analysed: bool) -> Self {
         let cpu_vertices: Vec<Vec3> = vertices.iter().map(|v| Vec3::from(v.position)).collect();
         Self {
+            uv_per_metre: match analysed {
+                true => super::uv_per_metre_of(vertices, None),
+                false => 0.0,
+            },
             vertices: Vertices::Full(pack_vertices(vertices)),
             indices: None,
             bounds: Aabb::from_points(vertices.iter().map(|v| v.position)),
@@ -189,6 +201,10 @@ impl PreparedMesh {
         #[cfg(target_arch = "wasm32")]
         let (lod, shadow_indices) = (None, None);
         Self {
+            uv_per_metre: match analysed {
+                true => super::uv_per_metre_of(vertices, Some(&indices)),
+                false => 0.0,
+            },
             vertices: Vertices::Full(pack_vertices(vertices)),
             bounds: Aabb::from_points(vertices.iter().map(|v| v.position)),
             closed: analysed && triangles_close(&cpu_vertices),
@@ -398,6 +414,7 @@ impl PreparedMesh {
                     bounds: mesh.bounds,
                     cpu_vertices: mesh.cpu_vertices,
                     cpu_lightmap: mesh.cpu_lightmap,
+                    uv_per_metre: mesh.uv_per_metre,
                     lod_first_vertices: lod.iter().map(|_| first_lod).collect(),
                     lod_vbufs: lod.iter().map(|_| vbuf.clone()).collect(),
                     lod_vertex_counts: lod.into_iter().collect(),
@@ -468,6 +485,7 @@ impl PreparedMesh {
             bounds: self.bounds,
             cpu_vertices: self.cpu_vertices,
             cpu_lightmap: self.cpu_lightmap,
+            uv_per_metre: self.uv_per_metre,
             lod_first_vertices: vec![0; lods.len()],
             lod_vbufs: lods
                 .iter()

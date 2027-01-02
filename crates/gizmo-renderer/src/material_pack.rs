@@ -34,6 +34,8 @@ pub(crate) struct MaterialPacker {
     pub(crate) compressor: Option<crate::block_compress::BlockCompressor>,
 }
 
+/// What the ORM textures drawn here are called.
+pub(crate) const ORM_LABEL: &str = "material_orm";
 /// The ORM texture's format: data, not colour.
 const ORM_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// A surface's own textures' format: colours, as a base colour is.
@@ -146,8 +148,11 @@ impl MaterialPacker {
         metallic_roughness: &wgpu::TextureView,
         height_map: &wgpu::TextureView,
     ) -> wgpu::TextureView {
+        let sources =
+            [occlusion, metallic_roughness, height_map].map(|v| self.whole(device, queue, v));
+        let [occlusion, metallic_roughness, height_map] = sources.each_ref();
         let (width, height) = largest(&[occlusion, metallic_roughness, height_map]);
-        let texture = target(device, "material_orm", width, height, 1, ORM_FORMAT);
+        let texture = target(device, ORM_LABEL, width, height, 1, ORM_FORMAT);
         let mips = mip_level_count(width, height);
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("material_orm"),
@@ -162,7 +167,7 @@ impl MaterialPacker {
             (width, height),
         );
         self.orm_mips.record(device, &mut encoder, &texture, mips);
-        let texture = self.compressed(device, &mut encoder, texture, "material_orm");
+        let texture = self.compressed(device, &mut encoder, texture, ORM_LABEL);
         queue.submit(Some(encoder.finish()));
         // (Gives back what the ones before this held until they were compressed.)
         let _ = device.poll(wgpu::PollType::Poll);
@@ -182,7 +187,11 @@ impl MaterialPacker {
             !sources.is_empty(),
             "a surface's texture array has at least one source"
         );
-        let (width, height) = largest(sources);
+        let sources: Vec<wgpu::TextureView> = (sources.iter())
+            .map(|v| self.whole(device, queue, v))
+            .collect();
+        let sources: Vec<&wgpu::TextureView> = sources.iter().collect();
+        let (width, height) = largest(&sources);
         let count = sources.len().max(2) as u32;
         let texture = target(
             device,
@@ -215,6 +224,37 @@ impl MaterialPacker {
             dimension: Some(wgpu::TextureViewDimension::D2Array),
             ..Default::default()
         })
+    }
+
+    /// `view`, or one of every level of its texture where only some are held (`crate::texture_levels`).
+    fn whole(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        view: &wgpu::TextureView,
+    ) -> wgpu::TextureView {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(levels) = self.compressor.as_ref().and_then(|c| c.levels.as_ref()) {
+            if let Some(whole) = levels.whole(device, queue, view) {
+                return whole;
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = (device, queue);
+        view.clone()
+    }
+
+    /// Says what a material's bind group was made of, where its textures are held by the levels seen.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn bound(
+        &self,
+        device: &wgpu::Device,
+        of: &std::sync::Arc<wgpu::BindGroup>,
+        parts: impl FnOnce() -> crate::texture_levels::Parts,
+    ) {
+        if let Some(levels) = self.compressor.as_ref().and_then(|c| c.levels.as_ref()) {
+            levels.bound(device, of, parts());
+        }
     }
 
     /// `texture` in blocks where it can be, as it is where not.

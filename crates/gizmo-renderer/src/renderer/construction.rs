@@ -586,6 +586,8 @@ impl Renderer {
             view_targets: Vec::new(),
             view_targets_frame: 0,
             skeletons_seen: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            texture_levels: None,
             scene_extent: Default::default(),
             fog: None,
             fog_of_war: None,

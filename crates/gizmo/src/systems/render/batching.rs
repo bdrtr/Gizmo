@@ -1384,6 +1384,15 @@ pub(super) fn collect_draw_items_to(
         let region_b = lay_out_instances(cache, velocity_read, cam_pos, shadows);
         renderer.scene_extent.absorb(walk.drawn_extent);
         cache.draw_items = build_draw_items(cache, region_b, cam_pos, !shadow_vp.is_empty(), sets);
+        // Over the textures as they are held now (`Renderer::set_texture_levels`).
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(levels) = renderer.texture_levels() {
+            let height = renderer.size.height as f32;
+            super::texture_levels::note(world, levels, unjittered_view_proj, cam_pos, height);
+            for item in &mut cache.draw_items {
+                item.bind_group = levels.current(&item.bind_group);
+            }
+        }
         upload_instances(renderer, cache, velocity_read)
     })
 }

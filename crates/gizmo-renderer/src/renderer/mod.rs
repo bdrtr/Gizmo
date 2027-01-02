@@ -229,6 +229,9 @@ pub struct Renderer {
     /// The skeletons the last frames drew and how big, which sets how often each is posed — see
     /// [`crate::animation_lod`]. The game path's draw records it.
     pub skeletons_seen: crate::animation_lod::SkeletonsSeen,
+    /// The textures held by the levels that are seen ([`set_texture_levels`](Self::set_texture_levels)).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) texture_levels: Option<crate::texture_levels::TextureLevels>,
 
     // === SSGI — Screen-Space Global Illumination ===
     /// Screen-space global illumination. Requires [`deferred`](Renderer::deferred).
@@ -1555,6 +1558,63 @@ impl Renderer {
     #[must_use]
     pub fn output_view_formats(&self) -> &[wgpu::TextureFormat] {
         &self.config.view_formats
+    }
+
+    /// Holds the textures loaded from here on by the levels that are seen: 256 texels a side of each for good, the
+    /// finer ones while something is near enough for them to show ([`crate::texture_levels`]). For a game whose
+    /// textures are large and many; the price is a file on the disk as long as the game runs, and that a texture come
+    /// upon suddenly is soft for some frames. Off by default. Whether it is on: it is not where textures are not
+    /// compressed, a phone or a browser, nor where there is nowhere for the file.
+    ///
+    /// Call it before the textures are loaded: one that was loaded before is held whole.
+    pub fn set_texture_levels(&mut self, on: bool) -> bool {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = on;
+            false
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if on && self.texture_levels.is_none() {
+                self.texture_levels = crate::texture_levels::TextureLevels::new();
+            }
+            // (Turned off, those that are held so go on being.)
+            let levels = self.texture_levels.clone().filter(|_| on);
+            let mut assets = self
+                .asset_manager
+                .write()
+                .unwrap_or_else(|p| p.into_inner());
+            let holds = levels.is_some();
+            assets.hold_texture_levels(&self.device, &self.queue, levels) && holds
+        }
+    }
+
+    /// The textures held by the levels that are seen, once [asked for](Self::set_texture_levels).
+    #[cfg(not(target_arch = "wasm32"))]
+    #[must_use]
+    pub fn texture_levels(&self) -> Option<&crate::texture_levels::TextureLevels> {
+        self.texture_levels.as_ref()
+    }
+
+    /// Once a frame, before it is drawn: brings the textures' levels that have come to be seen.
+    pub fn advance_texture_levels(&self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(levels) = &self.texture_levels {
+            levels.advance(&self.device, &self.queue);
+        }
+    }
+
+    /// What is drawn for a material that holds `bind_group`: itself, but over textures held by the levels seen.
+    #[must_use]
+    pub fn material_drawn(
+        &self,
+        bind_group: &std::sync::Arc<wgpu::BindGroup>,
+    ) -> std::sync::Arc<wgpu::BindGroup> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(levels) = &self.texture_levels {
+            return levels.current(bind_group);
+        }
+        bind_group.clone()
     }
 
     /// SMAA at `quality` in FXAA's place, from the next frame, or back to FXAA with `None`. Built the first

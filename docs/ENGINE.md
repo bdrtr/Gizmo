@@ -425,6 +425,15 @@ the first write (Unity's material instance — a hidden un-sharing).
 >     by hand.) Open: a camera that goes brings in a whole probe a frame, six views and some 3 ms of the CPU; SSGI counts a
 >     little of the same light again (beside a red wall +3 of 255 over the volume, +7 alone); unlit and transparent
 >     surfaces send none; a lamp without a shadow map of its own shines through walls here too.
+> 39. ~~**A texture was on the GPU whole, however far off it was seen.**~~ `Renderer::set_texture_levels`
+>     (`texture_levels.rs`): 256 texels a side of each stay, the finer levels come from a file of the process's own
+>     while something is near enough to show them: the mesh says how much of a texture a metre of it lays
+>     (`Mesh::uv_per_metre`), the view how much of a metre a pixel covers. A material keeps the bind group it was made
+>     with; what is drawn is looked up. In Köşe its 1 557 MB of textures are 184 to 538, and the GPU holds 1.0 GB in
+>     place of 2.0 for the same picture; the longest frame of a ten seconds' flight past it all was some 3 ms longer,
+>     on the CPU. (`texture_levels_render_tests.rs`.) Open: a `MeshInstances` set, a mesh by handle and a game's own
+>     surface hold all of theirs; a texture array (`MaterialMaps::surface`) is held whole; the file is the process's
+>     own, so the next start reads the pictures again.
 
 > **2026-11-22 — five open items, each a piece of work of its own** *(all closed by 2026-11-23, with the three added after them)*. Found while splitting the
 > god functions and building `misket` and `rampa`; written down here so they are not lost, not as

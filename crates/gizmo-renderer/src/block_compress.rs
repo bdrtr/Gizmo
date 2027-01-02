@@ -42,7 +42,7 @@ const FEWEST: u32 = 256 * 256;
 const LEAST: u32 = 256;
 
 /// Bytes of a block of either kind, four texels a side.
-const BLOCK: u32 = 16;
+pub(crate) const BLOCK: u32 = 16;
 
 /// What the shader is told of a level: `Params` in `block_compress.wgsl`.
 #[repr(C)]
@@ -60,6 +60,9 @@ struct Params {
 pub(crate) struct BlockCompressor {
     colours: wgpu::ComputePipeline,
     normals: wgpu::ComputePipeline,
+    /// Where the levels that are not seen are kept, if the textures are held by those that are.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) levels: Option<crate::texture_levels::TextureLevels>,
 }
 
 impl BlockCompressor {
@@ -88,6 +91,8 @@ impl BlockCompressor {
         Some(Self {
             colours: pipeline("main"),
             normals: pipeline("normals"),
+            #[cfg(not(target_arch = "wasm32"))]
+            levels: None,
         })
     }
 
@@ -119,8 +124,12 @@ impl BlockCompressor {
         if !Self::takes(size.width, size.height) {
             return None;
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        let kept = (self.levels.as_ref()).filter(|_| size.depth_or_array_layers == 1);
+        #[cfg(target_arch = "wasm32")]
+        let kept: Option<()> = None;
         // Where the GPU's memory is filling, the largest levels are left out: a softer picture, not none.
-        let memory = GpuMemory::of(device);
+        let memory = GpuMemory::of(device).filter(|_| kept.is_none());
         let dropped = memory.map_or(0, |m| levels_to_drop(m, size.width, size.height));
         if dropped > 0 {
             static SAID: std::sync::Once = std::sync::Once::new();
@@ -137,16 +146,6 @@ impl BlockCompressor {
             ..size
         };
         let mips = texture.mip_level_count() - dropped;
-        let out = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some(label),
-            size,
-            mip_level_count: mips,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
         // (A row of a copy is 256 bytes or a multiple: sixteen blocks.)
         let levels: Vec<Level> = (0..mips)
             .scan(0, |first, mip| {
@@ -172,7 +171,7 @@ impl BlockCompressor {
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
             mapped_at_creation: false,
         });
-        for layer in 0..size.depth_or_array_layers {
+        let made = |encoder: &mut wgpu::CommandEncoder, layer: u32| {
             let groups: Vec<wgpu::BindGroup> = levels
                 .iter()
                 .map(|level| {
@@ -180,18 +179,35 @@ impl BlockCompressor {
                     self.level_group(device, &layout, texture, from, level, &blocks, srgb)
                 })
                 .collect();
-            {
-                let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                    label: Some("block_compress"),
-                    timestamp_writes: None,
-                });
-                pass.set_pipeline(pipeline);
-                for (level, group) in levels.iter().zip(&groups) {
-                    pass.set_bind_group(0, group, &[]);
-                    let [across, down] = level.blocks;
-                    pass.dispatch_workgroups(across.div_ceil(8), down.div_ceil(8), 1);
-                }
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("block_compress"),
+                timestamp_writes: None,
+            });
+            pass.set_pipeline(pipeline);
+            for (level, group) in levels.iter().zip(&groups) {
+                pass.set_bind_group(0, group, &[]);
+                let [across, down] = level.blocks;
+                pass.dispatch_workgroups(across.div_ceil(8), down.div_ceil(8), 1);
             }
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some((kept, least)) = kept.and_then(|k| Some((k, k.least_of(&levels)?))) {
+            let what = (format, label, label == crate::material_pack::ORM_LABEL);
+            made(encoder, 0);
+            return Some(kept.take(device, encoder, &blocks, (&levels, least), what));
+        }
+        let out = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size,
+            mip_level_count: mips,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        for layer in 0..size.depth_or_array_layers {
+            made(encoder, layer);
             for level in &levels {
                 encoder.copy_buffer_to_texture(
                     wgpu::TexelCopyBufferInfo {
@@ -292,24 +308,25 @@ fn levels_to_drop(memory: GpuMemory, width: u32, height: u32) -> u32 {
 }
 
 /// One level of a texture being compressed.
-struct Level {
-    mip: u32,
+#[derive(Clone, Copy)]
+pub(crate) struct Level {
+    pub mip: u32,
     /// In texels.
-    size: [u32; 2],
+    pub size: [u32; 2],
     /// In blocks, the last ones partly outside the level.
-    blocks: [u32; 2],
+    pub blocks: [u32; 2],
     /// Blocks from one row to the next in the buffer, and the level's first.
-    row: u32,
-    first: u32,
+    pub row: u32,
+    pub first: u32,
 }
 
 #[cfg(all(test, not(gizmo_forward_only)))]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::asset::AssetManager;
 
     /// `view`'s level drawn into RGBA8 of its own colour space and read back: what a shader sees, as bytes.
-    fn seen(
+    pub(crate) fn seen(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         texture: &wgpu::Texture,

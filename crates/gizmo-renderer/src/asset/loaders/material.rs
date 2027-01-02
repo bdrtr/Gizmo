@@ -338,7 +338,7 @@ pub(super) fn build_gltf_materials(
                     packed = defaults.packer.orm(device, queue, ao_view, mr_view, &defaults.white_view);
                     &packed
                 };
-                crate::asset::AssetManager::assemble_material_bind_group(
+                let bind_group = crate::asset::AssetManager::assemble_material_bind_group(
                     device,
                     layout,
                     base_view,
@@ -351,7 +351,21 @@ pub(super) fn build_gltf_materials(
                     &params_buffer,
                     &defaults.pool_placeholder_view,
                     &format!("gltf_material_{}", material.index().unwrap_or(usize::MAX)),
-                )
+                );
+                #[cfg(not(target_arch = "wasm32"))]
+                defaults.packer.bound(device, &bind_group, || crate::texture_levels::Parts {
+                    layout: layout.clone(),
+                    base: base_view.clone(),
+                    sampler: mat_sampler.clone(),
+                    normal: normal_view.clone(),
+                    orm: orm.clone(),
+                    emissive: emissive_view.clone(),
+                    surface: defaults.pool_placeholder_view.clone(),
+                    lightmap: defaults.white_view.clone(),
+                    params: params_buffer.clone(),
+                    pool: defaults.pool_placeholder_view.clone(),
+                });
+                bind_group
             };
 
             let mut mat = Material::new(bind_group);

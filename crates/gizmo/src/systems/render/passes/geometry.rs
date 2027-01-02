@@ -620,7 +620,8 @@ fn decal_pass(
             for (i, bind_group) in decal_draws.iter().enumerate() {
                 let offset =
                     (i as wgpu::BufferAddress * gizmo_renderer::decal::DECAL_STRIDE) as u32;
-                decal_pass.set_bind_group(2, bind_group.as_ref(), &[]);
+                let bind_group = renderer.material_drawn(bind_group);
+                decal_pass.set_bind_group(2, &*bind_group, &[]);
                 decal_pass.set_bind_group(3, &decal_state.decal_uniform_bg, &[offset]);
                 decal_pass.draw(0..gizmo_renderer::decal::CUBE_VERTICES, 0..1);
             }

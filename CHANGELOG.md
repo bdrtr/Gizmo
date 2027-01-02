@@ -78,6 +78,13 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   light. Not on the forward-only path (a browser's and a phone's), where a live volume is baked and one that goes with the
   camera is left out. **Breaking:** `IrradianceVolume` has three more fields, and `IrradianceState::end_bake` takes the
   device. `gizmo_math` exports `IVec3`.
+- **Textures held by the levels that are seen: `Renderer::set_texture_levels`.** Called before the textures are loaded, it
+  keeps 256 texels a side of each on the GPU and brings the finer levels while something is near enough to show them; they
+  wait in a file that is gone with the process, as large as the compressed textures are. In the reef corner 1,557 MB of
+  textures are 184 to 538, for the same picture; the longest frame of a flight past it all was some 3 ms longer. Where
+  the GPU's memory is filling, every texture gives up a level, and has it back once there is room. Off by default, and where textures are not
+  compressed (a phone, a browser). `Renderer::texture_levels` says how much is held, and whether all that is seen has
+  come. **Breaking:** `Mesh` has one more field, `uv_per_metre`.
 - **A baked irradiance volume is drawn small**: 256 pixels a side a face, in place of the window's size, for the 32 its
   light is worked out from. The reef corner's 105 probes add 8 s to its start and added 12.
 - **An exported game ships its lightmaps and its surfaces' own textures**: the exporter listed four of a material's maps and

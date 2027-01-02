@@ -563,6 +563,26 @@ impl AssetManager {
         self.material_defaults = Some(MaterialDefaults::new(device, queue));
     }
 
+    /// Has the textures loaded from here on held by the levels that are seen, where they are compressed. Whether
+    /// they are.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn hold_texture_levels(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        levels: Option<crate::texture_levels::TextureLevels>,
+    ) -> bool {
+        self.ensure_material_defaults(device, queue);
+        let defaults = self.material_defaults.as_mut();
+        match defaults.and_then(|d| d.packer.compressor.as_mut()) {
+            Some(compressor) => {
+                compressor.levels = levels;
+                true
+            }
+            None => false,
+        }
+    }
+
     /// Assemble a full textured-PBR material bind group from explicit
     /// texture views + a params buffer: `orm_view` is occlusion, roughness and metalness in one
     /// (`crate::material_pack`), `surface_view` the surface's own textures, an array.  Every material bind group MUST be built
@@ -672,7 +692,7 @@ impl AssetManager {
             .material_defaults
             .as_ref()
             .expect("material defaults ensured above");
-        Self::assemble_material_bind_group(
+        let bind_group = Self::assemble_material_bind_group(
             device,
             layout,
             base_view,
@@ -685,7 +705,22 @@ impl AssetManager {
             &d.params_buffer,
             &d.pool_placeholder_view,
             label,
-        )
+        );
+        #[cfg(not(target_arch = "wasm32"))]
+        d.packer
+            .bound(device, &bind_group, || crate::texture_levels::Parts {
+                layout: layout.clone(),
+                base: base_view.clone(),
+                sampler: base_sampler.clone(),
+                normal: d.flat_normal_view.clone(),
+                orm: d.white_view.clone(),
+                emissive: d.white_view.clone(),
+                surface: d.pool_placeholder_view.clone(),
+                lightmap: d.white_view.clone(),
+                params: d.params_buffer.clone(),
+                pool: d.pool_placeholder_view.clone(),
+            });
+        bind_group
     }
 
     // ── Path / UUID helpers ───────────────────────────────────────────────
@@ -2246,7 +2281,7 @@ impl<'a> MaterialBuilder<'a> {
                 &packed
             }
         };
-        AssetManager::assemble_material_bind_group(
+        let bind_group = AssetManager::assemble_material_bind_group(
             device,
             layout,
             self.base.unwrap_or(&d.white_view),
@@ -2259,7 +2294,22 @@ impl<'a> MaterialBuilder<'a> {
             self.params.unwrap_or(&d.params_buffer),
             &d.pool_placeholder_view,
             self.label.unwrap_or("material"),
-        )
+        );
+        #[cfg(not(target_arch = "wasm32"))]
+        d.packer
+            .bound(device, &bind_group, || crate::texture_levels::Parts {
+                layout: layout.clone(),
+                base: self.base.unwrap_or(&d.white_view).clone(),
+                sampler: self.sampler.unwrap_or(&d.sampler).clone(),
+                normal: self.normal.unwrap_or(&d.flat_normal_view).clone(),
+                orm: orm.clone(),
+                emissive: self.emissive.unwrap_or(&d.white_view).clone(),
+                surface: self.surface.unwrap_or(&d.pool_placeholder_view).clone(),
+                lightmap: self.lightmap.unwrap_or(&d.white_view).clone(),
+                params: self.params.unwrap_or(&d.params_buffer).clone(),
+                pool: d.pool_placeholder_view.clone(),
+            });
+        bind_group
     }
 }
 
