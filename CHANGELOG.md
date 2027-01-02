@@ -56,6 +56,9 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `MaterialMaps`, from its `n`th level down (`.ham`: plain RGBA8). `AssetManager::forget_chains` and
   `forget_textures` let go of them, and of a picture's file, by name.
 - A lightmap named `….srgb.png` is read as sRGB: 8 bits go further in a dim room.
+- A model's meshes are made ready by half the cores, eight at most: a street's furniture, 146 meshes of over 20 000
+  corners, was 23 s on one and is 8.
+- `GpuFrames::overlapped` and `GpuFrames::renderer_mut`, for measuring.
 - **A skinned model far off is drawn by fewer triangles** (`Mesh::coarser`, `CoarserLevel`): index lists of a half, a
   quarter… of its triangles over the same vertices, made by meshopt when it is loaded, and the coarsest that is nowhere
   off by more than half a pixel is drawn, into the picture and the shadow maps. A thousand fish of 2 159 triangles took

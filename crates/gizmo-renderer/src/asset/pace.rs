@@ -46,6 +46,12 @@ impl Pace {
         self.waits
     }
 
+    /// Whether it never stops, so that parts may be worked on side by side.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn is_through(&self) -> bool {
+        self.until.is_none()
+    }
+
     /// Between two parts: goes on while there is time left, and stops until the next slice when not.
     pub(crate) async fn rest(&self) {
         let Some(until) = &self.until else { return };

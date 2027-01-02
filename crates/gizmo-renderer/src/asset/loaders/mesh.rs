@@ -57,6 +57,57 @@ fn mesh_source(file_name: &str, node: &gltf::Node, primitive: usize) -> String {
 /// `parse_gltf_node` hands out.
 pub(super) type NodeMeshes = std::collections::HashMap<(usize, usize), Mesh>;
 
+/// Primitives made ready to upload, by mesh and place in it; `None` for one that has no triangles to read.
+type Prepared = std::collections::HashMap<(usize, usize), Option<PreparedMesh>>;
+
+/// What [`upload_gltf_meshes`] uploads together of `nodes`, prepared by half the cores, eight at most: the
+/// other half is the game's, which may be running on. A mesh's coarser levels are most of a load: a street's
+/// furniture, 146 meshes of over 20 000 corners, took one core 23 s.
+#[cfg(not(target_arch = "wasm32"))]
+fn prepared_side_by_side(nodes: &[gltf::Node], buffers: &[gltf::buffer::Data]) -> Prepared {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let mut seen = std::collections::HashSet::new();
+    let mut work = Vec::new();
+    for mesh in nodes.iter().filter_map(gltf::Node::mesh) {
+        for (at, primitive) in mesh.primitives().enumerate() {
+            if primitive.mode() == gltf::mesh::Mode::Triangles
+                && primitive.material().alpha_mode() != gltf::material::AlphaMode::Blend
+                && seen.insert((mesh.index(), at))
+            {
+                let corners = primitive
+                    .indices()
+                    .or(primitive.get(&gltf::Semantic::Positions));
+                let corners = corners.map_or(0, |a| a.count());
+                work.push((corners, (mesh.index(), at), primitive));
+            }
+        }
+    }
+    // The largest first: one begun last would be waited for alone.
+    work.sort_by_key(|(corners, ..)| std::cmp::Reverse(*corners));
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let threads = (cores / 2).clamp(1, 8).min(work.len());
+    let next = AtomicUsize::new(0);
+    let take = || {
+        let mut mine = Vec::new();
+        while let Some((_, key, primitive)) = work.get(next.fetch_add(1, Ordering::Relaxed)) {
+            let vertices = gltf_primitive_vertices(primitive, buffers);
+            mine.push((*key, vertices.map(|v| PreparedMesh::welded(&v))));
+        }
+        mine
+    };
+    std::thread::scope(|s| {
+        let others: Vec<_> = (1..threads).map(|_| s.spawn(take)).collect();
+        let mut all: Prepared = take().into_iter().collect();
+        for other in others {
+            match other.join() {
+                Ok(mine) => all.extend(mine),
+                Err(panic) => std::panic::resume_unwind(panic),
+            }
+        }
+        all
+    })
+}
+
 /// Uploads what the nodes of `document`'s scenes draw. A glTF mesh several nodes name is uploaded once
 /// and they share it — each under its own name — and a file's meshes share their buffers
 /// ([`PreparedMesh::upload_together`]): its nodes with one material are drawn by one command.
@@ -85,6 +136,13 @@ pub(super) async fn upload_gltf_meshes(
     }
     nodes.sort_by_key(gltf::Node::index);
 
+    #[cfg(not(target_arch = "wasm32"))]
+    let mut ready = match pace.is_through() {
+        true => prepared_side_by_side(&nodes, buffers),
+        false => Default::default(),
+    };
+    #[cfg(target_arch = "wasm32")]
+    let mut ready = Prepared::new();
     let mut made = NodeMeshes::new();
     // The primitives to upload together, and the nodes drawing each.
     let mut together: Vec<(PreparedMesh, String)> = Vec::new();
@@ -114,7 +172,8 @@ pub(super) async fn upload_gltf_meshes(
                 continue;
             }
             let place = *places.entry((mesh.index(), at)).or_insert_with(|| {
-                together.push((prepare()?, source.clone()));
+                let prepared = ready.remove(&(mesh.index(), at)).unwrap_or_else(prepare);
+                together.push((prepared?, source.clone()));
                 drawn_by.push(Vec::new());
                 Some(together.len() - 1)
             });
