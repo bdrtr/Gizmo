@@ -524,19 +524,14 @@ impl<'w, D: QueryData + ReadOnlyQuery, F: QueryFilter> Query<'w, D, F> {
         self.par_inner(|(_, item)| func(item));
     }
 
-    /// Appends what `of` makes of each row to `out`, in the order [`iter`](Self::iter) goes, by every core.
-    ///
-    /// # Panics
-    ///
-    /// As [`iter_chunks`](Self::iter_chunks), on a query that filters row by row (`Changed`, `Added`, `Or`,
-    /// a component stored sparsely): which rows there are is not known before they are looked at.
+    /// Appends what `of` makes of each row to `out`, in the order [`iter`](Self::iter) goes, by every core. A
+    /// filter that looks at each row (`Changed`, `Added`, `Or`) is asked by them too; an archetype of few rows
+    /// is not handed out.
     pub fn par_extend_into<'a, R, Of>(&'a self, out: &mut Vec<R>, of: Of)
     where
         R: Send,
         Of: Fn(D::Item<'a>) -> R + Send + Sync,
     {
-        #[cfg(target_arch = "wasm32")]
-        use crate::parallel_compat::*;
         #[cfg(not(target_arch = "wasm32"))]
         use rayon::prelude::*;
 
@@ -554,10 +549,9 @@ impl<'w, D: QueryData + ReadOnlyQuery, F: QueryFilter> Query<'w, D, F> {
             }
         }
 
-        assert!(
-            !<(D, F)>::has_row_filter(),
-            "par_extend_into does not support per-row-filtered queries; use iter() instead"
-        );
+        /// Fewer rows than this are read sooner than other threads wake up.
+        const WORTH_IT: usize = 4096;
+        let (ref_tick, filters) = (self.ref_tick, <(D, F)>::has_row_filter());
         for &arch_idx in self.matching() {
             let arch = &self.world.archetype_index.archetypes[arch_idx];
             // SAFETY: an archetype this query walks, borrowed with the world for `'a`.
@@ -567,15 +561,29 @@ impl<'w, D: QueryData + ReadOnlyQuery, F: QueryFilter> Query<'w, D, F> {
             };
             let fetch = FetchWrapper(fetch);
             let (entities, of) = (arch.entities(), &of);
-            let rows = (0..arch.len()).into_par_iter().with_min_len(512);
-            // SAFETY: `row` is a live row of the archetype, and there is no row filter to ask.
-            let made = rows.map(move |row| unsafe {
+            // SAFETY: `row` is a live row of the archetype.
+            let matches = move |row: usize| unsafe {
+                <(D, F)>::filter_row(fetch.get(), row, entities[row].id(), ref_tick)
+            };
+            // SAFETY: as above, and the filter let it through.
+            let made = move |row: usize| unsafe {
                 of(<(D, F)>::get_item(fetch.get(), row, entities[row].id()).0)
-            });
-            #[cfg(not(target_arch = "wasm32"))]
-            out.par_extend(made);
-            #[cfg(target_arch = "wasm32")]
-            out.extend(made);
+            };
+            let rows = 0..arch.len();
+            match (arch.len() >= WORTH_IT, filters) {
+                (false, _) => out.extend(rows.filter(|row| !filters || matches(*row)).map(made)),
+                #[cfg(not(target_arch = "wasm32"))]
+                (true, false) => {
+                    out.par_extend(rows.into_par_iter().with_min_len(512).map(made));
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                (true, true) => {
+                    let rows = rows.into_par_iter().with_min_len(512);
+                    out.par_extend(rows.filter(|row| matches(*row)).map(made));
+                }
+                #[cfg(target_arch = "wasm32")]
+                (true, _) => out.extend(rows.filter(|row| !filters || matches(*row)).map(made)),
+            }
         }
     }
 }

@@ -43,6 +43,14 @@ pub trait RenderStage: ConditionalSend + 'static {
         |_| {}
     }
 
+    /// What of [`prepare`](Self::prepare) needs the game world alone, done at the end of the game's part of
+    /// the frame while the last one is still being drawn: the sync point, in which neither side does anything
+    /// else, is that much shorter. Run only where a render thread draws. Nothing by default. Asked for once,
+    /// when the stage is installed.
+    fn ahead(&self) -> fn(&mut World) {
+        |_| {}
+    }
+
     /// The draw, from what [`prepare`](Self::prepare) kept, into `view`.
     fn draw(
         &mut self,

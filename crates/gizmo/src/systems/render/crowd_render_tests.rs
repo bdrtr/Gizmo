@@ -445,3 +445,71 @@ fn a_far_crowd_is_drawn_by_fewer_triangles_that_look_the_same() {
     assert_eq!(all, many, "a ball that fills the view is drawn whole");
     assert!(near == whole);
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+fn written<T: crate::core::Component>(
+    world: &mut World,
+    of: crate::core::Entity,
+    with: impl FnOnce(&mut T),
+) {
+    let mut all = world.query_mut::<&mut T>();
+    with(&mut all.get_mut(of).expect("it has one"));
+}
+
+/// **What is kept of a crowd is what it is.** Frame after frame of a crowd in which one thing at a time is
+/// written — a material, a `MeshRenderer`, a place, a mirrored one, one gone and another in its place — its
+/// instances are those of a collection that has seen nothing before.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_crowds_kinds_are_forgotten_when_they_are_written() {
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    let mut renderer = pollster::block_on(crate::test_gpu::headless_renderer(SIZE, SIZE));
+    let mesh = Mesh::new_indexed(&renderer.device, &ball(), Vec3::ZERO, "ball".into());
+    let mut world = scene_of(&renderer, true, 300, mesh, 20.0);
+    let fish: Vec<_> = (world.query::<(crate::core::Entity, &Crowd)>().iter())
+        .map(|(e, _)| e)
+        .collect();
+    // (Without the velocity: a collection from nothing has its own frame, and a thing's last model is then
+    // this one's.)
+    let drawn = |renderer: &mut Renderer, world: &mut World| {
+        world.increment_tick();
+        draw(renderer, world);
+        let mut records = super::batching::last_records();
+        for record in &mut records {
+            record.previous = Default::default();
+        }
+        // (one worked out alone is written after the rest)
+        records.sort_by(|a, b| a.instance.cmp(&b.instance));
+        records
+    };
+    let mut settled = Vec::new();
+    for turn in 0..9 {
+        match turn {
+            4 => written::<Material>(&mut world, fish[7], |m| m.roughness = 0.1),
+            5 => written::<MeshRenderer>(&mut world, fish[8], |shown| {
+                shown.shadows = crate::renderer::components::ShadowCasting::Off;
+            }),
+            6 => written::<Transform>(&mut world, fish[9], |at| at.position.y += 1.0),
+            7 => written::<Transform>(&mut world, fish[10], |at| at.scale.x = -1.0),
+            8 => world.despawn(fish[11]),
+            _ => {}
+        }
+        let kept = drawn(&mut renderer, &mut world);
+        let fresh = super::batching::with_fresh_cache(|| drawn(&mut renderer, &mut world));
+        assert_eq!(kept.len(), 300 - usize::from(turn == 8));
+        assert!(kept == fresh, "turn {turn}: kept, the crowd is another");
+        if turn >= 4 {
+            assert!(kept != settled, "turn {turn}: what was written is not seen");
+        }
+        if turn == 3 {
+            assert_eq!(super::batching::known_kinds(), (1, 300));
+        }
+        settled = kept;
+    }
+}

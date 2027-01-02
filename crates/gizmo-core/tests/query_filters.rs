@@ -232,11 +232,31 @@ fn rows_gathered_by_every_core_are_in_order() {
     assert_eq!(out[1..], query.iter().map(row).collect::<Vec<_>>());
 }
 
+/// And so they do with a filter that looks at each row, in an archetype of many rows and in one of few.
 #[test]
-#[should_panic(expected = "per-row-filtered")]
-fn rows_filtered_one_by_one_are_not_gathered_by_every_core() {
-    let world = World::new();
-    world
-        .query_filtered::<&Load, Changed<Load>>()
-        .par_extend_into(&mut Vec::new(), |load| load.0);
+fn changed_rows_gathered_by_every_core_are_the_changed_ones() {
+    let mut world = World::new();
+    let all: Vec<Entity> = (0..9000)
+        .map(|n| {
+            let e = world.spawn();
+            world.add_component(e, Load(n));
+            if n % 20 == 0 {
+                world.add_component(e, Marked);
+            }
+            e
+        })
+        .collect();
+    let since = world.tick;
+    world.begin_change_frame(since);
+    let mut query = world.query_mut::<&mut Load>();
+    let mut lookup = query.lookup();
+    for e in all.iter().skip(5).step_by(7) {
+        lookup.get_mut(*e).unwrap().0 += 1;
+    }
+    let changed = world.query_since::<(Entity, &Load), Changed<Load>>(since);
+    let mut out = Vec::new();
+    changed.par_extend_into(&mut out, |(e, load)| (e, load.0));
+    assert_eq!(out.len(), all.iter().skip(5).step_by(7).count());
+    let one_by_one: Vec<_> = changed.iter().map(|(e, load)| (e, load.0)).collect();
+    assert_eq!(out, one_by_one);
 }

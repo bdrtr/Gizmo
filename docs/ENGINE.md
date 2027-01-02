@@ -447,6 +447,13 @@ the first write (Unity's material instance — a hidden un-sharing).
 >     an eye in the water, whose lookups are not by depth. The 24 to 29 ms this was begun for were not the engine's: the
 >     same RTX 4060 draws the frame in 4 to 5 at its full clock, and was since seen to drop to 660 of its 2 850 MHz
 >     between such runs. A GPU time is only as good as the clock it was taken at: read `nvidia-smi`'s beside it.
+> 42. ~~**Ten thousand animated models were 43 to 46 frames a second in a window.**~~ On a laptop's Ryzen 7 8845HS, where
+>     40's figures had said 60: those were of each part with the whole machine to itself, and in a window the game and the
+>     draw want every core at once (`GpuFrames::frames_beside` measures that). On an RTX 5060's machine 16.3 → 12.2 ms
+>     side by side. The recording read each fish's own `Mesh`, `Material` and `MeshRenderer` to find it was as its
+>     neighbour (`render/kinds.rs`), and wrote, read and wrote again eleven megabytes of instances
+>     (`Uploads::write_each`): 10.5 → 8.2. And the sync point, where neither side does anything else, did 2.9 ms of
+>     world matrices that need only the game's world (`RenderStage::ahead`).
 
 > **2026-11-22 — five open items, each a piece of work of its own** *(all closed by 2026-11-23, with the three added after them)*. Found while splitting the
 > god functions and building `misket` and `rampa`; written down here so they are not lost, not as

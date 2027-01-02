@@ -42,20 +42,18 @@ pub struct RenderCache {
     /// batch's own six vectors: in a scene where every object is its own batch (merged, unique
     /// meshes), that was a handful of scattered heap buffers touched per object, every frame.
     records: Vec<Record>,
-    /// Which record each instance is, index for index (`lay_out_instances`).
+    /// The instances of those that are not a crowd's ([`Record::from`]).
+    made: Vec<crate::renderer::gpu_types::InstanceRaw>,
+    /// What a crowd's meshes share — see [`kinds`](super::kinds).
+    kinds: super::kinds::Kinds,
+    /// Which record each instance is, index for index (`lay_out_instances`), in the order the draw items index
+    /// them and the GPU buffer holds them: region A — every batch's camera-visible instances, batch after batch
+    /// (`BatchData::camera` is a batch's run) — then region B, every batch's off-screen shadow casters
+    /// (`BatchData::shadow`, counted from the end of region A). The instances themselves are made straight into
+    /// the memory they are uploaded from ([`RenderCache::instance`]).
     order: Vec<u32>,
     /// Scratch: per slot, the two counts, then the two write cursors.
     cursors: Vec<[u32; 2]>,
-    /// Per-instance data for every batch, in the order the draw items index it and the GPU
-    /// buffer holds it: region A — every batch's camera-visible instances, batch after batch
-    /// (`BatchData::camera` is a batch's run) — then region B, every batch's off-screen shadow
-    /// casters (`BatchData::shadow`, counted from the end of region A). The records are dealt
-    /// straight into place: until 2026-11-18 they went into per-region arrays first and were copied
-    /// on into this one, a second copy of every visible object every frame.
-    pub instances: Vec<crate::renderer::gpu_types::InstanceRaw>,
-    /// Last frame's model of each instance, index for index — the object half of its velocity.
-    /// Filled only when something reads the velocity (`collect_draw_items`'s `velocity_read`).
-    previous: Vec<[[f32; 4]; 4]>,
     /// The world box of each instance, index for index: what the shadow passes' runs are cut by.
     bounds: Vec<crate::math::Aabb>,
     /// What each instance draws of its batch's buffers, index for index — see [`MeshRange`].
@@ -74,8 +72,8 @@ pub struct RenderCache {
     sets: instance_sets::SetStore,
     /// The memory a crowd is listed in ([`emptied`]): it is megabytes, and new ones are slow to come by.
     crowd: Vec<Walked<'static>>,
-    /// And what is noted of its records.
-    noted: Vec<Noted>,
+    /// Where each record goes ([`lay_out_instances`]).
+    placing: Vec<u32>,
 }
 
 thread_local! {
@@ -114,14 +112,23 @@ pub(crate) fn kept_batches() -> usize {
 struct Record {
     slot: u32,
     camera: bool,
-    instance: crate::renderer::gpu_types::InstanceRaw,
+    /// Its instance's model, pose (`InstanceRaw::skin`) and model last frame: what of a crowd's instance is its
+    /// own. The rest is made where it goes (`lay_out_instances`): whole instances were megabytes written here,
+    /// read back and written again.
+    model: [[f32; 4]; 4],
+    skin: [f32; 4],
     previous: [[f32; 4]; 4],
+    /// Which of [`RenderCache::made`] its instance is, or, with [`OF_CROWD`], which of the crowd it is made for.
+    from: u32,
     bounds: crate::math::Aabb,
     range: MeshRange,
     /// Where in [`RenderCache::casts`] what the cascades draw it by is, one past; 0 for what they draw by
     /// its `range`.
     casts: u32,
 }
+
+/// In [`Record::from`].
+const OF_CROWD: u32 = 1 << 31;
 
 /// Each of the sun's cascades' `first` and `count` of the indices ([`MeshRange`]) for one instance.
 type CascadeRanges = [(u32, u32); crate::renderer::csm::CASCADES_DRAWN];
@@ -158,8 +165,7 @@ fn coarsest_unseen(
 /// screen, hidden behind an occluder, and drawn but by a record of its own, its batch not known yet.
 const MISSING: u32 = u32::MAX;
 const CULLED: u32 = u32::MAX - 1;
-const HIDDEN: u32 = u32::MAX - 2;
-const UNPLACED: u32 = u32::MAX - 3;
+const UNPLACED: u32 = u32::MAX - 2;
 
 impl Record {
     /// One that is no instance, and why ([`MISSING`] and on).
@@ -167,8 +173,10 @@ impl Record {
         Self {
             slot: why,
             camera: false,
-            instance: bytemuck::Zeroable::zeroed(),
+            model: [[0.0; 4]; 4],
+            skin: [0.0; 4],
             previous: [[0.0; 4]; 4],
+            from: 0,
             bounds: crate::math::Aabb::empty(),
             range: MeshRange::default(),
             casts: 0,
@@ -949,7 +957,7 @@ pub(crate) struct BatchData {
     order: u128,
     /// Which batch this is, of every batch the cache has made: an entry that noted its slot
     /// (`kept::Kept::slots`) checks it, since a batch let go gives its slot to another.
-    serial: u64,
+    pub(super) serial: u64,
     /// This collection's camera-visible instances: a `(start, len)` run of the cache's
     /// `camera_*` arrays.
     camera: (u32, u32),
@@ -970,6 +978,33 @@ pub(crate) struct BatchData {
 /// frame can collect several times — a reflection probe's faces, a mirror, split-screen views —
 /// and a batch one of them skips is drawn by the next.
 impl RenderCache {
+    /// What the instance at `at` of the buffer holds; `crowd` is what `Walk::crowd` was given, if it was.
+    fn instance(&self, crowd: &[Walked<'_>], at: usize) -> crate::renderer::gpu_types::InstanceRaw {
+        let record = &self.records[self.order[at] as usize];
+        if record.from & OF_CROWD == 0 {
+            return self.made[record.from as usize];
+        }
+        let &(e, mesh, _, mat, mesh_renderer, ..) = &crowd[(record.from & !OF_CROWD) as usize];
+        let mut instance = match self.kinds.get(e) {
+            Some(kind) => kind.shape.instance,
+            None => kept::Shape::of(mesh, mat, mesh_renderer).instance,
+        };
+        instance.model = record.model;
+        instance.skin = record.skin;
+        instance
+    }
+
+    /// Its model last frame — the object half of its velocity.
+    fn previous(&self, at: usize) -> [[f32; 4]; 4] {
+        let record = &self.records[self.order[at] as usize];
+        let key = &self.batches[record.slot as usize].key;
+        // A blended layer is not drawn into the G-buffer: its velocity is never read.
+        match key.is_transparent || key.is_backdrop {
+            true => record.model,
+            false => record.previous,
+        }
+    }
+
     /// The slot this object goes to: the one entity `id` went to last time, if it still holds
     /// `key`; else the map's; else a new batch, which `make` builds from the key, its place among
     /// the opaque world ([`opaque_order`]) and its serial.
@@ -1276,6 +1311,23 @@ pub(super) fn collect_draw_items_to(
             })
         };
 
+        // What of them has a skeleton, and a crowd of it, listed (`Walk::crowd`): read again when the instances
+        // are laid out.
+        let skinned = world.query_filtered::<(
+            Entity,
+            &Mesh,
+            &gizmo_physics_core::components::GlobalTransform,
+            &Material,
+            &MeshRenderer,
+            &crate::renderer::components::Skeleton,
+            Option<&crate::renderer::components::LodGroup>,
+            Option<&crate::renderer::components::PlanarReflection>,
+            Option<&gizmo_core::pool::Pooled>,
+            Option<&crate::core::component::EditorOnly>,
+            Option<&crate::renderer::components::Occluder>,
+        ), gizmo_core::query::Without<crate::renderer::components::MeshInstances>>(
+        );
+        let mut crowd: Vec<Walked<'_>> = emptied(std::mem::take(&mut cache.crowd));
         {
             // A `MeshInstances` set is walked as one thing, by `Walk::sets` below.
             let q = world.query_filtered::<(
@@ -1305,20 +1357,6 @@ pub(super) fn collect_draw_items_to(
                 // (Of what has a skeleton: a city's walls are not gone over for it.)
                 use crate::renderer::components::{MeshInstances, Skeleton};
                 use gizmo_core::query::Without;
-                let skinned = world.query_filtered::<(
-                    Entity,
-                    &Mesh,
-                    &gizmo_physics_core::components::GlobalTransform,
-                    &Material,
-                    &MeshRenderer,
-                    &Skeleton,
-                    Option<&crate::renderer::components::LodGroup>,
-                    Option<&crate::renderer::components::PlanarReflection>,
-                    Option<&gizmo_core::pool::Pooled>,
-                    Option<&crate::core::component::EditorOnly>,
-                    Option<&crate::renderer::components::Occluder>,
-                ), gizmo_core::query::Without<MeshInstances>>();
-                let mut crowd: Vec<Walked<'_>> = emptied(std::mem::take(&mut cache.crowd));
                 // What else has a skeleton.
                 let mut others: Vec<Walked<'_>> = Vec::new();
                 if skinned.entity_count() >= A_CROWD {
@@ -1353,7 +1391,7 @@ pub(super) fn collect_draw_items_to(
                         find(&walk, &mut found, walked);
                     }
                 } else {
-                    walk.crowd(cache, renderer, &crowd);
+                    walk.crowd(world, cache, renderer, &crowd);
                     for walked in others {
                         walk.component_entity(cache, renderer, walked);
                     }
@@ -1381,7 +1419,6 @@ pub(super) fn collect_draw_items_to(
                     }
                 });
                 cache.found = found;
-                cache.crowd = emptied(crowd);
             }
         }
 
@@ -1437,12 +1474,19 @@ pub(super) fn collect_draw_items_to(
         cache.sets.end();
 
         renderer.occluded_objects = walk.occluded_objects;
-        test_hooks::records(&cache.records, &cache.batches, &cache.casts);
 
         let shadows = !shadow_vp.is_empty();
-        let region_b = lay_out_instances(cache, velocity_read, cam_pos, shadows);
+        let region_b = lay_out_instances(cache, cam_pos, shadows);
+        test_hooks::records(cache, &crowd, velocity_read);
         renderer.scene_extent.absorb(walk.drawn_extent);
-        cache.draw_items = build_draw_items(cache, region_b, cam_pos, !shadow_vp.is_empty(), sets);
+        cache.draw_items = build_draw_items(
+            cache,
+            &crowd,
+            region_b,
+            cam_pos,
+            !shadow_vp.is_empty(),
+            sets,
+        );
         // Over the textures as they are held now (`Renderer::set_texture_levels`).
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(levels) = renderer.texture_levels() {
@@ -1452,7 +1496,9 @@ pub(super) fn collect_draw_items_to(
                 item.bind_group = levels.current(&item.bind_group);
             }
         }
-        upload_instances(renderer, cache, velocity_read)
+        let up = upload_instances(renderer, cache, &crowd, velocity_read);
+        cache.crowd = emptied(crowd);
+        up
     })
 }
 
@@ -1575,25 +1621,6 @@ impl<'o> KeyOf<'o> {
     }
 }
 
-/// What is asked of a crowd's record once all are made.
-struct Noted {
-    slot: u32,
-    /// How tall it is drawn, in pixels.
-    tall: f32,
-    bounds: crate::math::Aabb,
-}
-
-impl Noted {
-    /// Of one that is no instance ([`Record::nothing`]).
-    fn nothing(why: u32) -> Self {
-        Self {
-            slot: why,
-            tall: 0.0,
-            bounds: crate::math::Aabb::empty(),
-        }
-    }
-}
-
 /// What one core made of its part of a crowd ([`Walk::crowd`]).
 #[derive(Default)]
 struct CrowdPart<'o> {
@@ -1603,6 +1630,8 @@ struct CrowdPart<'o> {
     tallest: Vec<(&'o crate::renderer::components::Skeleton, f32)>,
     /// Who has no batch yet.
     unplaced: Vec<usize>,
+    /// And whose kind is not known.
+    unsettled: Vec<usize>,
 }
 
 impl<'o> CrowdPart<'o> {
@@ -1786,8 +1815,14 @@ impl Walk<'_> {
     /// [`component_entity`](Self::component_entity) would do them one by one: what each is, what the view
     /// makes of it and its record are worked out by all the cores, each record where it stays. Ten
     /// thousand fish of five pieces each were 14 ms of one core. Called with no record made yet.
-    fn crowd(&mut self, cache: &mut RenderCache, renderer: &mut Renderer, crowd: &[Walked<'_>]) {
-        fn object<'o>(walked: &Walked<'o>) -> Object<'o> {
+    fn crowd<'o>(
+        &mut self,
+        world: &World,
+        cache: &mut RenderCache,
+        renderer: &mut Renderer,
+        crowd: &[Walked<'o>],
+    ) {
+        fn object<'w>(walked: &Walked<'w>) -> Object<'w> {
             let &(e, mesh, trans, mat, mesh_renderer, skeleton, .., occluder) = walked;
             Object {
                 e,
@@ -1804,117 +1839,117 @@ impl Walk<'_> {
         }
         debug_assert!(cache.records.is_empty());
         let (height, shading_mode) = (renderer.size.height as f32, renderer.shading_mode);
-        let (walk, hints, batches) = (&*self, &cache.hints, &cache.batches);
+        cache.kinds.begin(world, shading_mode);
         // (Whoever has a batch has a hint, so its id is less than there are of them.)
-        let history =
-            (renderer.motion_history).shared(if self.velocity_read { hints.len() } else { 0 });
-        // One for each, in order: of what is not drawn, or has no batch yet, one in no slot. And apart from
-        // it, in a list a seventh as long, what the next loop asks of it.
-        let of = |i: usize| -> (Record, Noted) {
+        let history = (renderer.motion_history).shared(if self.velocity_read {
+            cache.hints.len()
+        } else {
+            0
+        });
+        let (walk, hints, batches, kinds) = (&*self, &cache.hints, &cache.batches, &cache.kinds);
+        // Its record, and what is told of it to its part of the crowd. In no slot, if it is not drawn or has no
+        // batch yet.
+        let record_of = |i: usize, part: &mut CrowdPart<'o>| -> Record {
             let obj = object(&crowd[i]);
-            let Some(looked) = walk.look(&obj, height) else {
-                return (Record::nothing(MISSING), Noted::nothing(MISSING));
+            // Known, and standing the way its mesh is wound: nothing more is read of its components.
+            let skeleton = obj
+                .skeleton
+                .map(|s| std::sync::Arc::as_ptr(&s.bind_group) as usize);
+            let known = (kinds.get(obj.e))
+                .filter(|kind| kind.key.skeleton_id == skeleton)
+                .map(|kind| (kind, kind.shape.at(obj.trans, walk.cam_pos)))
+                .filter(|(_, prepared)| !prepared.mirrored);
+            let (kind, looked) = match known {
+                Some((kind, prepared)) => {
+                    let looked = walk.look_at(&obj, prepared, &kind.levels, height);
+                    (Some(kind), looked)
+                }
+                None => (None, walk.look(&obj, height)),
             };
+            let Some(looked) = looked else {
+                return Record::nothing(MISSING);
+            };
+            if kind.is_none() {
+                part.unsettled.push(i);
+            }
+            // (the scene's box takes in what this view does not see)
             let bounds = looked.prepared.aabb;
-            let Seen::Drawn { camera, occluded } = looked.seen else {
-                // (the scene's box takes it in all the same)
-                let why = match looked.seen {
-                    Seen::Occluded => HIDDEN,
-                    _ => CULLED,
-                };
-                let noted = Noted {
-                    bounds,
-                    ..Noted::nothing(why)
-                };
-                return (Record::nothing(why), noted);
+            let include = crate::renderer::SceneExtent::takes(looked.prepared.material_type);
+            let (camera, occluded) = match looked.seen {
+                Seen::Drawn { camera, occluded } => (camera, occluded),
+                unseen => {
+                    part.occluded += u32::from(matches!(unseen, Seen::Occluded));
+                    if include {
+                        part.extent.include(bounds);
+                    }
+                    return Record::nothing(CULLED);
+                }
             };
             // The batch it went to last time, if it goes there again: nearly every one does.
             let plain = looked.lod == 0 && !looked.prepared.mirrored && !occluded;
-            let slot = hints
-                .get(obj.e.id() as usize)
-                .copied()
-                .filter(|&slot| {
+            let slot = match kind {
+                Some(kind) => (kind.slot(looked.coarser, batches)).filter(|_| plain),
+                None => hints.get(obj.e.id() as usize).copied().filter(|&slot| {
                     let batch = batches.get(slot as usize).filter(|_| plain);
                     batch.is_some_and(|batch| {
                         batch.key == Self::key_of(shading_mode, &KeyOf::whole(&obj, &looked), None)
                     })
-                })
-                .unwrap_or(UNPLACED);
-            let mut instance = looked.prepared.instance;
-            instance.skin =
-                (obj.skeleton).map_or([0.0; 4], |s| s.crowd_lane(walk.crowd_frames.as_ref()));
-            let previous = match walk.velocity_read && slot != UNPLACED {
+                }),
+            };
+            let Some(slot) = slot else {
+                part.unplaced.push(i);
+                return Record::nothing(UNPLACED);
+            };
+            if include {
+                part.extent.include(bounds);
+            }
+            if let Some(skeleton) = obj.skeleton {
+                part.drawn(skeleton, looked.tall);
+            }
+            let model = looked.prepared.instance.model;
+            let previous = match walk.velocity_read {
                 // SAFETY: the crowd is a query's rows, so no entity is in it twice.
-                true => unsafe { history.previous(obj.e.id(), obj.e.generation(), instance.model) },
+                true => unsafe { history.previous(obj.e.id(), obj.e.generation(), model) },
                 false => [[0.0; 4]; 4],
             };
-            let record = Record {
+            Record {
                 slot,
                 camera,
-                instance,
+                model,
+                skin: (obj.skeleton).map_or([0.0; 4], |s| s.crowd_lane(walk.crowd_frames.as_ref())),
                 previous,
+                from: OF_CROWD | i as u32,
                 bounds,
                 range: looked.range,
                 casts: 0,
-            };
-            let noted = Noted {
-                slot,
-                tall: looked.tall,
-                bounds,
-            };
-            (record, noted)
+            }
         };
         #[cfg(not(target_arch = "wasm32"))]
-        {
+        let parts: Vec<CrowdPart<'o>> = {
             use rayon::prelude::*;
-            let each = (0..crowd.len()).into_par_iter().with_min_len(1024);
-            each.map(of)
-                .unzip_into_vecs(&mut cache.records, &mut cache.noted);
-        }
-        #[cfg(target_arch = "wasm32")]
-        {
-            cache.noted.clear();
-            for (record, noted) in (0..crowd.len()).map(of) {
-                cache.records.push(record);
-                cache.noted.push(noted);
-            }
-        }
-        // The box round them all, how tall each bake was drawn (one skeleton to all that are drawn from it),
-        // and who the cores cannot place: a part of the crowd at a time, and the parts put together after.
-        let part = |first: usize, noted: &[Noted]| {
-            let mut of = CrowdPart::default();
-            for (i, noted) in noted.iter().enumerate() {
-                if noted.slot == MISSING {
-                    continue;
+            const SOME: usize = 1024;
+            cache.records.reserve(crowd.len());
+            let room = &mut cache.records.spare_capacity_mut()[..crowd.len()];
+            let parts = (room.par_chunks_mut(SOME).enumerate()).map(|(n, room)| {
+                let mut part = CrowdPart::default();
+                for (i, record) in room.iter_mut().enumerate() {
+                    record.write(record_of(n * SOME + i, &mut part));
                 }
-                let walked = &crowd[first + i];
-                if noted.slot != UNPLACED
-                    && crate::renderer::SceneExtent::takes(walked.3.material_type)
-                {
-                    of.extent.include(noted.bounds);
-                }
-                match noted.slot {
-                    CULLED => {}
-                    HIDDEN => of.occluded += 1,
-                    UNPLACED => of.unplaced.push(first + i),
-                    _ => {
-                        if let Some(skeleton) = walked.5 {
-                            of.drawn(skeleton, noted.tall);
-                        }
-                    }
-                }
-            }
-            of
-        };
-        #[cfg(not(target_arch = "wasm32"))]
-        let parts: Vec<CrowdPart<'_>> = {
-            use rayon::prelude::*;
-            const SOME: usize = 2048;
-            let noted = cache.noted.par_chunks(SOME).enumerate();
-            noted.map(|(n, r)| part(n * SOME, r)).collect()
+                part
+            });
+            let parts = parts.collect();
+            // SAFETY: there was none, and the loop above wrote as many as there are in the crowd.
+            unsafe { cache.records.set_len(crowd.len()) };
+            parts
         };
         #[cfg(target_arch = "wasm32")]
-        let parts = vec![part(0, &cache.noted)];
+        let parts = {
+            let mut part = CrowdPart::default();
+            for i in 0..crowd.len() {
+                cache.records.push(record_of(i, &mut part));
+            }
+            vec![part]
+        };
         let mut tallest = CrowdPart::default();
         for part in parts {
             self.drawn_extent.absorb(part.extent);
@@ -1925,8 +1960,38 @@ impl Walk<'_> {
             for i in part.unplaced {
                 let obj = object(&crowd[i]);
                 if let Some(looked) = self.look(&obj, height) {
+                    let (e, level) = (obj.e, looked.coarser);
+                    let plain = looked.lod == 0 && !looked.prepared.mirrored;
                     self.place(cache, renderer, obj, looked, false);
+                    if let Some(record) = cache.records.last().filter(|r| plain && r.placed()) {
+                        let serial = cache.batches[record.slot as usize].serial;
+                        cache.kinds.note_slot(e, level, record.slot, serial);
+                    }
                 }
+            }
+            for i in part.unsettled {
+                let obj = object(&crowd[i]);
+                let kind = || {
+                    let shape = kept::Shape::of(obj.mesh, obj.mat, obj.mesh_renderer);
+                    let of = KeyOf {
+                        e: obj.e,
+                        vbuf: &obj.mesh.vbuf,
+                        ibuf: obj.mesh.ibuf.as_ref(),
+                        range: shape.ranges[0],
+                        coarser: false,
+                        closed: obj.mesh.closed,
+                        mat: obj.mat,
+                        mesh_renderer: obj.mesh_renderer,
+                        routing: shape.routing,
+                        skeleton: obj.skeleton.map(|s| &s.bind_group),
+                        fades: false,
+                        mirror: None,
+                    };
+                    let levels = kept::levels(obj.mesh, obj.mat, obj.mesh_renderer);
+                    let key = Self::key_of(shading_mode, &of, None);
+                    super::kinds::Kind::new(key, shape, levels.cloned().unwrap_or_default())
+                };
+                cache.kinds.settle(obj.e, kind);
             }
         }
         for (skeleton, tall) in tallest.tallest {
@@ -2033,7 +2098,13 @@ impl Walk<'_> {
         match drawn {
             KeptDraw::Whole => return false,
             KeptDraw::Done => {}
-            KeptDraw::Drawn { record, moved } => {
+            KeptDraw::Drawn {
+                mut record,
+                instance,
+                moved,
+            } => {
+                record.from = cache.made.len() as u32;
+                cache.made.push(instance);
                 cache.records.push(record);
                 if let Some((id, generation)) = moved {
                     last_moved(cache, renderer, id, generation);
@@ -2071,6 +2142,7 @@ impl Walk<'_> {
             let height = renderer.size.height as f32;
             let decide = |(part, found): (&mut Part, &[Found])| {
                 part.records.clear();
+                part.made.clear();
                 part.casts.clear();
                 part.stops.clear();
                 part.tally = Tally::default();
@@ -2092,8 +2164,13 @@ impl Walk<'_> {
                         KeptDraw::Whole => {
                             part.stops.push((part.records.len(), Stop::Whole(whose.e)))
                         }
-                        KeptDraw::Drawn { record, moved } => {
+                        KeptDraw::Drawn {
+                            record,
+                            instance,
+                            moved,
+                        } => {
                             part.records.push(record);
+                            part.made.push(instance);
                             if let Some((id, generation)) = moved {
                                 let stop = Stop::Moved(id, generation);
                                 part.stops.push((part.records.len(), stop));
@@ -2122,15 +2199,17 @@ impl Walk<'_> {
             self.take(std::mem::take(&mut part.tally));
             test_hooks::kept_draws(part.records.len());
             let mut from = 0;
-            for (to, stop) in part.stops.drain(..) {
-                take_records(cache, &part.records[from..to], &part.casts);
+            let mut stops = std::mem::take(&mut part.stops);
+            for (to, stop) in stops.drain(..) {
+                take_records(cache, part, from..to);
                 from = to;
                 match stop {
                     Stop::Moved(id, generation) => last_moved(cache, renderer, id, generation),
                     Stop::Whole(e) => whole(self, cache, renderer, e),
                 }
             }
-            take_records(cache, &part.records[from..], &part.casts);
+            part.stops = stops;
+            take_records(cache, part, from..part.records.len());
         }
         cache.parts = parts;
     }
@@ -2208,12 +2287,16 @@ impl Walk<'_> {
             record: Record {
                 slot,
                 camera,
-                instance: p.instance,
+                model: p.instance.model,
+                skin: p.instance.skin,
+                // (`take_records` says)
+                from: 0,
                 previous: still.unwrap_or([[0.0; 4]; 4]),
                 bounds: p.aabb,
                 range,
                 casts,
             },
+            instance: p.instance,
             moved: still.is_none().then(|| (e.id(), e.generation())),
         }
     }
@@ -2253,6 +2336,21 @@ impl Walk<'_> {
             obj.reflection,
             self.cam_pos,
         );
+        self.look_at(obj, prepared, obj.levels(), height)
+    }
+
+    /// [`look`](Self::look), from what `obj` was worked out to be and its [`levels`](Object::levels).
+    #[inline]
+    fn look_at(
+        &self,
+        obj: &Object<'_>,
+        prepared: kept::Prepared,
+        levels: &[crate::renderer::components::CoarserLevel],
+        height: f32,
+    ) -> Option<Looked> {
+        if self.hidden_any && self.hidden.contains(&obj.e) {
+            return None;
+        }
         let routing = prepared.routing;
         // An irradiance volume's capture is the light bounced off the scene, not the sky's.
         if self.skip_sky && (routing.is_skybox || routing.is_backdrop) {
@@ -2270,7 +2368,7 @@ impl Walk<'_> {
         // shadow caster behind the camera has a negative one, and is as far as it is.
         let (mut tall, mut coarser) = (0.0, None);
         if matches!(seen, Seen::Drawn { .. }) {
-            coarser = self.coarser_of(&prepared, obj.levels(), height);
+            coarser = self.coarser_of(&prepared, levels, height);
         }
         if obj.skeleton.is_some() && matches!(seen, Seen::Drawn { .. }) {
             let radius = prepared.radius;
@@ -2437,11 +2535,14 @@ impl Walk<'_> {
             Some(_) => 0,
             None => self.casts_of(&mut cache.casts, &prepared, obj.levels(), coarser),
         };
+        cache.made.push(prepared.instance);
         cache.records.push(Record {
             slot,
             camera: camera_visible,
-            instance: prepared.instance,
+            model: prepared.instance.model,
+            skin: prepared.instance.skin,
             previous: previous_model,
+            from: cache.made.len() as u32 - 1,
             bounds: drawn_world_aabb,
             range,
             casts,
@@ -2697,6 +2798,8 @@ struct Found {
 #[derive(Default)]
 struct Part {
     records: Vec<Record>,
+    /// The instance of each.
+    made: Vec<crate::renderer::gpu_types::InstanceRaw>,
     /// What its records' `casts` say, as `RenderCache::casts`.
     casts: Vec<CascadeRanges>,
     /// What has to be done in turn, after this many of `records`.
@@ -2720,11 +2823,18 @@ struct Tally {
     extent: crate::renderer::SceneExtent,
 }
 
-/// Puts `records`, whose `casts` say a place in `casts`, after the cache's own: in the cache's lists, as
-/// one walk would have left them.
-fn take_records(cache: &mut RenderCache, records: &[Record], casts: &[CascadeRanges]) {
-    let from = cache.records.len();
-    cache.records.extend_from_slice(records);
+/// Puts `which` of `part`'s records after the cache's own, with their instances and what the cascades draw them
+/// by: in the cache's lists, as one walk would have left them.
+fn take_records(cache: &mut RenderCache, part: &Part, which: std::ops::Range<usize>) {
+    let (from, made) = (cache.records.len(), cache.made.len() as u32);
+    cache
+        .records
+        .extend_from_slice(&part.records[which.clone()]);
+    cache.made.extend_from_slice(&part.made[which]);
+    for (at, record) in (made..).zip(&mut cache.records[from..]) {
+        record.from = at;
+    }
+    let casts = &part.casts;
     if casts.is_empty() {
         return;
     }
@@ -2742,7 +2852,7 @@ fn take_records(cache: &mut RenderCache, records: &[Record], casts: &[CascadeRan
 /// The last record's last-frame model, from the history.
 fn last_moved(cache: &mut RenderCache, renderer: &mut Renderer, id: u32, generation: u32) {
     if let Some(record) = cache.records.last_mut() {
-        record.previous = (renderer.motion_history).previous(id, generation, record.instance.model);
+        record.previous = (renderer.motion_history).previous(id, generation, record.model);
     }
 }
 
@@ -2757,6 +2867,7 @@ enum KeptDraw {
     /// Drawn. `moved`: the id and generation to ask the motion history for, where it has to be written.
     Drawn {
         record: Record,
+        instance: crate::renderer::gpu_types::InstanceRaw,
         moved: Option<(u32, u32)>,
     },
 }
@@ -2794,8 +2905,8 @@ fn age_batches(cache: &mut RenderCache) {
         i += 1;
     }
     cache.records.clear();
+    cache.made.clear();
     cache.casts.clear();
-    cache.instances.clear();
     cache.draw_items.clear();
 }
 
@@ -2806,17 +2917,27 @@ fn age_batches(cache: &mut RenderCache) {
 /// walk order first and again into each other order: for the 50 000 pieces of a school of ten thousand
 /// fish that was 7 ms of a frame.
 /// Returns `region_b`: where the off-screen casters start, after every camera-visible instance.
-fn lay_out_instances(
-    cache: &mut RenderCache,
-    velocity_read: bool,
-    cam_pos: Vec3,
-    shadows: bool,
-) -> usize {
+fn lay_out_instances(cache: &mut RenderCache, cam_pos: Vec3, shadows: bool) -> usize {
     let n = cache.batches.len();
     cache.cursors.clear();
     cache.cursors.resize(n, [0, 0]);
-    for record in cache.records.iter().filter(|r| r.placed()) {
-        cache.cursors[record.slot as usize][usize::from(!record.camera)] += 1;
+    // Each one's batch and region, apart from the megabytes the rest of the records are.
+    let place = |record: &Record| match record.placed() {
+        true => record.slot << 1 | u32::from(!record.camera),
+        false => MISSING,
+    };
+    cache.placing.clear();
+    #[cfg(not(target_arch = "wasm32"))]
+    if cache.records.len() > 2 * SOME {
+        use rayon::prelude::*;
+        let each = cache.records.par_iter().with_min_len(SOME);
+        each.map(place).collect_into_vec(&mut cache.placing);
+    }
+    if cache.placing.is_empty() {
+        cache.placing.extend(cache.records.iter().map(place));
+    }
+    for &to in cache.placing.iter().filter(|&&to| to != MISSING) {
+        cache.cursors[(to >> 1) as usize][(to & 1) as usize] += 1;
     }
     let (mut camera_at, mut shadow_at) = (0u32, 0u32);
     for (batch, cursor) in cache.batches.iter_mut().zip(cache.cursors.iter_mut()) {
@@ -2830,18 +2951,13 @@ fn lay_out_instances(
     let (camera_n, total) = (camera_at as usize, (camera_at + shadow_at) as usize);
     cache.order.clear();
     cache.order.resize(total, 0);
-    for (i, record) in cache.records.iter().enumerate() {
-        if !record.placed() {
+    for (i, &to) in cache.placing.iter().enumerate() {
+        if to == MISSING {
             continue;
         }
-        let cursor = &mut cache.cursors[record.slot as usize];
-        let at = if record.camera {
-            cursor[0] += 1;
-            cursor[0] as usize - 1
-        } else {
-            cursor[1] += 1;
-            camera_n + cursor[1] as usize - 1
-        };
+        let cursor = &mut cache.cursors[(to >> 1) as usize][(to & 1) as usize];
+        let at = *cursor as usize + camera_n * (to & 1) as usize;
+        *cursor += 1;
         cache.order[at] = i as u32;
     }
     order_blended(cache, cam_pos);
@@ -2849,29 +2965,18 @@ fn lay_out_instances(
         order_casters(cache, camera_n);
     }
 
-    let (records, batches) = (&cache.records, &cache.batches);
-    gather(&mut cache.instances, &cache.order, |i| records[i].instance);
+    let records = &cache.records;
     gather(&mut cache.bounds, &cache.order, |i| records[i].bounds);
     gather(&mut cache.ranges, &cache.order, |i| records[i].range);
-    cache.previous.clear();
-    if velocity_read {
-        gather(&mut cache.previous, &cache.order, |i| {
-            // A blended layer is not drawn into the G-buffer: its velocity is never read.
-            let key = &batches[records[i].slot as usize].key;
-            match key.is_transparent || key.is_backdrop {
-                true => records[i].instance.model,
-                false => records[i].previous,
-            }
-        });
-    }
     camera_n
 }
 
+/// How many instances a thread takes at a time, and how many are not worth handing out.
+#[cfg(not(target_arch = "wasm32"))]
+const SOME: usize = 2048;
+
 /// Fills `out` with `of` each of `order`, in its order: by every thread where there are many.
 fn gather<T: Send>(out: &mut Vec<T>, order: &[u32], of: impl Fn(usize) -> T + Sync + Send) {
-    /// How many a thread takes at a time, and how many are not worth handing out.
-    #[cfg(not(target_arch = "wasm32"))]
-    const SOME: usize = 2048;
     #[cfg(not(target_arch = "wasm32"))]
     if order.len() > 2 * SOME {
         use rayon::prelude::*;
@@ -2895,8 +3000,10 @@ fn shadow_run(region_b: usize, (start, len): (u32, u32)) -> std::ops::Range<usiz
 fn order_blended(cache: &mut RenderCache, cam_pos: Vec3) {
     let records = &cache.records;
     let depth = |i: u32| {
-        let at = records[i as usize].instance.model[3];
-        cam_pos.distance_squared(Vec3::new(at[0], at[1], at[2]))
+        cam_pos.distance_squared({
+            let [x, y, z, _] = records[i as usize].model[3];
+            Vec3::new(x, y, z)
+        })
     };
     for batch in &cache.batches {
         if batch.key.is_transparent || batch.key.is_backdrop {
@@ -2949,6 +3056,7 @@ fn order_casters(cache: &mut RenderCache, region_b: usize) {
 /// One draw item per batch that drew, in compositing order.
 fn build_draw_items(
     cache: &RenderCache,
+    crowd: &[Walked<'_>],
     region_b: usize,
     cam_pos: Vec3,
     shadows_drawn: bool,
@@ -2997,15 +3105,18 @@ fn build_draw_items(
     for batch in &batches {
         let first_instance = batch.camera.0;
         let camera_count = batch.camera.1;
-        let camera_instances = &cache.instances[run(batch.camera)];
+        let camera_instances = || -> Vec<_> {
+            let run = run(batch.camera);
+            run.map(|at| cache.instance(crowd, at)).collect()
+        };
         // Depth key matters for the two layers the depth buffer cannot sort: transparent
         // (no depth write) and backdrop (no depth write AND every vertex pinned to the
         // same depth). A backdrop's instances are camera-RELATIVE offsets, so their
         // distance is measured from the origin — see `DrawItem::sort_depth`.
         let sort_depth = if batch.key.is_backdrop {
-            crate::renderer::batch_depth(camera_instances, Vec3::ZERO)
+            crate::renderer::batch_depth(&camera_instances(), Vec3::ZERO)
         } else if batch.key.is_transparent {
-            crate::renderer::batch_depth(camera_instances, cam_pos)
+            crate::renderer::batch_depth(&camera_instances(), cam_pos)
         } else {
             0.0
         };
@@ -3168,6 +3279,7 @@ fn draw_item(
 fn upload_instances(
     renderer: &mut Renderer,
     cache: &mut RenderCache,
+    crowd: &[Walked<'_>],
     velocity_read: bool,
 ) -> (Vec<DrawItem>, u32) {
     // Grow the buffer to what this frame actually needs — the same call the editor has always
@@ -3178,7 +3290,7 @@ fn upload_instances(
     // 200 000 instances gets 25 MB of instance buffer rather than a picture missing whichever
     // meshes the HashMap ordered last. A scene pathological enough for that to matter has a
     // budget problem the renderer should not be papering over by dropping geometry.
-    renderer.ensure_instance_capacity(cache.instances.len());
+    renderer.ensure_instance_capacity(cache.order.len());
     if cache.draw_items.iter().any(|item| {
         (item.is_transmissive || (item.is_water && item.is_transparent)) && item.camera_count > 0
     }) {
@@ -3187,22 +3299,16 @@ fn upload_instances(
 
     // Instance limiti kontrolü (Taşmaları önlemek için capaciteyi zorla)
     let max_instances = renderer.scene.view_instance_capacity();
-    let instances_slice = if cache.instances.len() > max_instances {
-        &cache.instances[..max_instances]
-    } else {
-        &cache.instances
-    };
-
-    if !instances_slice.is_empty() {
+    let n = cache.order.len().min(max_instances);
+    if n > 0 {
         // The active view's own buffer: its instances are what its camera sees.
-        renderer.upload_instances(instances_slice);
-    }
-    // Last frame's models, in the same order and cut at the same length as the instances — when
-    // anything reads the velocity they make.
-    if let Some(def) = renderer.deferred.as_mut().filter(|_| velocity_read) {
-        let n = instances_slice.len().min(cache.previous.len());
-        def.motion
-            .upload_previous(&renderer.device, &renderer.queue, &cache.previous[..n]);
+        renderer.upload_each_instance(n, |at| cache.instance(crowd, at));
+        // Last frame's models, in the same order and cut at the same length as the instances — when
+        // anything reads the velocity they make.
+        if let Some(def) = renderer.deferred.as_mut().filter(|_| velocity_read) {
+            let (device, queue) = (&renderer.device, &renderer.queue);
+            (def.motion).upload_each_previous(device, queue, n, |at| cache.previous(at));
+        }
     }
 
     // The draw list is handed over, not copied: nothing reads the cache's copy after this, and
@@ -3210,7 +3316,7 @@ fn upload_instances(
     // tenth of the collection in a scene of 14 620 one-object batches, where the previous
     // frame's copy was then dropped item by item as well. Also returned: how many instances
     // actually made it into the GPU buffer, so draw ranges can be clamped.
-    let uploaded = instances_slice.len() as u32;
+    let uploaded = n as u32;
     (std::mem::take(&mut cache.draw_items), uploaded)
 }
 
@@ -3223,8 +3329,7 @@ mod test_hooks {
     #[inline(always)]
     pub(super) fn kept_draws(_: usize) {}
     #[inline(always)]
-    pub(super) fn records(_: &[super::Record], _: &[super::BatchData], _: &[super::CascadeRanges]) {
-    }
+    pub(super) fn records(_: &super::RenderCache, _: &[super::Walked<'_>], _: bool) {}
 }
 
 #[cfg(test)]
@@ -3753,7 +3858,7 @@ pub(crate) fn render_cache_batch_count() -> usize {
 /// and how many objects it drew from their kept entries.
 #[cfg(test)]
 mod test_hooks {
-    use super::{BatchData, BatchKey, CascadeRanges, MeshRange, Record, RenderCache, RENDER_CACHE};
+    use super::{BatchKey, CascadeRanges, MeshRange, Record, RenderCache, RENDER_CACHE};
 
     /// One record of the last collection, with its batch's key in place of the slot (slot numbers
     /// are the cache's history): what `kept_objects_draw_what_a_collection_from_nothing_draws`
@@ -3784,27 +3889,37 @@ mod test_hooks {
         KEPT_DRAWS.with(|n| n.set(n.get() + count));
     }
 
-    pub(super) fn records(records: &[Record], batches: &[BatchData], casts: &[CascadeRanges]) {
-        LAST_RECORDS.with(|r| {
-            *r.borrow_mut() = records
-                .iter()
-                .filter(|record| record.placed())
-                .map(|record| RecordSnapshot {
-                    key: batches[record.slot as usize].key.clone(),
-                    camera: record.camera,
-                    instance: bytemuck::bytes_of(&record.instance).to_vec(),
-                    previous: record.previous,
-                    bounds: (record.bounds.min.to_array(), record.bounds.max.to_array()),
-                    range: record.range,
-                    casts: (record.casts as usize).checked_sub(1).map(|at| casts[at]),
-                })
-                .collect();
-        });
+    pub(super) fn records(cache: &RenderCache, crowd: &[super::Walked<'_>], velocity_read: bool) {
+        let snapshot = |(at, &i): (usize, &u32)| {
+            let record: &Record = &cache.records[i as usize];
+            let casts = (record.casts as usize).checked_sub(1);
+            let of = RecordSnapshot {
+                key: cache.batches[record.slot as usize].key.clone(),
+                camera: record.camera,
+                instance: bytemuck::bytes_of(&cache.instance(crowd, at)).to_vec(),
+                previous: match velocity_read {
+                    true => cache.previous(at),
+                    false => Default::default(),
+                },
+                bounds: (record.bounds.min.to_array(), record.bounds.max.to_array()),
+                range: record.range,
+                casts: casts.map(|at| cache.casts[at]),
+            };
+            (i, of)
+        };
+        let mut drawn: Vec<_> = cache.order.iter().enumerate().map(snapshot).collect();
+        drawn.sort_by_key(|(i, _)| *i);
+        LAST_RECORDS.with(|r| *r.borrow_mut() = drawn.into_iter().map(|(_, of)| of).collect());
     }
 
     /// The last collection's records on this thread, in walk order.
     pub(crate) fn last_records() -> Vec<RecordSnapshot> {
         LAST_RECORDS.with(|r| r.borrow().clone())
+    }
+
+    /// How many kinds of thing the crowds of this thread are, and how many entities are known to be of one.
+    pub(crate) fn known_kinds() -> (usize, usize) {
+        RENDER_CACHE.with(|rc| rc.borrow().kinds.known())
     }
 
     /// How many objects the last collection on this thread drew from their kept entries.
@@ -3823,4 +3938,4 @@ mod test_hooks {
 }
 
 #[cfg(test)]
-pub(super) use test_hooks::{last_kept_draws, last_records, with_fresh_cache};
+pub(super) use test_hooks::{known_kinds, last_kept_draws, last_records, with_fresh_cache};

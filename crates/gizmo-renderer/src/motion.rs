@@ -316,20 +316,33 @@ impl MotionGpu {
         queue: &wgpu::Queue,
         previous_models: &[Cols],
     ) {
-        if previous_models.len() > self.capacity {
-            self.capacity = previous_models.len().next_power_of_two();
+        self.make_room(device, previous_models.len());
+        if !previous_models.is_empty() {
+            let bytes = bytemuck::cast_slice(previous_models);
+            (self.uploads).write(device, queue, &self.previous, bytes);
+        }
+    }
+
+    /// [`upload_previous`](Self::upload_previous) of the `count` that `each` makes, in no order
+    /// ([`Uploads::write_each`](crate::upload::Uploads::write_each)).
+    pub fn upload_each_previous(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        count: usize,
+        each: impl Fn(usize) -> Cols + Sync,
+    ) {
+        self.make_room(device, count);
+        (self.uploads).write_each(device, queue, &self.previous, count, each);
+    }
+
+    fn make_room(&mut self, device: &wgpu::Device, models: usize) {
+        if models > self.capacity {
+            self.capacity = models.next_power_of_two();
             self.previous = Self::previous_buffer(device, self.capacity);
             self.bind_group = Self::bind(device, &self.layout, &self.uniform, &self.previous);
             self.still_bind_group =
                 Self::bind(device, &self.layout, &self.still_uniform, &self.previous);
-        }
-        if !previous_models.is_empty() {
-            self.uploads.write(
-                device,
-                queue,
-                &self.previous,
-                bytemuck::cast_slice(previous_models),
-            );
         }
     }
 }

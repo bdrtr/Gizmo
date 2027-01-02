@@ -135,6 +135,21 @@ pub fn propagate_transforms(world: &mut gizmo_core::world::World) {
     TransformPropagateSystem.run(world, 0.0);
 }
 
+/// After a [`propagate_transforms`], with nothing written since: moves `world` on by a tick, so that the next
+/// one need not take all that this one saw for news. (A tick's later writes look like its earlier ones.)
+// (The render stage's, which a build without one has not.)
+#[cfg(any(feature = "render", test))]
+pub(crate) fn close_tick(world: &mut gizmo_core::world::World) {
+    let closed = world.tick;
+    world.advance_change_tick();
+    let id = world.id();
+    if let Some(mut state) = world.get_resource_mut::<PropagationState>() {
+        if state.world == id && state.since == Some(closed.wrapping_sub(1)) {
+            state.since = Some(closed);
+        }
+    }
+}
+
 /// Longest `Parent` chain [`dirty_roots`] climbs: past it the chain is a cycle, which no root reaches.
 const MAX_DEPTH: usize = 4096;
 
@@ -897,6 +912,50 @@ mod tests {
         let before = *world.get::<Transform>(crate_).unwrap();
         assert!(set_parent_keeping_world_pose(&mut world, crate_, None));
         assert_eq!(*world.get::<Transform>(crate_).unwrap(), before);
+    }
+
+    /// What is written after the pass ahead of the sync point is there after the sync point's own, which has
+    /// nothing else to look for.
+    #[test]
+    fn what_moves_after_the_pass_ahead_is_placed_by_the_next() {
+        use crate::math::Vec3;
+        use gizmo_core::hierarchy::HierarchyExt;
+        let mut world = World::new();
+        let place = |world: &mut World, x: f32| {
+            let e = world.spawn();
+            world.add_component(e, Transform::new(Vec3::X * x));
+            world.add_component(e, GlobalTransform::default());
+            e
+        };
+        let (root, leaf, other) = (
+            place(&mut world, 1.0),
+            place(&mut world, 10.0),
+            place(&mut world, 100.0),
+        );
+        world.add_child(root, leaf);
+        let run = |world: &mut World| {
+            TransformSyncSystem.run(world, 0.0);
+            propagate_transforms(world);
+        };
+        let move_on = |world: &mut World, e| {
+            let mut all = world.query_mut::<&mut Transform>();
+            all.get_mut(e).unwrap().position.x += 1.0;
+        };
+        let at = |world: &World, e| world.get::<GlobalTransform>(e).unwrap().matrix.w_axis.x;
+        for turn in 0..3 {
+            move_on(&mut world, root);
+            run(&mut world);
+            close_tick(&mut world);
+            let seen = world.get_resource::<PropagationState>().unwrap().since;
+            assert_eq!(seen, Some(world.tick - 1), "the pass's own tick is closed");
+            let moved = 2.0 + turn as f32;
+            assert_eq!(at(&world, leaf), 10.0 + moved + turn as f32);
+            move_on(&mut world, leaf);
+            move_on(&mut world, other);
+            run(&mut world);
+            assert_eq!(at(&world, leaf), 11.0 + moved + turn as f32);
+            assert_eq!(at(&world, other), 101.0 + turn as f32);
+        }
     }
 
     /// A link that would make a cycle, or a parent with a zero scale, changes nothing.

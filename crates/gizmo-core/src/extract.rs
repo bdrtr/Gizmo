@@ -142,13 +142,39 @@ impl<T: Component> Step for ComponentStep<T> {
         {
             let heard = render.hears_overwrites::<T>();
             let changed = Query::<(Entity, &T), Changed<T>>::new_since(main, self.last);
-            let mut held = render.query_mut::<&mut T>();
-            let mut held = held.lookup();
-            for (entity, value) in changed.iter() {
-                match held.get_mut(entity).filter(|_| !heard) {
-                    Some(mut slot) => *slot = (self.copy)(value),
-                    None => added.push((entity, (self.copy)(value))),
+            let query = changed;
+            let mut changed: Vec<(Entity, &T)> = Vec::new();
+            query.par_extend_into(&mut changed, |row| row);
+            let (render, copy) = (&*render, self.copy);
+            // Written over where the copy has it; who the copy has not, answered.
+            let write = |changed: &[(Entity, &T)]| {
+                // SAFETY: `render` is this function's alone (`&mut`), no other query of it is open, and no
+                // entity is in two parts of the list: no row is reached twice.
+                let mut held = unsafe { render.query_unchecked::<&mut T>() };
+                let mut held = held.lookup();
+                let mut added = Vec::new();
+                for &(entity, value) in changed {
+                    match held.get_mut(entity).filter(|_| !heard) {
+                        Some(mut slot) => *slot = copy(value),
+                        None => added.push((entity, copy(value))),
+                    }
                 }
+                added
+            };
+            /// How many a thread takes at a time: of a crowd's world matrices, a tenth of a millisecond.
+            #[cfg(not(target_arch = "wasm32"))]
+            const SOME: usize = 2048;
+            #[cfg(not(target_arch = "wasm32"))]
+            if changed.len() > 2 * SOME {
+                use rayon::prelude::*;
+                let parts: Vec<_> = changed.par_chunks(SOME).map(write).collect();
+                added.extend(parts.into_iter().flatten());
+            } else {
+                added = write(&changed);
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                added = write(&changed);
             }
         }
         for (entity, value) in added {

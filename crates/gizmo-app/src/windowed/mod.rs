@@ -189,6 +189,8 @@ pub struct App<State: 'static = ()> {
     resized: Option<winit::dpi::PhysicalSize<u32>>,
     /// The stage's part of a frame that is not drawn ([`RenderStage::undrawn`]).
     undrawn: fn(&mut World),
+    /// And of one that is, while the last is being drawn ([`RenderStage::ahead`]).
+    ahead: fn(&mut World),
     /// The overlay UI's textures of the frames that were not drawn: it hands each over once.
     #[cfg(feature = "egui")]
     kept_textures: egui::TexturesDelta,

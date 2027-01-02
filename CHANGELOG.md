@@ -1049,8 +1049,15 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `csm::cascade_casters`), not all that lies over its map along the light: of a shoal up to half the casters fewer, by where the sun stands, and the same picture.
   **Breaking:** `shadow_culling::visible_runs` takes what says whether a box is drawn, in place of a frustum.
 - `Query::lookup`: one entity after another, its archetype's columns looked up once for a run of them;
-  `Query::par_extend_into`: a list of what every row gives, in order, by every core. `Uploads`
-  (`gizmo_renderer::upload`): large writes to a buffer every frame, through memory that is kept.
+  `Query::par_extend_into`: a list of what every row that passes the query's filters gives, in order, by every core.
+  `Uploads` (`gizmo_renderer::upload`): large writes to a buffer every frame, through memory that is kept, and
+  `Uploads::write_each`, made straight into it.
+- **A window's frame of ten thousand animated models is a quarter shorter** (16.3 → 12.2 ms, game and drawing side by
+  side): what a crowd's meshes share is kept and not read again of each, its instances are made where the card copies
+  them from, what changed is copied to the draw's world by every core, and the world matrices are worked out while
+  the last frame is still being drawn (`RenderStage::ahead`), not with both sides waiting.
+- `GpuFrames::frames_beside`: frames as a window makes them, the draw of one beside the game of the next, and how long
+  each took. `GpuFrames::frame` gives each part the whole machine, one after another.
 
 ### Fixed
 

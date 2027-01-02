@@ -1486,6 +1486,18 @@ impl Renderer {
         );
     }
 
+    /// [`upload_instances`](Self::upload_instances) of the `count` that `each` makes, in no order and, when they
+    /// are many, by every core ([`Uploads::write_each`](crate::upload::Uploads::write_each)).
+    pub fn upload_each_instance(
+        &mut self,
+        count: usize,
+        each: impl Fn(usize) -> crate::gpu_types::InstanceRaw + Sync,
+    ) {
+        let (device, queue) = (&self.device, &self.queue);
+        let buffer = self.scene.view_instance_buffer();
+        (self.instance_uploads).write_each(device, queue, buffer, count, each);
+    }
+
     /// Reconfigure the surface with the current config — the first-line recovery when
     /// `Surface::get_current_texture()` returns `Outdated` or `Lost` (wgpu recommends calling
     /// `configure()` again before any heavier recreation). Cheap and idempotent, so it is safe

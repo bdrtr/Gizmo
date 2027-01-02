@@ -270,6 +270,10 @@ impl gizmo_app::RenderStage for RenderWorld {
         super::undrawn_frame
     }
 
+    fn ahead(&self) -> fn(&mut World) {
+        super::transforms_ahead
+    }
+
     fn draw(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,

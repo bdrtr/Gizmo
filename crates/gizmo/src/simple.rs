@@ -873,6 +873,83 @@ impl GpuFrames {
         }
     }
 
+    /// Plays and draws `count` frames of `dt` seconds as a window does, each drawn beside the next one's game, with
+    /// two at most on their way through the GPU, and returns how long each took from the last: what a window with
+    /// no limit would show. [`frame`](Self::frame) gives each part the whole machine, one after another, which says
+    /// what a part costs and not what the frame does: both sides want every core.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn frames_beside(
+        &mut self,
+        count: usize,
+        dt: f32,
+        mut update: impl FnMut(&mut World, &mut SimpleSceneState, f32, &Input),
+    ) -> Vec<std::time::Duration> {
+        use gizmo_app::RenderStage;
+        use std::sync::mpsc::channel;
+        let mut took = Vec::with_capacity(count);
+        let mut last = std::time::Instant::now();
+        self.stage.prepare(&mut self.world, &mut self.renderer);
+        let (view, ahead) = (&self.view, self.stage.ahead());
+        let (stage, renderer) = (&mut self.stage, &mut self.renderer);
+        let (world, state, input) = (&mut self.world, &mut self.state, &mut self.input);
+        let (schedule, update_schedule) = (&mut self.schedule, &mut self.update_schedule);
+        // (One thread draws them all: what a draw keeps for the next is its thread's.)
+        std::thread::scope(|beside| {
+            let (to_draw, drawing) = channel();
+            let (back, drawn) = channel();
+            beside.spawn(move || {
+                let mut on_its_way = None;
+                while let Ok((stage, renderer)) = drawing.recv() {
+                    let (stage, renderer): (&mut _, &mut Renderer) = (stage, renderer);
+                    let mut encoder =
+                        renderer
+                            .device
+                            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                                label: Some("gpu-frames"),
+                            });
+                    RenderStage::draw(stage, &mut encoder, view, renderer);
+                    let sent = renderer.queue.submit([encoder.finish()]);
+                    if let Some(before) = on_its_way.replace(sent) {
+                        let _ = renderer.device.poll(wgpu::PollType::Wait {
+                            submission_index: Some(before),
+                            timeout: None,
+                        });
+                    }
+                    if back.send((stage, renderer)).is_err() {
+                        return;
+                    }
+                }
+            });
+            let mut held = (stage, renderer);
+            for _ in 0..count {
+                if to_draw.send(held).is_err() {
+                    panic!("the drawing thread has gone");
+                }
+                world.insert_resource(input.clone());
+                let sim_dt = crate::app::frame::advance_time(world, dt);
+                crate::app::frame::run_fixed_and_update(
+                    world,
+                    schedule,
+                    update_schedule,
+                    sim_dt,
+                    dt,
+                );
+                update(world, state, dt, input);
+                world.apply_commands();
+                ahead(world);
+                held = drawn.recv().expect("the drawing thread has gone");
+                held.0.prepare(world, held.1);
+                input.begin_frame();
+                let now = std::time::Instant::now();
+                took.push(now - last);
+                last = now;
+            }
+        });
+        self.frames += count as u64;
+        self.elapsed += dt * count as f32;
+        took
+    }
+
     /// The last frame drawn, read back: `width × height` pixels of 4 bytes, row after row from
     /// the top, in the target's format (RGBA, sRGB, unless the renderer chose otherwise). Waits for
     /// the GPU, which only a computer can: in a browser, [`read_back`](Self::read_back).

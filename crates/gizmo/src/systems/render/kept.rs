@@ -63,6 +63,171 @@ pub(super) struct Prepared {
     pub(super) instance: crate::renderer::gpu_types::InstanceRaw,
 }
 
+/// What a mesh, its material and its `MeshRenderer` say of a thing, wherever it stands: what `collect_draw_items`'
+/// walk reads of those components.
+#[derive(Clone, Copy)]
+pub(super) struct Shape {
+    pub(super) routing: crate::renderer::routing::Routing,
+    /// The mesh's box, its centre and its radius, and the mesh's own offset (`Mesh::center_offset`).
+    bounds: crate::math::Aabb,
+    centre: Vec3,
+    radius: f32,
+    offset: Vec3,
+    /// How far the wind can carry it.
+    reach: f32,
+    /// The material's type, and what it is taken as.
+    authored: MaterialType,
+    material_type: MaterialType,
+    material_transparent: bool,
+    alpha: f32,
+    casts: bool,
+    lod_bias: f32,
+    has_lod1: bool,
+    /// [`Prepared::ranges`] where the transform does not mirror it.
+    pub(super) ranges: [MeshRange; 2],
+    /// The instance, but for where it stands.
+    pub(super) instance: crate::renderer::gpu_types::InstanceRaw,
+}
+
+impl Shape {
+    pub(super) fn of(mesh: &Mesh, mat: &Material, mesh_renderer: &MeshRenderer) -> Self {
+        // An unlit object casts nothing by its material's say. One that is there for its shadow alone
+        // (`ShadowCasting::Only`) is never drawn, so what its material would look like is no matter: it
+        // goes with the lit ones, which cast.
+        let material_type = match (mat.material_type, mesh_renderer.shadows) {
+            (MaterialType::Unlit, ShadowCasting::Only) => MaterialType::Pbr,
+            (of, _) => of,
+        };
+        let routing = crate::renderer::routing::route(material_type);
+        let local_cx = (mesh.bounds.min.x + mesh.bounds.max.x) * 0.5;
+        let local_cy = (mesh.bounds.min.y + mesh.bounds.max.y) * 0.5;
+        let local_cz = (mesh.bounds.min.z + mesh.bounds.max.z) * 0.5;
+        let hx = (mesh.bounds.max.x - mesh.bounds.min.x) * 0.5;
+        let hy = (mesh.bounds.max.y - mesh.bounds.min.y) * 0.5;
+        let hz = (mesh.bounds.max.z - mesh.bounds.min.z) * 0.5;
+        let instance = crate::renderer::gpu_types::InstanceRaw::new(
+            [[0.0; 4]; 4],
+            [mat.albedo.x, mat.albedo.y, mat.albedo.z, mat.albedo.w],
+            mat.roughness,
+            mat.metallic,
+            routing.instance_flag,
+            mat.anisotropy,
+            mat.clear_coat,
+            mat.subsurface,
+            // The two `Material` lighting knobs. Zero unless the material sets them, and the shader's
+            // `(lit + ambient) * base + emissive` then collapses to exactly the multiply chain it was
+            // before they existed.
+            mat.ambient.to_array(),
+            mat.emissive.to_array(),
+        )
+        // The cut-out threshold rides in `ambient.w`, which was padding. Zero unless the material
+        // asks, and zero is what every shader already reads there.
+        .with_alpha_cutoff(mat.alpha_cutoff)
+        .with_reflectance(mat.reflectance)
+        .with_lit_extras_of(mat)
+        .with_texture_of(mat)
+        .with_shadow_receiving(mesh_renderer.receives_shadows)
+        .with_clip(mesh_renderer.clip_above)
+        .with_sway(mesh_renderer.sway)
+        .with_fog_of_war(mesh_renderer.fog_of_war);
+        Self {
+            routing,
+            bounds: mesh.bounds,
+            centre: Vec3::new(local_cx, local_cy, local_cz),
+            radius: (hx * hx + hy * hy + hz * hz).sqrt(),
+            offset: mesh.center_offset,
+            reach: match mesh_renderer.sway > 0.0 {
+                true => crate::renderer::Wind::reach(mesh_renderer.sway),
+                false => 0.0,
+            },
+            authored: mat.material_type,
+            material_type,
+            material_transparent: mat.is_transparent,
+            alpha: mat.albedo.w,
+            casts: mesh_renderer.shadows.casts(),
+            lod_bias: mesh_renderer.lod_bias,
+            has_lod1: !mesh.lod_vbufs.is_empty(),
+            ranges: ranges(mesh, false, mesh_renderer.sway > 0.0),
+            instance,
+        }
+    }
+
+    /// The matrix uploaded, which is not always what was authored: a PLACED backdrop rides the same
+    /// pipeline as a locked one, and that pipeline adds the camera position in the vertex shader.
+    /// `instance_model` takes it back out so the two cancel and the geometry lands where the level put
+    /// it. Identity for everything else. See `renderer::backdrop`.
+    fn upload_model(&self, model: &Mat4, cam_pos: Vec3) -> Mat4 {
+        crate::renderer::backdrop::instance_model(self.authored, model, cam_pos)
+    }
+
+    fn model(&self, trans: &GlobalTransform) -> Mat4 {
+        trans.matrix * Mat4::from_translation(self.offset)
+    }
+
+    /// One on `trans`. Of one the transform mirrors, `ranges` are still the mesh's own.
+    #[inline]
+    pub(super) fn at(&self, trans: &GlobalTransform, cam_pos: Vec3) -> Prepared {
+        let model = self.model(trans);
+        // Where this mesh is actually DRAWN. The same matrix for everything except a camera-locked
+        // backdrop, whose vertex shader adds the camera position itself (`backdrop.wgsl`) — so its
+        // authored transform is not where the triangles end up, and culling or LOD-ing against it
+        // reasons about the wrong place. The INSTANCE keeps the authored matrix: hand the shader
+        // this one and it adds the camera position twice.
+        let drawn_model =
+            crate::renderer::backdrop::camera_locked_model(self.authored, &model, cam_pos);
+        let sx = drawn_model.x_axis.truncate().length();
+        let sy = drawn_model.y_axis.truncate().length();
+        let sz = drawn_model.z_axis.truncate().length();
+        // ONE `Aabb::transform` for every decision about this object: culling, the shadow maps, the
+        // scene's extent. Widened by as far as the wind can carry it, if it sways.
+        let aabb = self.bounds.transform(&drawn_model);
+        let aabb = match self.reach > 0.0 {
+            true => aabb.expand(self.reach),
+            false => aabb,
+        };
+        let upload_model = self.upload_model(&model, cam_pos);
+        let mut instance = self.instance;
+        instance.model = upload_model.to_cols_array_2d();
+        Prepared {
+            routing: self.routing,
+            aabb,
+            centre: drawn_model.transform_point3(self.centre),
+            radius: self.radius * sx.max(sy).max(sz),
+            lod_bias: self.lod_bias,
+            has_lod1: self.has_lod1,
+            material_type: self.material_type,
+            material_transparent: self.material_transparent,
+            alpha: self.alpha,
+            casts: self.casts,
+            ranges: self.ranges,
+            // Whether the transform mirrors the mesh, and so which winding of its triangles is drawn.
+            mirrored: upload_model.determinant() < 0.0,
+            instance,
+        }
+    }
+
+    /// Whether nothing tells the two apart.
+    pub(super) fn same(&self, other: &Self) -> bool {
+        let of = |s: &Self| {
+            (
+                (s.routing, s.bounds, s.centre, s.radius, s.offset, s.reach),
+                (s.authored, s.material_type, s.material_transparent, s.alpha),
+                (s.casts, s.lod_bias, s.has_lod1, s.ranges),
+            )
+        };
+        of(self) == of(other)
+            && bytemuck::bytes_of(&self.instance) == bytemuck::bytes_of(&other.instance)
+    }
+
+    /// What is likeliest to, for a hash.
+    pub(super) fn digest(&self, into: &mut impl std::hash::Hasher) {
+        use std::hash::Hash;
+        into.write(bytemuck::bytes_of(&self.instance));
+        self.ranges.hash(into);
+        self.radius.to_bits().hash(into);
+    }
+}
+
 /// Works out what `mesh` on `trans` with `mat` draws, apart from the view: the part of
 /// `collect_draw_items`' walk that reads the components. `cam_pos` is its one input that changes
 /// without the components changing — a backdrop's box and model follow the camera — which is why a
@@ -77,102 +242,16 @@ pub(super) fn prepare(
     reflection: Option<&crate::renderer::components::PlanarReflection>,
     cam_pos: Vec3,
 ) -> Prepared {
-    // An unlit object casts nothing by its material's say. One that is there for its shadow alone
-    // (`ShadowCasting::Only`) is never drawn, so what its material would look like is no matter: it
-    // goes with the lit ones, which cast.
-    let material_type = match (mat.material_type, mesh_renderer.shadows) {
-        (MaterialType::Unlit, ShadowCasting::Only) => MaterialType::Pbr,
-        (of, _) => of,
-    };
-    let routing = crate::renderer::routing::route(material_type);
-    let center_mat = Mat4::from_translation(mesh.center_offset);
-    let model = trans.matrix * center_mat;
-
-    // Where this mesh is actually DRAWN. The same matrix for everything except a camera-locked
-    // backdrop, whose vertex shader adds the camera position itself (`backdrop.wgsl`) — so its
-    // authored transform is not where the triangles end up, and culling or LOD-ing against it
-    // reasons about the wrong place. The INSTANCE below keeps the authored matrix: hand the shader
-    // this one and it adds the camera position twice.
-    let drawn_model =
-        crate::renderer::backdrop::camera_locked_model(mat.material_type, &model, cam_pos);
-
-    let local_cx = (mesh.bounds.min.x + mesh.bounds.max.x) * 0.5;
-    let local_cy = (mesh.bounds.min.y + mesh.bounds.max.y) * 0.5;
-    let local_cz = (mesh.bounds.min.z + mesh.bounds.max.z) * 0.5;
-    let centre = drawn_model.transform_point3(Vec3::new(local_cx, local_cy, local_cz));
-    let hx = (mesh.bounds.max.x - mesh.bounds.min.x) * 0.5;
-    let hy = (mesh.bounds.max.y - mesh.bounds.min.y) * 0.5;
-    let hz = (mesh.bounds.max.z - mesh.bounds.min.z) * 0.5;
-    let local_r = (hx * hx + hy * hy + hz * hz).sqrt();
-    let sx = drawn_model.x_axis.truncate().length();
-    let sy = drawn_model.y_axis.truncate().length();
-    let sz = drawn_model.z_axis.truncate().length();
-    let radius = local_r * sx.max(sy).max(sz);
-    // ONE `Aabb::transform` for every decision about this object: culling, the shadow maps, the
-    // scene's extent. Widened by as far as the wind can carry it, if it sways.
-    let aabb = mesh.bounds.transform(&drawn_model);
-    let aabb = match mesh_renderer.sway > 0.0 {
-        true => aabb.expand(crate::renderer::Wind::reach(mesh_renderer.sway)),
-        false => aabb,
-    };
-
-    // What the shader is handed, which is not always what was authored: a PLACED backdrop rides the
-    // same pipeline as a locked one, and that pipeline adds the camera position in the vertex
-    // shader. `instance_model` takes it back out so the two cancel and the geometry lands where the
-    // level put it. Identity for everything else. See `renderer::backdrop`.
-    let upload_model =
-        crate::renderer::backdrop::instance_model(mat.material_type, &model, cam_pos);
-    let mut instance = crate::renderer::gpu_types::InstanceRaw::new(
-        upload_model.to_cols_array_2d(),
-        [mat.albedo.x, mat.albedo.y, mat.albedo.z, mat.albedo.w],
-        mat.roughness,
-        mat.metallic,
-        routing.instance_flag,
-        mat.anisotropy,
-        mat.clear_coat,
-        mat.subsurface,
-        // The two `Material` lighting knobs. Zero unless the material sets them, and the shader's
-        // `(lit + ambient) * base + emissive` then collapses to exactly the multiply chain it was
-        // before they existed.
-        mat.ambient.to_array(),
-        mat.emissive.to_array(),
-    )
-    // The cut-out threshold rides in `ambient.w`, which was padding. Zero unless the material
-    // asks, and zero is what every shader already reads there.
-    .with_alpha_cutoff(mat.alpha_cutoff)
-    .with_reflectance(mat.reflectance)
-    .with_lit_extras_of(mat)
-    .with_texture_of(mat)
-    .with_shadow_receiving(mesh_renderer.receives_shadows)
-    .with_clip(mesh_renderer.clip_above)
-    .with_sway(mesh_renderer.sway)
-    .with_fog_of_war(mesh_renderer.fog_of_war);
+    let mut prepared = Shape::of(mesh, mat, mesh_renderer).at(trans, cam_pos);
+    if prepared.mirrored {
+        prepared.ranges = ranges(mesh, true, mesh_renderer.sway > 0.0);
+    }
     // How much a mirror reflects, for its shader alone: no other pipeline draws this batch while it
     // has a capture, and the plain one ignores `ambient`.
     if let Some(reflection) = reflection {
-        instance.ambient[0] = reflection.reflectance;
+        prepared.instance.ambient[0] = reflection.reflectance;
     }
-
-    // Whether the transform mirrors the mesh, and so which winding of its triangles is drawn.
-    let mirrored = upload_model.determinant() < 0.0;
-    let has_lod1 = !mesh.lod_vbufs.is_empty();
-    let ranges = ranges(mesh, mirrored, mesh_renderer.sway > 0.0);
-
-    Prepared {
-        routing,
-        aabb,
-        centre,
-        radius,
-        lod_bias: mesh_renderer.lod_bias,
-        has_lod1,
-        material_type,
-        material_transparent: mat.is_transparent,
-        alpha: mat.albedo.w,
-        casts: mesh_renderer.shadows.casts(),
-        ranges,
-        mirrored,
-        instance,
-    }
+    prepared
 }
 
 /// The coarser lists of its triangles (`Mesh::coarser`) a thing may be drawn by: none where its vertices are

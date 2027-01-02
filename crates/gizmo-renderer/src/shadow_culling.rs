@@ -81,8 +81,14 @@ pub fn spatial_order_for(bounds: &[Aabb], size: usize) -> Vec<u32> {
         let q = |v: f32| if v.is_finite() { v as u32 } else { 0 };
         spread(q(t.x)) | (spread(q(t.y)) << 1) | (spread(q(t.z)) << 2)
     };
-    let keys: Vec<u32> = bounds.iter().map(key).collect();
-    order.sort_by_key(|&i| keys[i as usize]);
+    // (each with its place in the list, so that equal ones keep their order)
+    let mut keys: Vec<u64> = (bounds.iter().enumerate())
+        .map(|(i, b)| u64::from(key(b)) << 32 | i as u64)
+        .collect();
+    keys.sort_unstable();
+    for (at, key) in order.iter_mut().zip(keys) {
+        *at = key as u32;
+    }
     order
 }
 

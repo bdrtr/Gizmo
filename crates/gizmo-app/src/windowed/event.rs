@@ -726,6 +726,9 @@ impl<State: 'static> App<State> {
         }
 
         self.simulate(window, current_window, state, dt, measured_dt);
+        if self.gpu.as_ref().is_some_and(|gpu| gpu.is_threaded()) {
+            (self.ahead)(&mut self.world);
+        }
 
         let pace = if self.draw_is_back(window) {
             self.sync_and_draw(

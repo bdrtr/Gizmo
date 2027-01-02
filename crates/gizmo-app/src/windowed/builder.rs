@@ -53,6 +53,7 @@ impl<State: 'static> App<State> {
             asked_at: None,
             resized: None,
             undrawn: |_| {},
+            ahead: |_| {},
             #[cfg(feature = "egui")]
             kept_textures: Default::default(),
             // The window is made with the platform's free, visible arrow.
@@ -409,6 +410,7 @@ impl<State: 'static> App<State> {
     /// window could be drawn to.
     pub fn set_render_stage(mut self, stage: impl RenderStage) -> Self {
         self.undrawn = stage.undrawn();
+        self.ahead = stage.ahead();
         self.render = RenderHook::Stage(Box::new(stage));
         self
     }

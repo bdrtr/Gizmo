@@ -163,6 +163,17 @@ pub fn ensure_global_transforms(world: &mut World) {
     crate::systems::transform::propagate_transforms(world);
 }
 
+/// [`ensure_global_transforms`] at the end of the game's part of a frame, while the last frame is still
+/// being drawn ([`RenderStage::ahead`](gizmo_app::RenderStage::ahead)). The sync point's own then has only
+/// what was written since to look for: ten thousand fish of five pieces were 2.9 ms in which neither side
+/// did anything else.
+pub(crate) fn transforms_ahead(world: &mut World) {
+    let mut laps = Laps::start();
+    ensure_global_transforms(world);
+    crate::systems::transform::close_tick(world);
+    laps.lap(world, "render.ahead_of_sync");
+}
+
 /// ONE-LINE scene render setup for a manual App (`set_setup`/`set_update`/`set_ui`).
 ///
 /// ROOT-FOOTGUN SOLUTION: a manual App DOES NOT DRAW the 3D scene if `set_render` is not
@@ -2228,6 +2239,7 @@ pub(crate) use batching::kept_batches;
 pub use batching::{clear_render_cache, draws_blended, DrawItem, RenderCache};
 use batching::{BakedRoute, CullStep};
 mod kept;
+mod kinds;
 #[cfg(not(target_arch = "wasm32"))]
 mod texture_levels;
 
