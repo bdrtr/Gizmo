@@ -11,6 +11,7 @@
 //!   now minus where it was, camera and object motion together. A still object under a still
 //!   camera writes exactly zero.
 
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use wgpu::util::DeviceExt;
 
 /// The format of the G-buffer's velocity target. Four bytes: the G-buffer already spends 28 of the
@@ -39,10 +40,11 @@ pub struct MotionHistory {
     entries: Vec<Entry>,
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Default)]
 struct Entry {
-    /// The frame it was last drawn in; 0 for a slot never used (frames start at 1).
-    seen: u64,
+    /// The frame it was last drawn in; 0 for a slot never used (frames start at 1). Atomic so that
+    /// what stands still can be noted from several threads at once ([`MotionHistory::still`]).
+    seen: AtomicU64,
     /// Which entity on this id it was: ids are reused, and a new entity on a dead one's id is a
     /// newcomer, not the dead one moved.
     generation: u32,
@@ -57,6 +59,23 @@ impl MotionHistory {
         self.frame += 1;
     }
 
+    /// [`previous`](Self::previous) for an entity that stood where it stands now the last two times it
+    /// was drawn: the same answer and the same history left behind, without needing the history to
+    /// itself, so many threads may ask at once. `None` for any other, which has to ask `previous`.
+    #[must_use]
+    pub fn still(&self, entity: u32, generation: u32, current: &Cols) -> Option<Cols> {
+        let e = self.entries.get(entity as usize)?;
+        let still = self.frame != 0
+            && e.generation == generation
+            && e.seen.load(Relaxed) != 0
+            && e.cur == *current
+            && e.prev == *current;
+        still.then(|| {
+            e.seen.store(self.frame, Relaxed);
+            e.prev
+        })
+    }
+
     /// The matrix `entity` (of `generation`) was drawn with last frame, given the one it is drawn
     /// with now. An entity seen for the first time — or after a gap, or a new entity on an id that
     /// was another's last frame — gets `current` back: no motion, rather than a streak from
@@ -67,20 +86,21 @@ impl MotionHistory {
         let frame = self.frame;
         let slot = entity as usize;
         if slot >= self.entries.len() {
-            self.entries.resize(slot + 1, Entry::default());
+            self.entries.resize_with(slot + 1, Entry::default);
         }
         let e = &mut self.entries[slot];
         let same = e.generation == generation;
-        if same && e.seen == frame && frame != 0 {
+        let seen = *e.seen.get_mut();
+        if same && seen == frame && frame != 0 {
             e.prev
-        } else if same && e.seen != 0 && e.seen + 1 == frame {
+        } else if same && seen != 0 && seen + 1 == frame {
             e.prev = e.cur;
             e.cur = current;
-            e.seen = frame;
+            *e.seen.get_mut() = frame;
             e.prev
         } else {
             *e = Entry {
-                seen: frame,
+                seen: AtomicU64::new(frame),
                 generation,
                 prev: current,
                 cur: current,
@@ -339,6 +359,49 @@ mod tests {
             h.previous(3, 0, at(8.0)),
             at(8.0),
             "a stale slot is a newcomer"
+        );
+    }
+
+    /// What stands still is answered without the history to itself, as `previous` answers it, and the
+    /// history left behind is the same: a history asked only `previous` and one asked `still` first never
+    /// differ, through standing, moving, a gap and a reused id.
+    #[test]
+    fn still_answers_as_previous_does() {
+        let at = |x: f32| [[x; 4]; 4];
+        let steps = [
+            Some((1, 1.0)),
+            Some((1, 1.0)),
+            Some((1, 1.0)),
+            Some((1, 2.0)),
+            Some((1, 2.0)),
+            Some((1, 2.0)),
+            None,
+            None,
+            Some((1, 2.0)),
+            Some((1, 3.0)),
+            Some((2, 3.0)),
+            Some((2, 3.0)),
+            Some((2, 4.0)),
+        ];
+        let (mut plain, mut both) = (MotionHistory::default(), MotionHistory::default());
+        let mut stood = 0;
+        for step in steps {
+            plain.begin_frame();
+            both.begin_frame();
+            let Some((generation, x)) = step else {
+                continue;
+            };
+            // (twice: two views of one frame)
+            for _ in 0..2 {
+                let still = both.still(3, generation, &at(x));
+                stood += usize::from(still.is_some());
+                let got = still.unwrap_or_else(|| both.previous(3, generation, at(x)));
+                assert_eq!(got, plain.previous(3, generation, at(x)), "at {step:?}");
+            }
+        }
+        assert!(
+            stood >= 8,
+            "what stood still was asked the long way: {stood}"
         );
     }
 }

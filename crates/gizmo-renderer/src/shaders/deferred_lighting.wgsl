@@ -287,6 +287,20 @@ fn local_lighting(
             L = normalize(-light.direction.xyz);
         } else {
             let to_light = light.position.xyz - world_pos;
+            // Every point of its source behind the surface: each of the functions below gives exactly
+            // nothing for it, so its shadow and its shape are not worked out. (A coat and what goes through
+            // the surface are weighed on their own.)
+            if (subsurface <= 0.0 && clear_coat <= 0.0) {
+                var reach = light.params.z;
+                if (light_type == 3u) {
+                    reach = length(light.params.zw);
+                } else if (light_type == 0u) {
+                    reach += light.params.w * 0.5;
+                }
+                if (dot(N, to_light) + reach < 0.0) {
+                    continue;
+                }
+            }
             L = normalize(to_light);
             let falloff = light_falloff(length(to_light), light.color.a);
             atten = falloff.x;

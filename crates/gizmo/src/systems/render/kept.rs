@@ -17,7 +17,8 @@
 //! the whole way, as every entity did before, and leaves one behind. What depends on the view —
 //! culling, the detail level, the views that skip mirrors or the sky, `IsHidden` — is still
 //! decided every collection, from the kept box and flags. Not kept: a skinned object (its skeleton
-//! is posed for its drawn size), an object with a `LodGroup` (its mesh is picked by distance), a
+//! is posed for its drawn size), an object in a `LodGroup`'s crossfade (outside one its level is kept,
+//! with the distances it holds for: [`Span`]), a
 //! backdrop (its box follows the camera), and nothing at all on a frame that draws wireframes, whose
 //! line colour is part of a batch's key and is worked out per object.
 
@@ -298,6 +299,9 @@ pub(super) struct Kept {
     /// Whether it had a `PlanarReflection` when it was prepared. Taking the component off writes
     /// nothing `Changed` can see, so it is compared instead.
     pub(super) mirror: bool,
+    /// Of an object with a `LodGroup`: the distances over which the level this was prepared from is the
+    /// one drawn, whole.
+    pub(super) span: Option<Span>,
     /// Per detail level, the batch slot it went to and that batch's serial: a batch let go and its
     /// slot given to another fails the check, and the object goes the whole way again.
     pub(super) slots: [Option<(u32, u64)>; 2],
@@ -307,6 +311,22 @@ pub(super) struct Kept {
     pub(super) coarser: Arc<[CoarserLevel]>,
     pub(super) level: Option<u32>,
     pub(super) prepared: Prepared,
+}
+
+/// The distances of the camera from `at`, beyond `from` and up to `to`, where a `LodGroup` draws one
+/// level and no crossfade.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct Span {
+    pub(super) at: Vec3,
+    pub(super) from: f32,
+    pub(super) to: f32,
+}
+
+impl Span {
+    fn holds(&self, cam_pos: Vec3) -> bool {
+        let distance = cam_pos.distance(self.at);
+        distance > self.from && distance <= self.to
+    }
 }
 
 /// Every kept entry of one world, by entity id.
@@ -352,7 +372,10 @@ impl KeptScene {
                         Changed<Material>,
                         Or<
                             Changed<MeshRenderer>,
-                            Changed<crate::renderer::components::PlanarReflection>,
+                            Or<
+                                Changed<crate::renderer::components::PlanarReflection>,
+                                Changed<crate::renderer::components::LodGroup>,
+                            >,
                         >,
                     >,
                 >,
@@ -368,13 +391,22 @@ impl KeptScene {
     }
 
     /// `entity`'s entry, if it has one made from what it holds now — `mirror`: whether it has a
-    /// `PlanarReflection` now.
+    /// `PlanarReflection` now; `group`: whether it has a `LodGroup`, whose level from `cam_pos` has to be
+    /// the one the entry was made from.
     #[inline]
-    pub(super) fn get(&self, entity: Entity, mirror: bool) -> Option<&Kept> {
+    pub(super) fn get(
+        &self,
+        entity: Entity,
+        mirror: bool,
+        group: bool,
+        cam_pos: Vec3,
+    ) -> Option<&Kept> {
         self.entries
             .get(entity.id() as usize)
             .and_then(Option::as_ref)
             .filter(|kept| kept.entity == entity && kept.mirror == mirror)
+            .filter(|kept| kept.span.is_some() == group)
+            .filter(|kept| kept.span.is_none_or(|span| span.holds(cam_pos)))
     }
 
     /// Leaves `prepared` as `entity`'s entry, keeping the batches its levels went to if the entry it
@@ -383,6 +415,7 @@ impl KeptScene {
         &mut self,
         entity: Entity,
         mirror: bool,
+        span: Option<Span>,
         prepared: &Prepared,
         coarser: Arc<[CoarserLevel]>,
     ) {
@@ -390,12 +423,14 @@ impl KeptScene {
         if self.entries.len() <= id {
             self.entries.resize(id + 1, None);
         }
-        let (slots, level) = self
-            .get(entity, mirror)
+        let (slots, level) = self.entries[id]
+            .as_ref()
+            .filter(|kept| kept.entity == entity && kept.mirror == mirror && kept.span == span)
             .map_or(([None; 2], None), |kept| (kept.slots, kept.level));
         self.entries[id] = Some(Kept {
             entity,
             mirror,
+            span,
             slots,
             coarser,
             level,

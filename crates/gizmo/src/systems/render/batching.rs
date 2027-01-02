@@ -20,6 +20,10 @@ pub(super) use instance_sets::Cull;
 /// Held in a thread-local and cleared each frame rather than rebuilt, so a steady scene stops
 /// reallocating after its first frame.
 pub struct RenderCache {
+    /// The walk's entities, and what each thread made of its share (`Walk::kept_walk`): scratch, its
+    /// allocations kept.
+    found: Vec<Found>,
+    parts: Vec<Part>,
     /// FxHash, not SipHash: this map is hashed once per drawn object, and its keys are pointers
     /// and flags the engine made — nothing an attacker chooses, so SipHash's resistance to flooding
     /// buys nothing and costs a long hash of a fifteen-field key, every object, every frame.
@@ -102,6 +106,7 @@ pub(crate) fn kept_batches() -> usize {
 }
 
 /// One object of a collection, before it is dealt into its batch's run.
+#[derive(Clone, Copy)]
 struct Record {
     slot: u32,
     camera: bool,
@@ -1319,11 +1324,30 @@ pub(super) fn collect_draw_items_to(
                     crowd.clear();
                 }
                 walk.crowd(cache, renderer, &crowd);
+                let mut found = std::mem::take(&mut cache.found);
+                found.clear();
                 for walked in q.iter() {
-                    if crowd.is_empty() || !walk.of_crowd(&walked) {
+                    if !crowd.is_empty() && walk.of_crowd(&walked) {
+                        continue;
+                    }
+                    let (e, .., skeleton, group, mirror, pooled, editor_only, occluder) = walked;
+                    if pooled.is_some() || (editor_only.is_some() && !walk.furniture) {
+                        continue;
+                    }
+                    found.push(Found {
+                        e,
+                        mirror: mirror.is_some(),
+                        group: group.is_some(),
+                        is_occluder: occluder.is_some(),
+                        keepable: walk.keepable(e, skeleton.is_some()),
+                    });
+                }
+                walk.kept_walk(cache, renderer, &found, |walk, cache, renderer, e| {
+                    if let Some(walked) = q.get(e) {
                         walk.component_entity(cache, renderer, walked);
                     }
-                }
+                });
+                cache.found = found;
             }
         }
 
@@ -1365,6 +1389,7 @@ pub(super) fn collect_draw_items_to(
                                 is_occluder: occluders.get(e).is_some(),
                                 skeleton: skeletons.get(e),
                                 fade,
+                                span: None,
                             };
                             walk.process_mesh(cache, renderer, obj, false);
                         }
@@ -1462,6 +1487,8 @@ struct Object<'o> {
     is_occluder: bool,
     skeleton: Option<&'o crate::renderer::components::Skeleton>,
     fade: Option<crate::renderer::components::LodFade>,
+    /// The distances `mesh` is its `LodGroup`'s pick for.
+    span: Option<kept::Span>,
 }
 
 impl Object<'_> {
@@ -1606,16 +1633,26 @@ impl Walk<'_> {
             return;
         }
         // Kept only while nothing about it is decided per frame: a skeleton is posed for its
-        // drawn size, and a `LodGroup` picks its mesh by distance.
-        let keepable = self.keeping
-            && skeleton.is_none()
-            && lod_group.is_none()
-            && (self.dissolving.is_empty() || !self.dissolving.contains_key(&e));
-        if keepable && self.kept_draw(cache, renderer, e, reflection.is_some(), occluder.is_some())
-        {
+        // drawn size.
+        let keepable = self.keepable(e, skeleton.is_some());
+        let whose = Found {
+            e,
+            mirror: reflection.is_some(),
+            group: lod_group.is_some(),
+            is_occluder: occluder.is_some(),
+            keepable,
+        };
+        if keepable && self.kept_draw(cache, renderer, whose) {
             return;
         }
         let picks = self.picks(e, lod_group, mesh, trans, mat);
+        // What a `LodGroup` draws is kept for the distances it draws it at; in a crossfade, not at all.
+        let span = lod_group.and_then(|group| {
+            let at = trans.matrix.w_axis.truncate();
+            let (from, to) = group.steady_span(self.cam_pos.distance(at))?;
+            Some(kept::Span { at, from, to })
+        });
+        let keepable = keepable && span.is_some() == lod_group.is_some();
         for (mesh, fade) in picks.into_iter().flatten() {
             let obj = Object {
                 e,
@@ -1627,6 +1664,7 @@ impl Walk<'_> {
                 is_occluder: occluder.is_some(),
                 skeleton,
                 fade,
+                span,
             };
             self.process_mesh(cache, renderer, obj, keepable);
         }
@@ -1662,6 +1700,7 @@ impl Walk<'_> {
                 is_occluder: occluder.is_some(),
                 skeleton,
                 fade: None,
+                span: None,
             }
         }
         debug_assert!(cache.records.is_empty());
@@ -1832,92 +1871,217 @@ impl Walk<'_> {
         into.len() as u32
     }
 
-    /// The kept way for one entity: its entry (`kept`), decided for this view, with nothing read
-    /// from its components. Returns whether the entity is done with; `false` leaves it to the whole
-    /// way, when it has no entry, or when it is drawn at a detail level whose batch it has not been
-    /// to yet or that has been let go.
+    fn keepable(&self, e: Entity, decided_per_frame: bool) -> bool {
+        self.keeping
+            && !decided_per_frame
+            && (self.dissolving.is_empty() || !self.dissolving.contains_key(&e))
+    }
+
+    /// The kept way for one entity ([`kept_one`](Self::kept_one)), its record written. Returns whether the
+    /// entity is done with; `false` leaves it to the whole way.
     fn kept_draw(
         &mut self,
         cache: &mut RenderCache,
         renderer: &mut Renderer,
-        e: Entity,
-        mirror: bool,
-        is_occluder: bool,
+        whose: Found,
     ) -> bool {
-        let Walk {
-            hidden,
-            hidden_any,
-            cam_pos,
-            velocity_read,
-            skip_mirrors,
-            skip_sky,
-            hides_grid,
+        let mut tally = Tally::default();
+        let drawn = self.kept_one(
+            &cache.kept,
+            &cache.batches,
+            &renderer.motion_history,
+            renderer.size.height as f32,
+            whose,
+            &mut cache.casts,
+            &mut tally,
+        );
+        self.take(tally);
+        match drawn {
+            KeptDraw::Whole => return false,
+            KeptDraw::Done => {}
+            KeptDraw::Drawn { record, moved } => {
+                cache.records.push(record);
+                if let Some((id, generation)) = moved {
+                    last_moved(cache, renderer, id, generation);
+                }
+                test_hooks::kept_draws(1);
+            }
+        }
+        true
+    }
+
+    fn take(&mut self, tally: Tally) {
+        self.occluded_objects += tally.occluded;
+        self.drawn_extent.absorb(tally.extent);
+    }
+
+    /// Every entity of `found`, in its order: the kept ones decided on as many threads as there are,
+    /// and `whole` asked, in its turn, to take each of the others the whole way. Leaves the records the
+    /// walk one entity at a time leaves, in the same order.
+    fn kept_walk(
+        &mut self,
+        cache: &mut RenderCache,
+        renderer: &mut Renderer,
+        found: &[Found],
+        mut whole: impl FnMut(&mut Self, &mut RenderCache, &mut Renderer, Entity),
+    ) {
+        let mut parts = std::mem::take(&mut cache.parts);
+        let wanted = found.len().div_ceil(KEPT_PART);
+        if parts.len() < wanted {
+            parts.resize_with(wanted, Part::default);
+        }
+        {
+            let walk = &*self;
+            let (kept, batches) = (&cache.kept, &cache.batches[..]);
+            let motion = &renderer.motion_history;
+            let height = renderer.size.height as f32;
+            let decide = |(part, found): (&mut Part, &[Found])| {
+                part.records.clear();
+                part.casts.clear();
+                part.stops.clear();
+                part.tally = Tally::default();
+                for &whose in found {
+                    let drawn = match whose.keepable {
+                        true => walk.kept_one(
+                            kept,
+                            batches,
+                            motion,
+                            height,
+                            whose,
+                            &mut part.casts,
+                            &mut part.tally,
+                        ),
+                        false => KeptDraw::Whole,
+                    };
+                    match drawn {
+                        KeptDraw::Done => {}
+                        KeptDraw::Whole => {
+                            part.stops.push((part.records.len(), Stop::Whole(whose.e)))
+                        }
+                        KeptDraw::Drawn { record, moved } => {
+                            part.records.push(record);
+                            if let Some((id, generation)) = moved {
+                                let stop = Stop::Moved(id, generation);
+                                part.stops.push((part.records.len(), stop));
+                            }
+                        }
+                    }
+                }
+            };
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                use rayon::prelude::*;
+                parts
+                    .par_iter_mut()
+                    .zip(found.par_chunks(KEPT_PART))
+                    .for_each(decide);
+            }
+            #[cfg(target_arch = "wasm32")]
+            parts
+                .iter_mut()
+                .zip(found.chunks(KEPT_PART))
+                .for_each(decide);
+        }
+        let drawn = parts[..wanted].iter().map(|p| p.records.len()).sum();
+        cache.records.reserve(drawn);
+        for part in &mut parts[..wanted] {
+            self.take(std::mem::take(&mut part.tally));
+            test_hooks::kept_draws(part.records.len());
+            let mut from = 0;
+            for (to, stop) in part.stops.drain(..) {
+                take_records(cache, &part.records[from..to], &part.casts);
+                from = to;
+                match stop {
+                    Stop::Moved(id, generation) => last_moved(cache, renderer, id, generation),
+                    Stop::Whole(e) => whole(self, cache, renderer, e),
+                }
+            }
+            take_records(cache, &part.records[from..], &part.casts);
+        }
+        cache.parts = parts;
+    }
+
+    /// The kept way for one entity: its entry (`kept`), decided for this view, with nothing read
+    /// from its components. `height`: of the view, in pixels. What the cascades draw it by goes into
+    /// `casts` ([`casts_of`](Self::casts_of)).
+    #[allow(clippy::too_many_arguments)] // (each a part of what is shared, lent apart)
+    fn kept_one(
+        &self,
+        kept: &kept::KeptScene,
+        batches: &[BatchData],
+        motion: &crate::renderer::motion::MotionHistory,
+        height: f32,
+        whose: Found,
+        casts: &mut Vec<CascadeRanges>,
+        tally: &mut Tally,
+    ) -> KeptDraw {
+        let Found {
+            e,
+            mirror,
+            group,
+            is_occluder,
             ..
-        } = *self;
-        let Some(kept) = cache.kept.get(e, mirror) else {
-            return false;
+        } = whose;
+        let Some(kept) = kept.get(e, mirror, group, self.cam_pos) else {
+            return KeptDraw::Whole;
         };
         let p = &kept.prepared;
-        if hidden_any && hidden.contains(&e) {
-            return true;
+        if (mirror && self.skip_mirrors)
+            || (self.skip_sky && (p.routing.is_skybox || p.routing.is_backdrop))
+            || (self.hides_grid && p.routing.is_grid)
+            || (self.hidden_any && self.hidden.contains(&e))
+        {
+            return KeptDraw::Done;
         }
-        if mirror && skip_mirrors {
-            return true;
+        // In the scene's box whether or not this view sees it: the next frame's view may.
+        if crate::renderer::SceneExtent::takes(p.material_type) {
+            tally.extent.include(p.aabb);
         }
-        if skip_sky && (p.routing.is_skybox || p.routing.is_backdrop) {
-            return true;
-        }
-        if hides_grid && p.routing.is_grid {
-            return true;
-        }
-        let level = self.coarser_of(p, &kept.coarser, renderer.size.height as f32);
-        let lod = match level {
-            Some(_) => 0,
-            None => p.lod_for(cam_pos),
-        };
-        let range = level.map_or(p.ranges[lod], |level| p.range_of(&level));
-        let same = lod != 0 || kept.level == level.map(|level| level.first_index);
-        let live = kept.slots[lod].filter(|&(slot, serial)| {
-            same && cache
-                .batches
-                .get(slot as usize)
-                .is_some_and(|b| b.serial == serial)
-        });
-        self.include(p);
-        let (camera_visible, occluded) = match self.seen(p, is_occluder) {
-            Seen::Culled => return true,
+        let (camera, occluded) = match self.seen(p, is_occluder) {
+            Seen::Culled => return KeptDraw::Done,
             Seen::Occluded => {
-                self.occluded_objects += 1;
-                return true;
+                tally.occluded += 1;
+                return KeptDraw::Done;
             }
             Seen::Drawn { camera, occluded } => (camera, occluded),
         };
+        let level = self.coarser_of(p, &kept.coarser, height);
+        let lod = match level {
+            Some(_) => 0,
+            None => p.lod_for(self.cam_pos),
+        };
+        let range = level.map_or(p.ranges[lod], |level| p.range_of(&level));
+        // (each of its mesh's coarser lists is a batch of its own)
+        let same = lod != 0 || kept.level == level.map(|level| level.first_index);
+        let live = kept.slots[lod].filter(|&(slot, serial)| {
+            same && batches
+                .get(slot as usize)
+                .is_some_and(|b| b.serial == serial)
+        });
         // Drawn from here on, so into a batch: the whole way finds it one if none is live. Counted
         // as occluded only then, since the whole way counts it otherwise.
-        let Some((slot, _)) = live else { return false };
-        if occluded {
-            self.occluded_objects += 1;
-        }
-        let previous = if velocity_read {
-            renderer
-                .motion_history
-                .previous(e.id(), e.generation(), p.instance.model)
-        } else {
-            [[0.0; 4]; 4]
+        let Some((slot, _)) = live else {
+            return KeptDraw::Whole;
         };
         let level = level.map(|level| level.first_index);
-        let casts = self.casts_of(&mut cache.casts, p, &kept.coarser, level);
-        cache.records.push(Record {
-            slot,
-            camera: camera_visible,
-            instance: p.instance,
-            previous,
-            bounds: p.aabb,
-            range,
-            casts,
-        });
-        test_hooks::kept_draw();
-        true
+        let casts = self.casts_of(casts, p, &kept.coarser, level);
+        tally.occluded += u32::from(occluded);
+        let still = match self.velocity_read {
+            true => motion.still(e.id(), e.generation(), &p.instance.model),
+            false => Some([[0.0; 4]; 4]),
+        };
+        KeptDraw::Drawn {
+            record: Record {
+                slot,
+                camera,
+                instance: p.instance,
+                previous: still.unwrap_or([[0.0; 4]; 4]),
+                bounds: p.aabb,
+                range,
+                casts,
+            },
+            moved: still.is_none().then(|| (e.id(), e.generation())),
+        }
     }
 
     /// The whole way for one (entity, mesh): what its components say, worked out from them, then
@@ -2030,7 +2194,9 @@ impl Walk<'_> {
         if keep {
             let levels = kept::levels(obj.mesh, obj.mat, obj.mesh_renderer);
             let levels = levels.cloned().unwrap_or_default();
-            cache.kept.store(obj.e, mirror.is_some(), &prepared, levels);
+            cache
+                .kept
+                .store(obj.e, mirror.is_some(), obj.span, &prepared, levels);
         }
         self.include(&prepared);
         let camera_visible = match seen {
@@ -2374,6 +2540,91 @@ impl Walk<'_> {
             _ => Seen::Occluded,
         }
     }
+}
+
+/// How many entities a thread decides at a time.
+const KEPT_PART: usize = if cfg!(test) { 3 } else { 512 }; // (a test's few, by many threads too)
+
+/// One entity of the walk, and what of its components says whether what is kept of it may be used.
+#[derive(Clone, Copy)]
+struct Found {
+    e: Entity,
+    /// It has a `PlanarReflection`.
+    mirror: bool,
+    /// It has a `LodGroup`.
+    group: bool,
+    /// It is an `Occluder`.
+    is_occluder: bool,
+    /// `Walk::keepable`.
+    keepable: bool,
+}
+
+/// What a thread made of [`KEPT_PART`] entities.
+#[derive(Default)]
+struct Part {
+    records: Vec<Record>,
+    /// What its records' `casts` say, as `RenderCache::casts`.
+    casts: Vec<CascadeRanges>,
+    /// What has to be done in turn, after this many of `records`.
+    stops: Vec<(usize, Stop)>,
+    tally: Tally,
+}
+
+enum Stop {
+    /// This entity has to go the whole way.
+    Whole(Entity),
+    /// The record before this, of the entity on this id and generation, has its last model to ask for.
+    Moved(u32, u32),
+}
+
+/// What the walk counts of the objects it decides.
+#[derive(Default)]
+struct Tally {
+    /// `Walk::occluded_objects`.
+    occluded: u32,
+    /// `Walk::drawn_extent`.
+    extent: crate::renderer::SceneExtent,
+}
+
+/// Puts `records`, whose `casts` say a place in `casts`, after the cache's own: in the cache's lists, as
+/// one walk would have left them.
+fn take_records(cache: &mut RenderCache, records: &[Record], casts: &[CascadeRanges]) {
+    let from = cache.records.len();
+    cache.records.extend_from_slice(records);
+    if casts.is_empty() {
+        return;
+    }
+    for record in &mut cache.records[from..] {
+        let Some(at) = (record.casts as usize).checked_sub(1) else {
+            continue;
+        };
+        if cache.casts.last() != Some(&casts[at]) {
+            cache.casts.push(casts[at]);
+        }
+        record.casts = cache.casts.len() as u32;
+    }
+}
+
+/// The last record's last-frame model, from the history.
+fn last_moved(cache: &mut RenderCache, renderer: &mut Renderer, id: u32, generation: u32) {
+    if let Some(record) = cache.records.last_mut() {
+        record.previous = (renderer.motion_history).previous(id, generation, record.instance.model);
+    }
+}
+
+/// What the kept way makes of one entity ([`Walk::kept_one`]).
+#[allow(clippy::large_enum_variant)] // (made and taken apart at once, a few thousand times a frame)
+enum KeptDraw {
+    /// It has to go the whole way: no entry, or drawn at a detail level whose batch it has not been to
+    /// yet or that has been let go.
+    Whole,
+    /// Not drawn.
+    Done,
+    /// Drawn. `moved`: the id and generation to ask the motion history for, where it has to be written.
+    Drawn {
+        record: Record,
+        moved: Option<(u32, u32)>,
+    },
 }
 
 /// Starts a collection. Batches the last collection gave nothing count another idle collection,
@@ -2840,7 +3091,7 @@ mod test_hooks {
     #[inline(always)]
     pub(super) fn begin() {}
     #[inline(always)]
-    pub(super) fn kept_draw() {}
+    pub(super) fn kept_draws(_: usize) {}
     #[inline(always)]
     pub(super) fn records(_: &[super::Record], _: &[super::BatchData], _: &[super::CascadeRanges]) {
     }
@@ -3399,8 +3650,8 @@ mod test_hooks {
         KEPT_DRAWS.with(|n| n.set(0));
     }
 
-    pub(super) fn kept_draw() {
-        KEPT_DRAWS.with(|n| n.set(n.get() + 1));
+    pub(super) fn kept_draws(count: usize) {
+        KEPT_DRAWS.with(|n| n.set(n.get() + count));
     }
 
     pub(super) fn records(records: &[Record], batches: &[BatchData], casts: &[CascadeRanges]) {

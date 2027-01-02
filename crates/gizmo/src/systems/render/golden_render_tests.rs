@@ -2287,6 +2287,43 @@ fn kept_objects_draw_what_a_collection_from_nothing_draws() {
             );
         }
 
+        // Objects with a `LodGroup`, the eye walking out through their levels and the crossfades between,
+        // and back: each step a collection that has the last step's entries, and one that stands still.
+        let group = LodGroup::new(vec![
+            LodLevel::new(cube.clone(), 10.0),
+            LodLevel::new(grid.clone(), 20.0),
+            LodLevel::new(cube.clone(), 40.0),
+        ])
+        .with_crossfade(3.0);
+        for e in [a, b, c] {
+            world.add_component(e, group.clone());
+        }
+        let out = (4..56).step_by(2).map(|z| z as f32);
+        let back = (4..56).rev().step_by(5).map(|z| z as f32);
+        let (mut all_kept, mut some_not) = (0, 0);
+        for z in out.chain(back) {
+            let eye = Vec3::new(0.0, 2.0, z);
+            let what = format!("a LodGroup from {z}");
+            step(&mut world, &mut renderer, eye, Vec3::ZERO, &what, nothing);
+            let (kept, records) = step(
+                &mut world,
+                &mut renderer,
+                eye,
+                Vec3::ZERO,
+                &format!("{what}, standing"),
+                nothing,
+            );
+            all_kept += usize::from(kept == records);
+            some_not += usize::from(kept < records);
+        }
+        assert!(
+            all_kept > 5 && some_not > 5,
+            "levels are kept and crossfades are not: {all_kept} and {some_not}"
+        );
+        for e in [a, b, c] {
+            world.remove_component::<LodGroup>(e);
+        }
+
         // Hidden for longer than a batch outlives its last instance (`IDLE_COLLECTIONS`, 8): the
         // grid's batch, its own, is let go and the last batch moves into its slot. Its kept entry
         // still names that slot, and must see that the batch there is another.

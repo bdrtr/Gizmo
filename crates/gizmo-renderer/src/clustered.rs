@@ -206,7 +206,7 @@ pub fn assign_decals(
     view: ClusterView,
     decals: &[LightSphere],
 ) -> ClusterAssignment {
-    assign_spheres(grid, view, decals, MAX_DECALS_PER_CLUSTER)
+    assign_spheres(grid, view, decals, MAX_DECALS_PER_CLUSTER, |_| None)
 }
 
 /// The two constants the shader needs to turn a view depth into a slice index.
@@ -280,7 +280,18 @@ pub fn assign_lights(
     view: ClusterView,
     lights: &[LightSphere],
 ) -> ClusterAssignment {
-    assign_spheres(grid, view, lights, MAX_LIGHTS_PER_CLUSTER)
+    assign_spheres(grid, view, lights, MAX_LIGHTS_PER_CLUSTER, |_| None)
+}
+
+/// [`assign_lights`], for lights some of which shine to one side: `facing` gives the way light `i`
+/// faces, and a cluster wholly behind it — behind the plane through its centre — does not get it.
+pub fn assign_lights_facing(
+    grid: ClusterGrid,
+    view: ClusterView,
+    lights: &[LightSphere],
+    facing: impl Fn(usize) -> Option<Vec3>,
+) -> ClusterAssignment {
+    assign_spheres(grid, view, lights, MAX_LIGHTS_PER_CLUSTER, facing)
 }
 
 /// [`assign_lights`] and [`assign_decals`]: every sphere to every cluster it might touch, `cap` a
@@ -290,6 +301,7 @@ fn assign_spheres(
     view: ClusterView,
     lights: &[LightSphere],
     cap: usize,
+    facing: impl Fn(usize) -> Option<Vec3>,
 ) -> ClusterAssignment {
     let cluster_count = grid.count();
     // Every (cluster, light) that touch, in the lights' order, and how many each cluster has. A list of
@@ -388,11 +400,14 @@ fn assign_spheres(
         let z1 = slice_of_depth(grid, view.near, view.far, far_d.min(view.far));
 
         let center = Vec3A::from(light.center);
+        let faces = facing(light_index).map(Vec3A::from);
         for z in z0..=z1 {
             for j in 0..grid.y {
                 for i in 0..grid.x {
                     let cluster = grid.index(i, j, z);
-                    if sphere_touches_aabb(center, light.radius, bounds[cluster]) {
+                    if sphere_touches_aabb(center, light.radius, bounds[cluster])
+                        && faces.is_none_or(|way| reaches_past(center, way, bounds[cluster]))
+                    {
                         keep(cluster, light_index);
                     }
                 }
@@ -422,6 +437,14 @@ fn assign_spheres(
 }
 
 /// Closest-point sphere/AABB overlap test.
+/// Whether any of `aabb` is past the plane through `point`, the way `way` points. A centimetre of slack:
+/// the shader's own test rounds.
+#[inline]
+fn reaches_past(point: Vec3A, way: Vec3A, aabb: Aabb) -> bool {
+    let farthest = Vec3A::select(way.cmpge(Vec3A::ZERO), aabb.max, aabb.min);
+    (farthest - point).dot(way) > -0.01
+}
+
 #[inline]
 fn sphere_touches_aabb(center: Vec3A, radius: f32, aabb: Aabb) -> bool {
     let closest = center.max(aabb.min).min(aabb.max);
@@ -454,6 +477,37 @@ mod tests {
     /// A decal's lists follow the lights' in the one table and index list: cluster `c`'s decals at
     /// `table[c + count]`, pointing past the lights' indices, and each names the decal by its
     /// place in the decals' own list. A box's sphere holds its corners.
+    /// A light that shines to one side goes to the clusters that side alone has a part of.
+    #[test]
+    fn a_light_that_faces_away_is_left_out() {
+        let grid = ClusterGrid::default();
+        let v = view(0.1, 100.0);
+        let lights = [LightSphere {
+            center: Vec3::new(0.0, 0.0, -20.0),
+            radius: 15.0,
+        }];
+        let all = assign_lights(grid, v, &lights);
+        let way = Vec3::NEG_Z;
+        let one_side = assign_lights_facing(grid, v, &lights, |_| Some(way));
+        assert!(total(&one_side) > 0 && total(&one_side) < total(&all));
+        for i in 0..4000 {
+            let t = i as f32 * 0.618_034;
+            let p = Vec3::new(
+                t.sin() * 9.0,
+                (t * 1.7).cos() * 6.0,
+                -6.0 - (i % 280) as f32 * 0.1,
+            );
+            let lit =
+                (p - lights[0].center).length() < 15.0 && (p - lights[0].center).dot(way) > 0.0;
+            let clip = v.view_proj * gizmo_math::Vec4::new(p.x, p.y, p.z, 1.0);
+            if !lit || clip.x.abs() > clip.w || clip.y.abs() > clip.w {
+                continue;
+            }
+            let cluster = cluster_of_point(grid, v, p) as usize;
+            assert_eq!(one_side.table[cluster][1], 1, "lit at {p:?}");
+        }
+    }
+
     #[test]
     fn the_decals_lists_follow_the_lights() {
         let grid = ClusterGrid::default();

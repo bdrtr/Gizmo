@@ -164,6 +164,53 @@ impl LodGroup {
     }
 
     /// [`Self::pick_faded`] over bare bounds, testable without a GPU.
+    /// The distances over which [`pick_faded`](Self::pick_faded) answers what it answers at
+    /// `distance`, when that is one level drawn whole: beyond the first number and up to the second.
+    /// `None` in a crossfade and past the last level.
+    #[must_use]
+    pub fn steady_span(&self, distance: f32) -> Option<(f32, f32)> {
+        let levels = &self.levels;
+        Self::steady_span_by(
+            levels.len(),
+            |i| levels[i].max_distance,
+            self.crossfade,
+            distance,
+        )
+    }
+
+    fn steady_span_by(
+        len: usize,
+        bound: impl Fn(usize) -> f32,
+        crossfade: f32,
+        distance: f32,
+    ) -> Option<(f32, f32)> {
+        let half = |i| Self::half_band(len, &bound, crossfade, i);
+        let level = (0..len).find(|&i| distance <= bound(i) + half(i))?;
+        let to = match half(level) {
+            half if half > 0.0 => bound(level) - half,
+            _ => bound(level) + half(level),
+        };
+        let from = (0..level)
+            .map(|i| bound(i) + half(i))
+            .fold(f32::NEG_INFINITY, f32::max);
+        (distance <= to).then_some((from, to))
+    }
+
+    /// Half the width of the crossfade around level `i`'s far edge.
+    fn half_band(len: usize, bound: impl Fn(usize) -> f32, crossfade: f32, i: usize) -> f32 {
+        let below = if i == 0 {
+            f32::INFINITY
+        } else {
+            bound(i) - bound(i - 1)
+        };
+        let above = if i + 1 < len {
+            bound(i + 1) - bound(i)
+        } else {
+            f32::INFINITY
+        };
+        (crossfade * 0.5).min(below * 0.5).min(above * 0.5)
+    }
+
     #[cfg(test)]
     fn faded_levels(
         bounds: &[f32],
@@ -181,19 +228,7 @@ impl LodGroup {
         distance: f32,
     ) -> [Option<(usize, Option<LodFade>)>; 2] {
         // A band stays between its neighbours: half of it reaches no further than halfway to either.
-        let half_band = |i: usize| {
-            let below = if i == 0 {
-                f32::INFINITY
-            } else {
-                bound(i) - bound(i - 1)
-            };
-            let above = if i + 1 < len {
-                bound(i + 1) - bound(i)
-            } else {
-                f32::INFINITY
-            };
-            (crossfade * 0.5).min(below * 0.5).min(above * 0.5)
-        };
+        let half_band = |i| Self::half_band(len, &bound, crossfade, i);
         let Some(level) = (0..len).find(|&i| distance <= bound(i) + half_band(i)) else {
             return [None, None];
         };
@@ -955,6 +990,31 @@ mod lod_tests {
 
     fn pick(bounds: &[f32], distance: f32) -> Option<usize> {
         LodGroup::level_for(bounds.iter().copied(), distance)
+    }
+
+    /// Inside a steady span the pick is the one at the distance it was asked for; outside, it is not.
+    #[test]
+    fn a_steady_span_is_where_the_pick_stays() {
+        for (bounds, crossfade) in [
+            (&[10.0f32, 30.0][..], 4.0f32),
+            (&[10.0, 30.0], 0.0),
+            (&[10.0, 12.0], 8.0),
+            (&[12.0, 28.0, 1000.0], 1.0),
+            (&[5.0], 2.0),
+        ] {
+            let pick = |d| LodGroup::faded_levels(bounds, crossfade, d);
+            let all = || (0..5000).map(|i| i as f32 * 0.01);
+            for d in all().step_by(37) {
+                let span = LodGroup::steady_span_by(bounds.len(), |i| bounds[i], crossfade, d);
+                let whole = matches!(pick(d), [Some((_, None)), None]);
+                assert_eq!(span.is_some(), whole, "{bounds:?} {crossfade} at {d}");
+                let Some((from, to)) = span else { continue };
+                for other in all() {
+                    let inside = other > from && other <= to;
+                    assert_eq!(inside, pick(other) == pick(d), "{bounds:?}: {d}, {other}");
+                }
+            }
+        }
     }
 
     /// The band sits around each far edge; inside it the two levels are the two sides of one pattern,

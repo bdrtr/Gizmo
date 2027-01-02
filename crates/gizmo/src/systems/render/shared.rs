@@ -812,7 +812,14 @@ fn setup_with(inputs: &SceneSetupInputs, lights: SceneLights) -> SceneSetup {
         near: inputs.camera.near,
         far: inputs.camera.far,
     };
-    let clusters = crate::renderer::clustered::assign_lights(grid, cluster_view, &spheres);
+    // A rectangle (type 3) lights what is before it alone: `direction` is its orientation, and it faces −Z.
+    let facing = |i: usize| {
+        let l = &lights.lights[i];
+        let turned = crate::math::Quat::from_array(l.direction);
+        (l.params[1] == 3.0 && turned.is_normalized()).then(|| turned * -Vec3::Z)
+    };
+    let clusters =
+        crate::renderer::clustered::assign_lights_facing(grid, cluster_view, &spheres, facing);
     // The decals' lists after the lights', in the same table (`ClusterAssignment::with_decals`).
     let clusters = if inputs.decals.is_empty() {
         clusters
