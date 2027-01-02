@@ -8456,6 +8456,55 @@ fn a_mip_chain_kept_in_a_file_is_drawn_from_the_level_asked_for() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// **Frames that overlap draw what frames waited for do** (`GpuFrames::overlapped`), and what is set on the
+/// renderer between two of them is the next one's (`GpuFrames::renderer_mut`).
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn overlapped_frames_draw_the_same_picture() {
+    use crate::simple::GpuFrames;
+    let _gpu = crate::test_gpu::gpu_lock();
+    let play = |overlapped: bool, scale: f32| {
+        let mut run = GpuFrames::new(64, 64, |scene, _| {
+            let cube = AssetManager::create_cube(&scene.renderer.device);
+            let white = scene.asset_manager.create_white_texture(
+                &scene.renderer.device,
+                &scene.renderer.queue,
+                &scene.renderer.scene.texture_bind_group_layout,
+            );
+            scene.world.spawn_bundle((
+                Transform::new(Vec3::new(3.0, 0.0, 0.0))
+                    .with_rotation(gizmo_math::Quat::from_rotation_x(0.4)),
+                GlobalTransform::default(),
+                cube,
+                Material::new(white).with_unlit(Vec4::new(0.3, 0.2, 0.1, 1.0)),
+                MeshRenderer::new(),
+            ));
+            scene.world.spawn_bundle(CameraBundle {
+                position: Vec3::ZERO,
+                primary: true,
+                ..Default::default()
+            });
+        })
+        .ok()?;
+        run.overlapped = overlapped;
+        run.renderer_mut().set_render_scale(scale);
+        for _ in 0..8 {
+            run.frame(1.0 / 60.0, |_, _, _, _| {});
+        }
+        Some(run.capture())
+    };
+    let Some(waited) = play(false, 1.0) else {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    };
+    assert!(
+        waited.chunks(4).any(|p| p[..3] != waited[..3]),
+        "the cube is drawn"
+    );
+    assert!(play(true, 1.0).unwrap() == waited);
+    assert!(play(true, 0.5).unwrap() != waited, "the scale is drawn");
+}
+
 /// **A room's own probes light the room alone, in place of its ambient** (`IrradianceState::upload_rooms`). On a
 /// floor seen from above, two rooms that overlap, red and green, and bare floor either side: each room has its
 /// own colour, the first over the second where both are, and the bare floor is what it was without rooms. A

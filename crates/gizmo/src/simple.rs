@@ -602,6 +602,10 @@ pub struct GpuFrames {
     pub elapsed: f32,
     schedule: crate::core::system::Schedule,
     update_schedule: crate::core::system::Schedule,
+    /// Each frame waits for the one before it rather than for its own, as a window's do: the processor and the
+    /// GPU work at once, and [`GpuFrameTimes::total`] is what a frame costs there. Off by default.
+    pub overlapped: bool,
+    before: Option<wgpu::SubmissionIndex>,
     renderer: Renderer,
     stage: systems::render::RenderWorld,
     target: wgpu::Texture,
@@ -725,6 +729,8 @@ impl GpuFrames {
             elapsed: 0.0,
             schedule: crate::core::system::Schedule::new(),
             update_schedule: crate::core::system::Schedule::new(),
+            overlapped: false,
+            before: None,
             renderer,
             stage: systems::render::RenderWorld::new(),
             target,
@@ -738,6 +744,12 @@ impl GpuFrames {
     pub fn add_plugin(mut self, plugin: impl crate::app::Plugin) -> Self {
         plugin.build(&mut self);
         self
+    }
+
+    /// The renderer, to set between two frames and to read what it counted
+    /// ([`draw_laps`](Renderer::draw_laps)).
+    pub fn renderer_mut(&mut self) -> &mut Renderer {
+        &mut self.renderer
     }
 
     /// Runs `settings` before every frame is prepared, with the world to read and the renderer to set:
@@ -800,7 +812,7 @@ impl GpuFrames {
         let drawn = gizmo_core::time::Instant::now();
         let commands = encoder.finish();
         let finished = gizmo_core::time::Instant::now();
-        self.renderer.queue.submit(std::iter::once(commands));
+        let this = self.renderer.queue.submit(std::iter::once(commands));
         let recorded = gizmo_core::time::Instant::now();
         self.renderer
             .draw_laps
@@ -809,7 +821,10 @@ impl GpuFrames {
             .draw_laps
             .push(("frame.submit", recorded - finished));
         let _ = self.renderer.device.poll(wgpu::PollType::Wait {
-            submission_index: None,
+            submission_index: match self.overlapped {
+                true => self.before.replace(this),
+                false => None,
+            },
             timeout: None,
         });
         let done = gizmo_core::time::Instant::now();
