@@ -7,6 +7,17 @@ use std::sync::Arc;
 //  AssetManager — texture methods
 // ============================================================================
 
+/// Whether a texture's name is a mip chain's kept in a file (`kept_chain`).
+fn is_kept_chain(name: &str) -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
+    return crate::kept_chain::named(name).is_some();
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = name;
+        false
+    }
+}
+
 impl super::AssetManager {
     // ── Internal helpers ──────────────────────────────────────────────────
 
@@ -394,8 +405,38 @@ impl super::AssetManager {
         (texture, mip_level_count)
     }
 
+    /// Lets go of the textures whose path `gone` names, each read from a file of its own, and of the materials
+    /// nothing draws: what [`release_gltf`](Self::release_gltf) does for a model's. What is still drawn holds
+    /// its textures itself, so the GPU's memory comes back once it is gone.
+    pub fn forget_textures(&mut self, gone: impl Fn(&str) -> bool) {
+        self.view_cache.retain(|(path, _), _| !gone(path));
+        self.forget_undrawn_materials();
+    }
+
+    /// Lets go of the kept mip chains (`….bc7@<levels left out>`, as a material names them) that `held` does
+    /// not say are still wanted.
+    pub fn forget_chains(&mut self, held: impl Fn(&str) -> bool) {
+        #[cfg(not(target_arch = "wasm32"))]
+        self.forget_textures(|path| crate::kept_chain::named(path).is_some() && !held(path));
+        #[cfg(target_arch = "wasm32")]
+        let _ = held;
+    }
+
+    /// Materials the cache alone holds are drawn by nothing.
+    fn forget_undrawn_materials(&mut self) {
+        self.material_cache
+            .retain(|_, held| Arc::strong_count(held) > 1);
+        let (textures, materials) = (&self.texture_cache, &self.material_cache);
+        self.base_colour_views
+            .retain(|key, _| textures.contains_key(key) || materials.contains_key(key));
+    }
+
     /// A texture's view, read from `path_or_uuid` as [`load_material_texture`](Self::load_material_texture)
     /// reads one, as sRGB (`srgb`, a colour) or linear (data), uploaded once per path and format.
+    ///
+    /// `<name>_<width>x<height>_<s>.bc7@<n>` is a mip chain kept in a file as the GPU takes it — BC7 blocks,
+    /// level after level, `s` 1 for sRGB — read from its `n`th level down; `.ham` is the same of plain RGBA8.
+    /// Its name says whether it is sRGB, not `srgb`. Not in a browser.
     ///
     /// # Errors
     ///
@@ -437,6 +478,22 @@ impl super::AssetManager {
                     key: path_or_uuid.to_string(),
                 }
             });
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some((file, skip)) = crate::kept_chain::named(path_or_uuid) {
+            let key = (path_or_uuid.to_string(), srgb);
+            if let Some(view) = self.view_cache.get(&key) {
+                return Ok(view.clone());
+            }
+            let view = crate::kept_chain::load(device, queue, file, skip).map_err(|source| {
+                AssetError::KeptChain {
+                    path: file.to_string(),
+                    source,
+                }
+            })?;
+            let view = Arc::new(view);
+            self.view_cache.insert(key, view.clone());
+            return Ok(view);
         }
         if self.data_textures.contains_key(path_or_uuid) {
             if let Some(view) = self.view_cache.get(&(path_or_uuid.to_string(), srgb)) {
@@ -491,9 +548,13 @@ impl super::AssetManager {
         // else need no buffer of their own.
         let params_neutral = bytemuck::bytes_of(&maps.params())
             == bytemuck::bytes_of(&crate::gpu_types::MaterialParams::default());
-        // A glTF image has no single-texture bind group of its own: it goes through the builder.
-        let gltf_base = base.is_some_and(|b| super::loaders::split_gltf_image_key(b).is_some());
-        if maps.is_empty() && params_neutral && maps.default_sampling() && !gltf_base {
+        // A glTF image, or a kept mip chain, has no single-texture bind group of its own: it goes through
+        // the builder.
+        let of_its_own = base.is_none_or(|b| {
+            let kept = is_kept_chain(b);
+            !kept && super::loaders::split_gltf_image_key(b).is_none()
+        });
+        if maps.is_empty() && params_neutral && maps.default_sampling() && of_its_own {
             return match base {
                 Some(path) => self.load_material_texture(device, queue, layout, path).unwrap_or_else(|error| {
                     tracing::warn!(path, %error, "[Material] base colour texture would not load; drawing white");
@@ -533,8 +594,11 @@ impl super::AssetManager {
         let emissive = view(&maps.emissive, true, Texels::Colours, "emissive");
         let occlusion = view(&maps.occlusion, false, Texels::Colours, "occlusion");
         let height = view(&maps.height, false, Texels::Colours, "height");
-        // Baked light is a quantity of light, not a colour on a surface: read linear.
-        let lightmap = view(&maps.lightmap, false, Texels::Exact, "lightmap");
+        // Baked light is a quantity of light, not a colour on a surface: read linear. One named `….srgb.png` is
+        // kept sRGB-encoded, which spends its 8 bits where a dim room needs them, and decoded as it is read.
+        let encoded = |path: &String| path.ends_with(".srgb.png");
+        let encoded = maps.lightmap.as_ref().is_some_and(encoded);
+        let lightmap = view(&maps.lightmap, encoded, Texels::Exact, "lightmap");
         // The surface's own textures, one array (`material_pack`). A texture that does not load is
         // white in its layer, so the others keep their places.
         let surface_layers: Vec<Option<Arc<wgpu::TextureView>>> = maps
@@ -581,7 +645,18 @@ impl super::AssetManager {
         if let Some(v) = emissive.as_deref() {
             builder = builder.emissive(v);
         }
-        if let Some(v) = occlusion.as_deref() {
+        // A kept chain with no occlusion or height map beside it is the packed texture already (its red is
+        // white, whoever kept it sees to that): packed, each material would have an uncompressed copy of it.
+        let packed = maps.occlusion.is_none() && maps.height.is_none();
+        let packed = packed
+            && maps
+                .metallic_roughness
+                .as_deref()
+                .is_some_and(is_kept_chain);
+        if let Some(v) = occlusion
+            .as_deref()
+            .or(metallic_roughness.as_deref().filter(|_| packed))
+        {
             builder = builder.occlusion(v);
         }
         if let Some(v) = height.as_deref() {
@@ -613,11 +688,7 @@ impl super::AssetManager {
         // world's copy of it — holds its bind group's `Arc`; one held by the cache alone is drawn by
         // nothing, and a material that comes back to those sources builds it again (the textures
         // themselves stay, in `view_cache`). Swept on a miss only: the cache grows on nothing else.
-        self.material_cache
-            .retain(|_, held| Arc::strong_count(held) > 1);
-        let (textures, materials) = (&self.texture_cache, &self.material_cache);
-        self.base_colour_views
-            .retain(|key, _| textures.contains_key(key) || materials.contains_key(key));
+        self.forget_undrawn_materials();
         if let Some(view) = base_view {
             self.base_colour_views.insert(key.clone(), view);
         }
@@ -965,5 +1036,51 @@ mod material_cache_tests {
             );
         }
         drop(drawn);
+    }
+
+    /// Kept chains and pictures of their own are let go of by name, and with them the materials nothing draws;
+    /// one still drawn keeps its bind group. A lightmap named `….srgb.png` is read as sRGB, another as it is.
+    #[test]
+    fn textures_are_let_go_of_by_name() {
+        let (device, queue, layout) = gpu();
+        let dir = std::env::temp_dir().join(format!("gizmo_forget_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let name = |file: &str| dir.join(file).to_string_lossy().into_owned();
+        let (wall, floor) = (name("wall_4x4_1.ham"), name("floor_4x4_1.ham"));
+        for file in [&wall, &floor] {
+            std::fs::write(file, [200u8; (16 + 4 + 1) * 4]).unwrap();
+        }
+        let (encoded, plain) = (name("a.srgb.png"), name("plain.png"));
+        for file in [&encoded, &plain] {
+            image::save_buffer(file, &[90; 4], 1, 1, image::ColorType::Rgba8).unwrap();
+        }
+        let mut assets = AssetManager::new();
+        let load = |assets: &mut AssetManager, base: &str, light: &str| {
+            let maps = MaterialMaps {
+                lightmap: Some(light.to_string()),
+                ..Default::default()
+            };
+            assets.load_material(&device, &queue, &layout, Some(base), &maps)
+        };
+        let drawn = load(&mut assets, &format!("{wall}@0"), &encoded);
+        drop(load(&mut assets, &format!("{floor}@1"), &plain));
+        let held = |assets: &AssetManager, part: &str| -> Vec<bool> {
+            let names = assets.view_cache.keys();
+            let of = names.filter(|(path, _)| path.contains(part));
+            of.map(|(_, srgb)| *srgb).collect()
+        };
+        assert_eq!(held(&assets, "a.srgb.png"), [true]);
+        assert_eq!(held(&assets, "plain.png"), [false]);
+        assert_eq!(assets.material_cache_len(), 2);
+        assets.forget_chains(|path| path.contains("wall"));
+        assert_eq!(held(&assets, "wall").len(), 1);
+        assert!(held(&assets, "floor").is_empty());
+        assert_eq!(held(&assets, "plain.png").len(), 1, "no chain");
+        assert_eq!(assets.material_cache_len(), 1);
+        assets.forget_textures(|path| path.contains("png"));
+        assert!(held(&assets, "png").is_empty());
+        let again = load(&mut assets, &format!("{wall}@0"), &encoded);
+        assert!(Arc::ptr_eq(&drawn, &again), "what is drawn stays");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

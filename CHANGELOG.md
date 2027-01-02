@@ -50,6 +50,12 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Rooms with probes of their own, baked elsewhere: `IrradianceState::upload_rooms` takes a grid for each. They
+  light nothing outside their box, and inside it stand in for the ambient.
+- A texture read from a file as the GPU takes it, its whole mip chain: `<name>_<width>x<height>_<s>.bc7@<n>` in a
+  `MaterialMaps`, from its `n`th level down (`.ham`: plain RGBA8). `AssetManager::forget_chains` and
+  `forget_textures` let go of them, and of a picture's file, by name.
+- A lightmap named `….srgb.png` is read as sRGB: 8 bits go further in a dim room.
 - **A skinned model far off is drawn by fewer triangles** (`Mesh::coarser`, `CoarserLevel`): index lists of a half, a
   quarter… of its triangles over the same vertices, made by meshopt when it is loaded, and the coarsest that is nowhere
   off by more than half a pixel is drawn, into the picture and the shadow maps. A thousand fish of 2 159 triangles took

@@ -229,6 +229,9 @@ pub(super) fn build_gltf_materials(
         .entry(SamplerKey::DEFAULT)
         .or_insert_with(|| create_gltf_sampler(device, SamplerKey::DEFAULT));
 
+    // The packed textures of this file's pairs of maps, by image: one for all the materials over the same two.
+    let mut packed_maps: std::collections::HashMap<_, wgpu::TextureView> =
+        std::collections::HashMap::new();
     document
         .materials()
         .map(|material| {
@@ -335,7 +338,12 @@ pub(super) fn build_gltf_materials(
                 {
                     mr_view
                 } else {
-                    packed = defaults.packer.orm(device, queue, ao_view, mr_view, &defaults.white_view);
+                    let maps = (
+                        material.occlusion_texture().map(|t| t.texture().source().index()),
+                        pbr.metallic_roughness_texture().map(|t| t.texture().source().index()),
+                    );
+                    let pack = || defaults.packer.orm(device, queue, ao_view, mr_view, &defaults.white_view);
+                    packed = packed_maps.entry(maps).or_insert_with(pack).clone();
                     &packed
                 };
                 let bind_group = crate::asset::AssetManager::assemble_material_bind_group(

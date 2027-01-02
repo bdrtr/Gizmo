@@ -55,9 +55,10 @@ pub const MAX_VOLUMES: usize = 16;
 struct VolumeMeta {
     /// `xyz` = the box's minimum corner, `w` = blend distance.
     low_blend: [f32; 4],
-    /// `xyz` = its maximum corner.
+    /// `xyz` = its maximum corner, `w` = 1 for a room's own probes ([`IrradianceState::upload_rooms`]).
     high: [f32; 4],
-    /// `xyz` = cell size, `w` = 1 for a volume that goes with the camera.
+    /// `xyz` = cell size, `w` = 1 for a volume that lights nothing past its faces: one that goes with the
+    /// camera, a room's own probes.
     cell_size: [f32; 4],
     /// `xyz` = resolution, and in the high halves how far its probes' slots are turned
     /// (`live_irradiance`); `w` = its first probe in the buffer.
@@ -713,6 +714,32 @@ impl IrradianceState {
             self.live.set(device, std::iter::empty());
         }
         self.probe_count = count;
+    }
+
+    /// [`upload`](Self::upload) for probes baked elsewhere that belong to rooms, one grid a room, the first
+    /// [`MAX_VOLUMES`] of them: they light nothing outside their grid's box, and inside it stand in for the
+    /// ambient, fading over `blend` metres towards its faces. Where two boxes overlap the earlier one stands
+    /// over the later. Their coefficients give irradiance over π, as a lightmap's texels do. With no room, no
+    /// probe lights anything.
+    pub fn upload_rooms(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        rooms: &[&ProbeGrid],
+        blend: f32,
+    ) {
+        let mut all = ProbeGrid::new(gizmo_math::Vec3::ZERO, gizmo_math::Vec3::ZERO, [0, 0, 0]);
+        let mut metas = Vec::new();
+        let rooms = rooms.iter().filter(|grid| !grid.probes.is_empty());
+        for grid in rooms.take(MAX_VOLUMES) {
+            let mut meta = VolumeMeta::new(grid, blend, all.probes.len());
+            (meta.high[3], meta.cell_size[3]) = (1.0, 1.0);
+            metas.push(meta);
+            all.probes.extend(grid.probes.iter().cloned());
+        }
+        self.upload(device, queue, &all);
+        let meta = GridMeta::new(&metas);
+        queue.write_buffer(&self.meta_buffer, 0, bytemuck::bytes_of(&meta));
     }
 
     /// The volumes of a scene the lighting pass takes, in its order: the smallest first, [`MAX_VOLUMES`] of them.

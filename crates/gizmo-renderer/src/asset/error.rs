@@ -66,6 +66,14 @@ pub enum AssetError {
         key: String,
     },
 
+    /// A texture's mip chain, kept in a file as the GPU takes it, could not be read.
+    KeptChain {
+        /// The file.
+        path: String,
+        /// What reading it reported.
+        source: std::io::Error,
+    },
+
     /// A texture upload requested a zero width or height.
     ZeroDimensionTexture {
         /// The texture's cache key, which is what identifies it before it has a GPU handle.
@@ -188,6 +196,9 @@ impl std::fmt::Display for AssetError {
             AssetError::GltfImageMissing { key } => {
                 write!(f, "no image '{key}' in its glTF file, in the colour space asked for")
             }
+            AssetError::KeptChain { path, source } => {
+                write!(f, "kept mip chain '{path}': {source}")
+            }
             AssetError::Fetch { url, message } => {
                 write!(f, "fetch failed for '{url}': {message}")
             }
@@ -236,6 +247,7 @@ impl std::error::Error for AssetError {
             AssetError::ObjLoad { source, .. } => Some(source),
             AssetError::GltfImport { source, .. } => Some(source),
             AssetError::MoveFailed { source, .. } => Some(source),
+            AssetError::KeptChain { source, .. } => Some(source),
             _ => None,
         }
     }

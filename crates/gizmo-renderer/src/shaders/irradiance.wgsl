@@ -16,9 +16,10 @@
 struct GiVolume {
     // xyz = the box's minimum corner, w = how far inside its faces it blends with what is there besides it.
     low_blend: vec4<f32>,
-    // xyz = its maximum corner, w unused.
+    // xyz = its maximum corner, w = 1 for a room's own probes, which stand in for the ambient (`gi_room`): all
+    // the volumes are a room's, or none.
     high: vec4<f32>,
-    // xyz = cell size, w = 1 for one that goes with the camera, and lights nothing past its faces.
+    // xyz = cell size, w = 1 for one that lights nothing past its faces: one that goes with the camera, a room's.
     cell_size: vec4<f32>,
     // xyz = resolution, and in the high halves how far the probes' slots are turned along each axis
     // (`live_irradiance`); w = its first probe.
@@ -143,6 +144,24 @@ fn gi_volume(v: u32, world_pos: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
     let c0 = mix(c00, c10, t.y);
     let c1 = mix(c01, c11, t.y);
     return mix(c0, c1, t.z);
+}
+
+// How much of the ambient the rooms' own probes (`IrradianceState::upload_rooms`) stand in for at a place: all
+// of it well inside a room, none at its box's faces and outside. 0 with any other volumes. Weighed as
+// `gi_sample` weighs them.
+fn gi_room(world_pos: vec3<f32>, normal: vec3<f32>) -> f32 {
+    let count = gi_meta.count.x;
+    if (count == 0u || gi_meta.volumes[0].high.w == 0.0) {
+        return 0.0;
+    }
+    var left = 1.0;
+    for (var v = 0u; v < count && left > 0.0; v++) {
+        let blend = gi_meta.volumes[v].low_blend.w;
+        let place = world_pos + normal * blend;
+        let depth = min(place - gi_meta.volumes[v].low_blend.xyz, gi_meta.volumes[v].high.xyz - place);
+        left *= 1.0 - clamp(min(depth.x, min(depth.y, depth.z)) / blend, 0.0, 1.0);
+    }
+    return 1.0 - left;
 }
 
 // The light at a place: of the volumes it is in, the smallest first, each over what the ones before it left,

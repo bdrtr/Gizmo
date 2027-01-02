@@ -8382,6 +8382,173 @@ fn several_irradiance_volumes_each_light_their_own_part() {
     });
 }
 
+/// **A texture kept in a file with its mips is drawn as it lies there** (`kept_chain`). Plain texels, each level
+/// a colour of its own: red whole, green with one level left out. Blocks: one written by hand, blue.
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn a_mip_chain_kept_in_a_file_is_drawn_from_the_level_asked_for() {
+    const SIDE: usize = 64;
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("gizmo_kept_chain_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let colours = [[255u8, 0, 0, 255], [0, 255, 0, 255], [9; 4], [9; 4]];
+    let plain: Vec<u8> = [64usize, 16, 4, 1]
+        .into_iter()
+        .zip(colours)
+        .flat_map(|(texels, colour)| colour.repeat(texels))
+        .collect();
+    std::fs::write(dir.join("wall_8x8_1.ham"), plain).unwrap();
+    // Mode 6, both ends blue and opaque: each channel in 7 bits, the shared low bits 1.
+    let mut block = 1u128 << 6;
+    for bit in [35, 42, 49, 56] {
+        block |= 127 << bit;
+    }
+    block |= 0b11 << 63;
+    let blocks = block.to_le_bytes().repeat(4 + 3);
+    std::fs::write(dir.join("wall_8x8_1.bc7"), blocks).unwrap();
+    let name = |file: &str| dir.join(file).to_string_lossy().into_owned();
+    pollster::block_on(async {
+        let mut renderer = crate::test_gpu::headless_renderer(SIDE as u32, SIDE as u32).await;
+        renderer.taa = None;
+        renderer.bloom_intensity = 0.0;
+        renderer.vignette_intensity = 0.0;
+        renderer.film_grain_intensity = 0.0;
+        let mut assets = AssetManager::new();
+        for (file, channel) in [
+            ("wall_8x8_1.ham@0", 0),
+            ("wall_8x8_1.ham@1", 1),
+            ("wall_8x8_1.bc7@0", 2),
+        ] {
+            let bound = assets.load_material(
+                &renderer.device,
+                &renderer.queue,
+                &renderer.scene.texture_bind_group_layout,
+                Some(&name(file)),
+                &Default::default(),
+            );
+            let mut world = World::new();
+            world.spawn_bundle((
+                Transform::new(Vec3::new(3.0, 0.0, 0.0)),
+                GlobalTransform::default(),
+                AssetManager::create_cube(&renderer.device),
+                Material::new(bound).with_unlit(Vec4::ONE),
+                MeshRenderer::new(),
+            ));
+            world.spawn_bundle(CameraBundle {
+                position: Vec3::ZERO,
+                primary: true,
+                ..Default::default()
+            });
+            let frame = render_world_settled(&mut renderer, &mut world).await;
+            let i = (SIDE / 2 * SIDE + SIDE / 2) * 4;
+            let c = [0, 1, 2].map(|k| i32::from(frame[i + k]));
+            eprintln!("{file}: {c:?}");
+            let rest = (0..3).filter(|&k| k != channel).map(|k| c[k]).max();
+            assert!(c[channel] > rest.unwrap() + 100, "{file}: {c:?}");
+        }
+    });
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// **A room's own probes light the room alone, in place of its ambient** (`IrradianceState::upload_rooms`). On a
+/// floor seen from above, two rooms that overlap, red and green, and bare floor either side: each room has its
+/// own colour, the first over the second where both are, and the bare floor is what it was without rooms. A
+/// room whose probes hold no light is darker than the bare floor: the ambient is gone from it. With none
+/// uploaded the picture is the first one again.
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn a_rooms_own_probes_light_the_room_alone() {
+    use crate::renderer::gi::ProbeGrid;
+    const SIDE: usize = 128;
+    const HALF: f32 = 12.0;
+    let _gpu = crate::test_gpu::gpu_lock();
+    if !pollster::block_on(Renderer::headless_adapter_available())
+        || pollster::block_on(Renderer::headless_adapter_is_software())
+    {
+        eprintln!("skipping: no usable GPU adapter");
+        return;
+    }
+    let at = |f: &[u8], x: f32| -> [i32; 3] {
+        let col = ((x / HALF * 0.5 + 0.5) * SIDE as f32) as usize;
+        let i = (SIDE / 2 * SIDE + col) * 4;
+        [f[i], f[i + 1], f[i + 2]].map(i32::from)
+    };
+    let room = |x0: f32, x1: f32, light: Vec3| {
+        let (min, max) = (Vec3::new(x0, 0.0, -6.0), Vec3::new(x1, 4.0, 6.0));
+        let mut grid = ProbeGrid::new(min, max, [2; 3]);
+        for probe in &mut grid.probes {
+            // (the basis' first function is 0.282095 whichever way)
+            probe.coeffs.l0 = light / 0.282095;
+            probe.is_baked = true;
+        }
+        grid
+    };
+    pollster::block_on(async {
+        let mut renderer = crate::test_gpu::headless_renderer(SIDE as u32, SIDE as u32).await;
+        renderer.taa = None;
+        renderer.ssgi = None;
+        renderer.ssr = None;
+        renderer.bloom_intensity = 0.0;
+        renderer.vignette_intensity = 0.0;
+        renderer.film_grain_intensity = 0.0;
+        let mut world = World::new();
+        let tex = AssetManager::new().create_white_texture(
+            &renderer.device,
+            &renderer.queue,
+            &renderer.scene.texture_bind_group_layout,
+        );
+        world.spawn_bundle((
+            Transform::new(Vec3::new(0.0, -0.2, 0.0)).with_scale(Vec3::new(40.0, 0.2, 40.0)),
+            GlobalTransform::default(),
+            AssetManager::create_cube(&renderer.device),
+            Material::new(tex).with_pbr(Vec4::new(0.8, 0.8, 0.8, 1.0), 0.9, 0.0),
+            MeshRenderer::new(),
+        ));
+        let height = 20.0;
+        world.spawn_bundle(CameraBundle {
+            position: Vec3::new(0.0, height, 0.0),
+            yaw: -std::f32::consts::FRAC_PI_2,
+            pitch: -1.5706,
+            fov: 2.0 * (HALF / height).atan(),
+            primary: true,
+            ..Default::default()
+        });
+        let upload = |renderer: &mut Renderer, rooms: &[&ProbeGrid]| {
+            let (device, queue) = (renderer.device.clone(), renderer.queue.clone());
+            let irradiance = renderer.irradiance_mut().unwrap();
+            irradiance.upload_rooms(&device, &queue, rooms, 0.5);
+        };
+        let bare = render_world_settled(&mut renderer, &mut world).await;
+        let (red, green) = (
+            room(-8.0, 2.0, Vec3::X * 0.4),
+            room(-2.0, 8.0, Vec3::Y * 0.4),
+        );
+        upload(&mut renderer, &[&red, &green]);
+        let lit = render_world_settled(&mut renderer, &mut world).await;
+        for x in [-11.0, -8.5, 8.5, 11.0] {
+            assert_eq!(at(&lit, x), at(&bare, x), "bare floor at x = {x}");
+        }
+        for (x, most, least) in [(-5.0, 0, 1), (0.0, 0, 1), (5.0, 1, 0)] {
+            let c = at(&lit, x);
+            assert!(c[most] > c[least] + 60, "at x = {x}: {c:?}");
+        }
+        upload(&mut renderer, &[&room(-8.0, 8.0, Vec3::ZERO)]);
+        let dark = render_world_settled(&mut renderer, &mut world).await;
+        let (c, b) = (at(&dark, 0.0), at(&bare, 0.0));
+        assert!((0..3).all(|k| c[k] + 10 < b[k]), "{c:?} of {b:?}");
+        assert_eq!(at(&dark, 11.0), at(&bare, 11.0));
+        upload(&mut renderer, &[]);
+        let again = render_world_settled(&mut renderer, &mut world).await;
+        assert!(again == bare, "no room, nothing of it left");
+    });
+}
+
 /// **An `IrradianceVolume` holds the light the scene bounces, and no copy of a light's own.** A white
 /// floor beside a red wall, the sun on both: with a volume the floor near the wall takes the wall's
 /// red, measured as the mean red − blue over the floor in front of it. A floor under a lamp, nothing

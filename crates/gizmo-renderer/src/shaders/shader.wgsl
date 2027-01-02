@@ -91,7 +91,7 @@
 #import gizmo::reflection_probes::{probe_boxes}
 #endif
 #ifdef IRRADIANCE
-#import gizmo::irradiance::{gi_sample}
+#import gizmo::irradiance::{gi_sample, gi_room}
 #endif
 
 // Inverse of a 3x3 matrix for correct normal transformation under non-uniform scale
@@ -1153,7 +1153,9 @@ fn shade(in: VertexOutput) -> vec4<f32> {
     var indirect = vec3<f32>(0.0);
 #ifdef IRRADIANCE
     // The baked probe grid, as the deferred shader adds it.
-    indirect = gi_sample(in.world_position, N) * albedo;
+    let room = gi_room(in.world_position, N);
+    indirect = gi_sample(in.world_position, N) * albedo * (1.0 - metallic * room);
+    ambient *= 1.0 - select(room, 0.0, baked.w > 0.5);
 #endif
     if (baked.w > 0.5) {
         indirect = vec3<f32>(0.0);

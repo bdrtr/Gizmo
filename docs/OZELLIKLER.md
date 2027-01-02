@@ -68,6 +68,7 @@ kurar.
 | Işığın önüne desen | `LightCookies` | |
 | Pişmiş ışık | `Lightmap`, `LightmapBake`, `LightmapReceiver` | |
 | Dolaylı ışık noktaları | `IrradianceVolume`, `ProbeGrid` | Pişmiş; `with_live` ile her kare ışıklara uyar, `around_camera` ile kamerayla gider (canlısı masaüstü) |
+| Odaların kendi ışık noktaları | `IrradianceState::upload_rooms` | Dışarıda pişmiş; yalnız odasını aydınlatır, ortam ışığının yerine geçer |
 | Yansıma noktaları | `ReflectionProbe` | |
 | Ortam haritası (HDR gök) | `Renderer::set_environment_map`, `EnvironmentMap` | |
 | Ayna, düz yansıma | `PlanarReflection` | |

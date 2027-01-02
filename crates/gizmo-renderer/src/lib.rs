@@ -159,6 +159,8 @@ pub mod impostor_cull;
 pub mod interior;
 pub mod irradiance;
 mod irradiance_bake;
+#[cfg(not(target_arch = "wasm32"))]
+mod kept_chain;
 pub mod lightmap_bake;
 pub mod lightmap_uv;
 #[cfg(not(gizmo_forward_only))]

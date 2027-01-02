@@ -13,7 +13,7 @@
 #import gizmo::pbr_ext::{approximate_env_brdf, compute_direct_lighting_anisotropic, subsurface_ambient, anisotropic_reflection, coat_env_attenuation, coat_env_specular, layer_clear_coat, subsurface_light}
 
 // Irradiance volumes: group 3. See `irradiance.wgsl` and `gizmo_renderer::irradiance`.
-#import gizmo::irradiance::{gi_sample}
+#import gizmo::irradiance::{gi_sample, gi_room}
 #import gizmo::reflection_probes::{probe_environment, environment_irradiance, indoors}
 
 @group(0) @binding(0) var<uniform> scene: SceneUniforms;
@@ -617,7 +617,8 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
     // 1. Diffuse IBL (Irradiance)
     let ambient_base = vec3<f32>(0.02, 0.02, 0.025);
     let irradiance = indoors(world_pos, environment_irradiance(N, get_procedural_environment(N, 1.0)) + ambient_base);
-    var ambient = select(albedo * irradiance * (1.0 - metallic), vec3<f32>(0.0), lightmapped);
+    let room = gi_room(world_pos, N);
+    var ambient = select(albedo * irradiance * (1.0 - metallic) * (1.0 - room), vec3<f32>(0.0), lightmapped);
     if (subsurface > 0.0) {
         ambient = subsurface_ambient(ambient, subsurface, albedo);
     }
@@ -753,7 +754,8 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
     // Added to `ambient` rather than replacing it: the constant ambient term is what a scene
     // without probes relies on, and taking it away would darken every existing scene the moment
     // this shipped. A scene that bakes GI is expected to lower its own ambient.
-    let indirect = select(gi_sample(world_pos, N) * albedo, vec3<f32>(0.0), lightmapped);
+    // A room's own probes do replace it (`gi_room`), and as it does they leave metal to its reflections.
+    let indirect = select(gi_sample(world_pos, N) * albedo * (1.0 - metallic * room), vec3<f32>(0.0), lightmapped);
 
     // Emitted light: not lit, not clamped, fogged like the surface it leaves.
     let emitted = textureLoad(t_emissive_gbuf, iuv, 0).rgb;
