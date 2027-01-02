@@ -422,6 +422,95 @@ impl ShadowReach {
     }
 }
 
+/// Where a caster must be to shadow a part of a view: that part, and everything between it and the light.
+///
+/// [`ShadowReach`] takes the light to run both ways without end, which a whole view's casters hardly tell:
+/// what is past the view lies under the ground. A cascade's part is a slice across the view, and most of a
+/// scene is past it: a shoal nine metres off was drawn into the three cascades before it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CasterSpace {
+    planes: Vec<Plane>,
+}
+
+impl CasterSpace {
+    /// Of the part of a view whose `corners` are given — its near side's four (two by two: left and right of
+    /// the bottom, then of the top), then its far side's — lit along `light`, the way the light travels, and
+    /// `slack` metres wider every way.
+    ///
+    /// What the corners do not determine bounds nothing: a near side that is the eye itself, a light with no
+    /// direction.
+    #[must_use]
+    pub fn new(corners: [Vec3A; 8], light: Vec3A, slack: f32) -> Self {
+        let mut planes = Vec::with_capacity(12);
+        let light = light.normalize_or_zero();
+        let finite = corners.iter().all(|c| c.is_finite()) && slack.is_finite();
+        if light == Vec3A::ZERO || !finite {
+            return Self { planes };
+        }
+        let middle = corners.iter().fold(Vec3A::ZERO, |a, c| a + *c) / 8.0;
+        let size = (corners.iter()).fold(0.0f32, |m, c| m.max((*c - middle).length()));
+        let mut bound = |normal: Vec3A| {
+            // As far out as the farthest corner, so that all of them are inside whatever was rounded.
+            let least = (corners.iter()).fold(f32::INFINITY, |m, c| m.min(normal.dot(*c)));
+            planes.push(Plane {
+                normal,
+                distance: slack - least,
+            });
+        };
+        // The part's own sides, but for those the way to the light leads out through.
+        for [a, b, c, d] in [
+            [0, 1, 2, 3],
+            [4, 5, 6, 7],
+            [0, 2, 4, 6],
+            [1, 3, 5, 7],
+            [0, 1, 4, 5],
+            [2, 3, 6, 7],
+        ] {
+            let [a, b, c, d] = [a, b, c, d].map(|i: usize| corners[i]);
+            // (By its diagonals, which the eye's own corner leaves whole.)
+            let across = (d - a).cross(c - b);
+            if across.length() <= size * size * 1e-6 {
+                continue;
+            }
+            let mut normal = across.normalize();
+            if normal.dot(middle - (a + b + c + d) * 0.25) < 0.0 {
+                normal = -normal;
+            }
+            if normal.dot(light) <= 0.0 {
+                bound(normal);
+            }
+        }
+        // And its outline, seen down the light.
+        let (u, v) = {
+            let u = light.any_orthonormal_vector();
+            (u, light.cross(u))
+        };
+        let hull = convex_hull(
+            (corners.iter())
+                .map(|c| glam::Vec2::new(c.dot(u), c.dot(v)))
+                .collect(),
+        );
+        if hull.len() >= 3 {
+            for (i, p) in hull.iter().enumerate() {
+                let along = hull[(i + 1) % hull.len()] - *p;
+                let inward = (v * along.x - u * along.y).normalize_or_zero();
+                if inward != Vec3A::ZERO {
+                    bound(inward);
+                }
+            }
+        }
+        Self { planes }
+    }
+
+    /// Whether what is in `aabb` can shadow anything in the part: true of all that can, and of a box past
+    /// one of its edges.
+    #[inline]
+    #[must_use]
+    pub fn may_shadow(&self, aabb: Aabb) -> bool {
+        (self.planes.iter()).all(|p| p.signed_distance(p.positive_vertex(aabb)) >= 0.0)
+    }
+}
+
 /// Whether an edge of the counter-clockwise polygon `a` has all of `b` on its outer side.
 fn separates(a: &[glam::Vec2], b: &[glam::Vec2]) -> bool {
     if a.len() < 3 {
@@ -490,6 +579,61 @@ mod shadow_reach_tests {
 
     fn cube(at: Vec3) -> Aabb {
         Aabb::from_center_half_extents(Vec3A::from(at), Vec3A::splat(0.5))
+    }
+
+    /// All that shadows a point of a slice is kept, wherever on the way to the light it stands; and what lies
+    /// past the slice, or between the slice and a light that comes from behind it, is not.
+    #[test]
+    fn what_can_shadow_a_slice_is_between_it_and_the_light() {
+        let (vp, _) = view();
+        let all = corners(vp);
+        let eye = Vec3A::new(0.0, 10.0, 10.0);
+        // The view from the eye to a quarter of its depth, and from there to a half.
+        let slice = |from: f32, to: f32| -> [Vec3A; 8] {
+            std::array::from_fn(|i| {
+                let far = all[(i & 3) + 4];
+                eye + (far - eye) * if i < 4 { from } else { to }
+            })
+        };
+        for (from, to) in [(0.0, 0.25), (0.25, 0.5)] {
+            let part = slice(from, to);
+            for light in [
+                Vec3A::NEG_Y,
+                Vec3A::new(0.3, -0.8, -0.4).normalize(),
+                Vec3A::new(-0.9, -0.1, 0.6).normalize(),
+                Vec3A::new(0.0, -10.0, -10.0).normalize(),
+            ] {
+                let space = CasterSpace::new(part, light, 0.01);
+                // (Everything inside is a mix of the corners.)
+                for n in 0..500u32 {
+                    let share = |k: u32| ((n * (k + 3) * 7919) % 101) as f32 / 100.0;
+                    let (x, y, z) = (share(0), share(1), share(2));
+                    let side = |o: usize| {
+                        let low = part[o].lerp(part[o + 1], x);
+                        low.lerp(part[o + 2].lerp(part[o + 3], x), y)
+                    };
+                    let seen = side(0).lerp(side(4), z);
+                    for up in [0.0, 0.5, 7.0, 300.0] {
+                        let at = seen - light * up;
+                        let tiny = Aabb::from_center_half_extents(at, Vec3A::splat(1e-3));
+                        assert!(space.may_shadow(tiny), "{light:?}: {up} m up from {seen:?}");
+                    }
+                    let past = seen + light * 80.0;
+                    let tiny = Aabb::from_center_half_extents(past, Vec3A::splat(1e-3));
+                    assert!(!space.may_shadow(tiny), "{light:?}: past {seen:?}");
+                }
+            }
+        }
+        // A light from over the shoulder: what is farther than the slice shadows nothing in it.
+        let ahead = Vec3A::new(0.0, -10.0, -10.0).normalize();
+        let near = CasterSpace::new(slice(0.0, 0.25), ahead, 0.01);
+        let farther = cube(Vec3::from(eye + ahead * 20.0));
+        assert!(!near.may_shadow(farther));
+        assert!(ShadowReach::new(slice(0.0, 0.25), ahead).may_shadow(farther));
+        // Nothing to go by: everything may.
+        let none = CasterSpace::new([Vec3A::NAN; 8], ahead, 0.0);
+        assert!(none.may_shadow(farther));
+        assert!(CasterSpace::new(all, Vec3A::ZERO, 0.0).may_shadow(farther));
     }
 
     /// In view: yes. Above the view, out of it: yes when the light falls onto what is in view. Beside the view

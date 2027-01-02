@@ -121,20 +121,20 @@ pub fn visible_ranges<'a>(
     frustum: &'a Frustum,
     uploaded: u32,
 ) -> impl Iterator<Item = Range<u32>> + 'a {
-    visible_runs(chunks, frustum, uploaded, |_| 0.0).map(|(_, range)| range)
+    visible_runs(chunks, |b| frustum.intersects_aabb(*b), uploaded, |_| 0.0).map(|(_, range)| range)
 }
 
-/// [`visible_ranges`], each with how near the light its nearest chunk is, as `depth` says of a chunk's
-/// box ([`depth_from`]).
+/// [`visible_ranges`] of the chunks whose box `meets` says the pass draws, each with how near the light its
+/// nearest chunk is, as `depth` says of a chunk's box ([`depth_from`]).
 pub fn visible_runs<'a>(
     chunks: &'a [ShadowChunk],
-    frustum: &'a Frustum,
+    meets: impl Fn(&Aabb) -> bool + 'a,
     uploaded: u32,
     depth: impl Fn(&Aabb) -> f32 + 'a,
 ) -> impl Iterator<Item = (f32, Range<u32>)> + 'a {
     let mut seen = chunks
         .iter()
-        .filter(|c| frustum.intersects_aabb(c.bounds))
+        .filter(move |c| meets(&c.bounds))
         .map(move |c| (depth(&c.bounds), c.range.clone()))
         .peekable();
     std::iter::from_fn(move || {

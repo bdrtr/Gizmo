@@ -65,7 +65,7 @@ kurar.
 
 | Özellik | Adı | Not |
 |---|---|---|
-| Güneş | `DirectionalLight` | Dört basamaklı gölge |
+| Güneş | `DirectionalLight` | Dört basamaklı gölge; her basamağa yalnız kendi dilimine gölgesi düşebilenler çizilir |
 | Ampul, spot, yüzey ışığı | `PointLight`, `SpotLight`, `RectLight` | Gölgeli olabilirler |
 | Işığın önüne desen | `LightCookies` | |
 | Pişmiş ışık | `Lightmap`, `LightmapBake`, `LightmapReceiver` | |

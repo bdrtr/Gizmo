@@ -440,6 +440,13 @@ the first write (Unity's material instance — a hidden un-sharing).
 >     across the bus (`vendor/wgpu-hal`, 8.8 → 1.0 ms, and every other upload with it). Then what each mesh shows, in one
 >     list (`CrowdFrames`) in place of every skeleton; look-ups that remember the archetype (`Query::lookup`); lists
 >     that keep their memory, which Windows is slow to give; and the rest of the walk on every core.
+> 41. ~~**A cascade drew what could not shadow its part of the view.**~~ Its casters were those over its part of the
+>     map, wherever along the light they stood; a shoal nine metres off went into the three cascades before it as
+>     well. They are now those between the cascade's slice of the view and the sun (`CasterSpace`): of ten thousand
+>     fish 173 660 casters a frame are 88 311, and the maps 1.31 → 0.62 ms (RTX 5060), to the same picture. Not for
+>     an eye in the water, whose lookups are not by depth. The 24 to 29 ms this was begun for were not the engine's: the
+>     same RTX 4060 draws the frame in 4 to 5 at its full clock, and was since seen to drop to 660 of its 2 850 MHz
+>     between such runs. A GPU time is only as good as the clock it was taken at: read `nvidia-smi`'s beside it.
 
 > **2026-11-22 — five open items, each a piece of work of its own** *(all closed by 2026-11-23, with the three added after them)*. Found while splitting the
 > god functions and building `misket` and `rampa`; written down here so they are not lost, not as

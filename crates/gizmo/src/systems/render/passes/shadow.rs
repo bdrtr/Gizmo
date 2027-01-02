@@ -1,4 +1,5 @@
 use super::super::*;
+use crate::math::frustum::CasterSpace;
 use crate::renderer::csm::CascadeFootprint;
 use crate::renderer::pipeline::MeshPipeline;
 
@@ -116,12 +117,28 @@ fn casts_into_shadow_maps(renderer: &Renderer, item: &DrawItem, stops: Stops) ->
     }
 }
 
+/// Whether the cascades draw what their part of the map meets, wherever it stands on the way from the light: what
+/// they drew until 2027-01-02, for a test to draw beside.
+#[cfg(test)]
+pub(in super::super) static EVERY_CASTER: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// The sun's cascades as a frame draws them (`SceneSetup`).
+#[derive(Clone, Copy)]
+pub struct Cascades<'a> {
+    pub view_projs: &'a [Mat4; crate::renderer::CASCADE_COUNT],
+    /// The part of each one's map that can be read.
+    pub footprints: &'a [CascadeFootprint; crate::renderer::CASCADE_COUNT],
+    /// Where what shadows each one's part of the view is, where that is known.
+    pub casters: &'a [Option<CasterSpace>; crate::renderer::CASCADE_COUNT],
+}
+
 /// One depth pass into `target`, through the shadow pass group `light`, drawing the casters whose
 /// chunks meet `view_proj`'s frustum (`gizmo_renderer::shadow_culling`), and only into `footprint` of the
 /// map where there is one: what can be read of a cascade (`csm::cascade_footprints`). Returns the instances
 /// it drew.
 ///
-/// `cascade`: which of the sun's it is, if one. Into any other, a local light's layer or the rain map, every
+/// `cascade`: which of the sun's it is, if one, and where what it is read for can be shadowed from. Into any other, a local light's layer or the rain map, every
 /// caster is drawn by both faces — a light can be inside a solid, which its front faces alone would let it
 /// shine out of. The sun's cascades draw a closed
 /// mesh by its front faces, what the light meets first (`pipelines::build_shadow_pipelines`).
@@ -136,10 +153,14 @@ fn record_caster_pass(
     light: &wgpu::BindGroup,
     view_proj: Mat4,
     footprint: Option<CascadeFootprint>,
-    cascade: Option<usize>,
+    cascade: Option<(usize, Option<&CasterSpace>)>,
     stops: Stops,
     clear: bool,
 ) -> u32 {
+    let (cascade, casters) = cascade.unzip();
+    #[cfg(test)]
+    let casters = casters.filter(|_| !EVERY_CASTER.load(std::sync::atomic::Ordering::Relaxed));
+    let casters = casters.flatten();
     let frustum = crate::math::Frustum::from_matrix(&footprint.map_or(view_proj, |part| {
         part.narrowed(view_proj, renderer.scene.shadow_depth_texture.width())
     }));
@@ -197,7 +218,7 @@ fn record_caster_pass(
         // second.
         let runs = gizmo_renderer::shadow_culling::visible_runs(
             &item.shadow_chunks,
-            &frustum,
+            |b| frustum.intersects_aabb(*b) && casters.is_none_or(|of| of.may_shadow(*b)),
             item.instance_limit(uploaded_instances),
             &depth,
         );
@@ -296,10 +317,7 @@ pub fn record_shadow_passes(
     renderer: &Renderer,
     draw_items: &[DrawItem],
     uploaded_instances: u32,
-    cascades: Option<(
-        &[Mat4; crate::renderer::CASCADE_COUNT],
-        &[CascadeFootprint; crate::renderer::CASCADE_COUNT],
-    )>,
+    cascades: Option<Cascades<'_>>,
     local_layers: &[gizmo_renderer::local_shadows::LocalShadowLayer],
 ) -> (u32, u32, bool) {
     let (mut passes, mut drawn) = (0, 0);
@@ -309,11 +327,8 @@ pub fn record_shadow_passes(
     let fits =
         renderer.scene.shadow_depth_texture.width() == renderer.shadow_settings.resolution.max(1);
     // As many as this path draws (`CASCADES_DRAWN`: one on the forward-only path).
-    for (i, (view_proj, footprint)) in cascades
-        .into_iter()
-        .flat_map(|(projs, footprints)| projs.iter().zip(footprints))
-        .take(crate::renderer::csm::CASCADES_DRAWN)
-        .enumerate()
+    for (i, of) in (cascades.into_iter())
+        .flat_map(|of| (0..crate::renderer::csm::CASCADES_DRAWN).map(move |i| (i, of)))
     {
         drawn += record_caster_pass(
             encoder,
@@ -323,9 +338,9 @@ pub fn record_shadow_passes(
             "Shadow Pass",
             &renderer.scene.shadow_cascade_layer_views[i],
             renderer.scene.view_shadow_pass_bind_group(i),
-            *view_proj,
-            fits.then_some(*footprint),
-            Some(i),
+            of.view_projs[i],
+            fits.then_some(of.footprints[i]),
+            Some((i, of.casters[i].as_ref())),
             Stops::Light,
             !cleared,
         );

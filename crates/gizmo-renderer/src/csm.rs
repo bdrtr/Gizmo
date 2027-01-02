@@ -2,6 +2,7 @@
 //! several cascades, each rendered to a layer of a `depth2d_array` with its own light
 //! orthographic projection (tighter texel density near the camera).
 
+use gizmo_math::frustum::CasterSpace;
 use gizmo_math::{Aabb, Frustum, Mat4, Vec2, Vec3, Vec3A};
 
 /// Must match `texture_depth_2d_array` layer count and `SceneUniforms.light_view_proj` length.
@@ -733,22 +734,9 @@ pub fn cascade_footprints(
     sun_has_size: bool,
 ) -> [CascadeFootprint; CASCADE_COUNT] {
     let mut out = [CascadeFootprint::whole(resolution); CASCADE_COUNT];
-    let back = view_proj.inverse();
-    let mut rays = [(Vec3::ZERO, Vec3::ZERO); 4];
-    for (ray, (x, y)) in rays
-        .iter_mut()
-        .zip([(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)])
-    {
-        let a = back.project_point3(Vec3::new(x, y, 0.25)) - cam_pos;
-        let along = back.project_point3(Vec3::new(x, y, 0.75)) - cam_pos - a;
-        let deeper = along.dot(forward);
-        if !a.is_finite() || !along.is_finite() || deeper.abs() < 1e-6 {
-            return out;
-        }
-        // Per metre of depth, from the camera's own plane.
-        let along = along / deeper;
-        *ray = (a - along * a.dot(forward), along);
-    }
+    let Some(rays) = corner_rays(view_proj, cam_pos, forward) else {
+        return out;
+    };
     let res = resolution as f32;
     let reach = lookup_reach(sun_has_size);
     let mut near = 0.0;
@@ -778,6 +766,67 @@ pub fn cascade_footprints(
         };
     }
     out
+}
+
+/// The view's four edges, bottom left and right, then top: where each stands beside the camera in the camera's
+/// own plane, and how far it goes per metre of depth. `None` where `view_proj` does not say.
+fn corner_rays(view_proj: Mat4, cam_pos: Vec3, forward: Vec3) -> Option<[(Vec3, Vec3); 4]> {
+    let back = view_proj.inverse();
+    let mut rays = [(Vec3::ZERO, Vec3::ZERO); 4];
+    for (ray, (x, y)) in rays
+        .iter_mut()
+        .zip([(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)])
+    {
+        let a = back.project_point3(Vec3::new(x, y, 0.25)) - cam_pos;
+        let along = back.project_point3(Vec3::new(x, y, 0.75)) - cam_pos - a;
+        let deeper = along.dot(forward);
+        if !a.is_finite() || !along.is_finite() || deeper.abs() < 1e-6 {
+            return None;
+        }
+        // Per metre of depth, from the camera's own plane.
+        let along = along / deeper;
+        *ray = (a - along * a.dot(forward), along);
+    }
+    Some(rays)
+}
+
+/// Where a caster must be to shadow what each cascade is read for: its slice of the view, and the way from
+/// there to the sun, as much wider as a lookup reaches (`sun_has_size` as [`cascade_footprints`] has it, which
+/// reads every lookup the same way; `normal_offset`: [`ShadowSettings::normal_offset`]). `None` where the view
+/// cannot be read: every caster then.
+///
+/// Not for an eye in the water, whose lookups are not by the depth of what is seen.
+#[must_use]
+pub fn cascade_casters(
+    view_proj: Mat4,
+    cam_pos: Vec3,
+    forward: Vec3,
+    light_dir: Vec3,
+    cascades: &ShadowCascades,
+    resolution: u32,
+    sun_has_size: bool,
+    normal_offset: f32,
+) -> [Option<CasterSpace>; CASCADE_COUNT] {
+    let Some(rays) = corner_rays(view_proj, cam_pos, forward) else {
+        return std::array::from_fn(|_| None);
+    };
+    let mut near = 0.0;
+    std::array::from_fn(|i| {
+        let far = cascades.splits[i];
+        let corners = std::array::from_fn(|c| {
+            let (from, along) = rays[c & 3];
+            (cam_pos + from + along * if c < 4 { near } else { far }).into()
+        });
+        if CASCADES_DRAWN > 1 {
+            near = far;
+        }
+        let per_metre = cascades.view_projs[i].row(0).truncate().length();
+        let texel = 2.0 / (per_metre * resolution.max(1) as f32);
+        // A wide sun's lookup is against the surface's own plane, as far down as that leans over its width.
+        let lean = if sun_has_size { 8.0 } else { 1.0 };
+        let reach = lookup_reach(sun_has_size) * lean + 2.0 * normal_offset.abs();
+        Some(CasterSpace::new(corners, light_dir.into(), reach * texel))
+    })
 }
 
 #[cfg(test)]

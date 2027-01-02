@@ -608,6 +608,9 @@ pub struct SceneSetup {
     pub cascade_view_projs: [gizmo_math::Mat4; 4],
     /// The part of each cascade's map this view can read, which is what its pass draws.
     pub cascade_footprints: [crate::renderer::csm::CascadeFootprint; 4],
+    /// Where a caster must be to shadow what each cascade is read for, where that is known
+    /// (`csm::cascade_casters`): not for an eye in the water.
+    pub cascade_casters: [Option<gizmo_math::frustum::CasterSpace>; 4],
     /// The collected lights.
     pub lights: SceneLights,
     /// The local lights' shadow layers, as the frame carries them: the caller draws each layer
@@ -775,6 +778,20 @@ fn setup_with(inputs: &SceneSetupInputs, lights: SceneLights) -> SceneSetup {
     if inputs.eye_in_water {
         cascade_footprints[3] = crate::renderer::csm::CascadeFootprint::whole(resolution);
     }
+    let cascade_casters = if inputs.eye_in_water {
+        std::array::from_fn(|_| None)
+    } else {
+        crate::renderer::csm::cascade_casters(
+            inputs.camera.view_proj,
+            inputs.camera.position,
+            inputs.camera.forward,
+            lights.sun_dir,
+            &cascades,
+            resolution,
+            lights.sun_angular_radius > 0.0,
+            inputs.shadow_settings.normal_offset,
+        )
+    };
 
     let local_shadows = if inputs.local_shadow_maps {
         LocalShadows::plan(lights.shadow_casters.iter().copied())
@@ -879,6 +896,7 @@ fn setup_with(inputs: &SceneSetupInputs, lights: SceneLights) -> SceneSetup {
         },
         cascade_view_projs,
         cascade_footprints,
+        cascade_casters,
         lights,
         local_shadows,
         sun_shadow_maps: inputs.sun_shadow_maps,

@@ -1045,6 +1045,9 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   memory wherever the processor can map that, written across the bus (`vendor/wgpu-hal.patch`). Eleven megabytes of
   instances a frame: 8.8 ms, now 1.0. Every upload gains by it. A crate published from here does not carry the patch;
   an application patches wgpu-hal as the root `Cargo.toml` does.
+- **Each of the sun's cascades draws only what can shadow its own slice of the view** (`CasterSpace`,
+  `csm::cascade_casters`), not all that lies over its map along the light: of a shoal up to half the casters fewer, by where the sun stands, and the same picture.
+  **Breaking:** `shadow_culling::visible_runs` takes what says whether a box is drawn, in place of a frustum.
 - `Query::lookup`: one entity after another, its archetype's columns looked up once for a run of them;
   `Query::par_extend_into`: a list of what every row gives, in order, by every core. `Uploads`
   (`gizmo_renderer::upload`): large writes to a buffer every frame, through memory that is kept.

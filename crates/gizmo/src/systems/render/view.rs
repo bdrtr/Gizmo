@@ -1062,9 +1062,11 @@ fn record_shadows(
         renderer,
         draw_items,
         uploaded_instances,
-        setup
-            .draws_cascades()
-            .then_some((&setup.cascade_view_projs, &setup.cascade_footprints)),
+        setup.draws_cascades().then_some(passes::Cascades {
+            view_projs: &setup.cascade_view_projs,
+            footprints: &setup.cascade_footprints,
+            casters: &setup.cascade_casters,
+        }),
         setup.local_shadows.layers(),
     );
     // The sun's cascades and the local lights' layers; the rain map is `gpu.shadows`, after.
